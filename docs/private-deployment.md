@@ -1,0 +1,35 @@
+# 私有订阅聚合部署
+
+默认界面、更新提示及生成的策略组使用简体中文；`?lang=en-US` 仍可显式切换。
+
+## 使用
+
+浏览器打开部署首页，用管理员账号登录。把机场订阅与单节点链接逐行粘贴，转换后点击“生成短链接”。Clash Party 和 FlClash 导入同一个 **Clash 短链接**，不要导入需要管理员登录的完整转换地址。
+
+以后修改来源时，复用已生成短链接末尾的随机代码作为“自定义短链接代码”，重新转换并生成短链接。客户端地址不变，更新配置后生效。订阅路径等同只读凭据，泄露后应换新路径并撤销旧 KV 记录；不要使用生日、手机号等可猜的路径。
+
+## 部署
+
+复制 `wrangler.private.example.toml` 为 `wrangler.private.toml`，填入自己账户新建的独立 KV ID。不要使用上游 `wrangler.toml` 中的示例 ID。
+
+管理员密码放在被 Git 忽略的 `.dev.vars`，文件权限设为 `600`：
+
+```dotenv
+ADMIN_PASSWORD="使用密码管理器生成至少32位随机密码"
+```
+
+```bash
+npx wrangler dev --config wrangler.private.toml --local --ip 127.0.0.1
+npm test
+npx wrangler deploy --config wrangler.private.toml --secrets-file .dev.vars
+```
+
+密码通过 Cloudflare Secret 随代码一并部署；不写入源码、公开配置或订阅地址。未配置密码时返回 503，不会退化为公开管理后台。只使用 HTTPS 公网入口。
+
+## 访问边界
+
+`PRIVATE_MODE=true` 时：首页、转换、解析和写入接口要求管理员认证；写入只允许同源 JSON POST，旧 GET 写接口禁用。`/c/<随机代码>` 等四种只读订阅入口不需要管理员密码，直接返回配置，不跳转泄露长 URL。它们只读取已保存的输入，忽略请求附加的配置参数。
+
+默认自动组是 `url-test`，不是 `fallback`。当前版本不提供完整的订阅账户台账；同路径更新是覆盖操作，修改前保留上一份输入。Cloudflare KV 更新传播不是跨地区瞬时同步，实际代理速度与客户端导入仍需在自己的网络验证。
+
+停止服务时仅删除本次创建的 Worker；保留独立 KV 可恢复订阅。回滚先选择已验证的私有部署版本，不要回退到未受保护的上游版本。

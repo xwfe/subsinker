@@ -169,6 +169,8 @@ dist
 # wrangler project
 
 .dev.vars
+.dev.vars.*
+wrangler.private.toml
 .wrangler/
 
 .editorconfig

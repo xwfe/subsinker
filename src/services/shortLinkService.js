@@ -1,4 +1,3 @@
-import { generateWebPath } from '../utils.js';
 import { MissingDependencyError } from './errors.js';
 
 export class ShortLinkService {
@@ -16,7 +15,8 @@ export class ShortLinkService {
 
     async createShortLink(queryString, providedCode) {
         const kv = this.ensureKv();
-        const shortCode = providedCode || generateWebPath();
+        // Subscription URLs are bearer credentials; avoid predictable short codes.
+        const shortCode = providedCode || crypto.randomUUID().replaceAll('-', '');
         const ttl = this.options.shortLinkTtlSeconds;
         const putOptions = ttl ? { expirationTtl: ttl } : undefined;
         await kv.put(shortCode, queryString, putOptions);

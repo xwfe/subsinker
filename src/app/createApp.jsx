@@ -16,6 +16,7 @@ import { ShortLinkService } from '../services/shortLinkService.js';
 import { ConfigStorageService } from '../services/configStorageService.js';
 import { ServiceError, MissingDependencyError } from '../services/errors.js';
 import { normalizeRuntime } from '../runtime/runtimeConfig.js';
+import { withPrivateAccess } from './privateAccess.js';
 import { PREDEFINED_RULE_SETS, SING_BOX_CONFIG, SING_BOX_CONFIG_V1_11, generateSubconverterConfig } from '../config/index.js';
 
 const DEFAULT_USER_AGENT = 'curl/7.74.0';
@@ -310,11 +311,16 @@ export function createApp(bindings = {}) {
         return c.text(encodeBase64(finalString), 200, responseHeaders);
     });
 
-    app.get('/shorten-v2', async (c) => {
+    const shortenHandler = async (c) => {
         try {
-            const url = c.req.query('url');
+            const input = c.req.method === 'POST' ? await c.req.json() : c.req.query();
+            const { url, shortCode } = input || {};
             if (!url) {
                 return c.text('Missing URL parameter', 400);
+            }
+            if (runtime.config.privateMode && shortCode !== undefined
+                && (typeof shortCode !== 'string' || !/^[A-Za-z0-9_-]{24,128}$/.test(shortCode))) {
+                return c.text('自定义订阅路径须为 24–128 位字母、数字、下划线或连字符，请使用随机值。', 400);
             }
             let parsedUrl;
             try {
@@ -325,11 +331,21 @@ export function createApp(bindings = {}) {
             const queryString = parsedUrl.search;
 
             const shortLinks = requireShortLinkService(services.shortLinks);
-            const code = await shortLinks.createShortLink(queryString, c.req.query('shortCode'));
+            const code = await shortLinks.createShortLink(queryString, shortCode);
             return c.text(code);
         } catch (error) {
+            if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
             return handleError(c, error, runtime.logger);
         }
+    };
+
+    app.post('/shorten-v2', shortenHandler);
+    app.get('/shorten-v2', (c) => {
+        if (runtime.config.privateMode) {
+            c.header('Allow', 'POST');
+            return c.text('请使用 POST 更新订阅。', 405);
+        }
+        return shortenHandler(c);
     });
 
     const redirectHandler = (prefix) => async (c) => {
@@ -340,6 +356,13 @@ export function createApp(bindings = {}) {
             if (!originalParam) return c.text('Short URL not found', 404);
 
             const url = new URL(c.req.url);
+            if (runtime.config.privateMode) {
+                // Dispatch only the stored read-only conversion through the inner app.
+                // Client credentials and query overrides never cross this boundary.
+                const headers = new Headers();
+                headers.set('User-Agent', getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT);
+                return app.fetch(new Request(`${url.origin}/${prefix}${originalParam}`, { headers }), c.env);
+            }
             return c.redirect(`${url.origin}/${prefix}${originalParam}`);
         } catch (error) {
             return handleError(c, error, runtime.logger);
@@ -408,7 +431,7 @@ export function createApp(bindings = {}) {
         }
     });
 
-    return app;
+    return withPrivateAccess(app, runtime.config);
 }
 
 export function parseSelectedRules(raw) {

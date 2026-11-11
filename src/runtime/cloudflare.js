@@ -5,6 +5,10 @@ export function createCloudflareRuntime(env) {
         kv: env?.SUBLINK_KV ? new CloudflareKVAdapter(env.SUBLINK_KV) : null,
         assetFetcher: env?.ASSETS ? (request) => env.ASSETS.fetch(request) : null,
         logger: console,
-        config: {}
+        config: {
+            privateMode: env?.PRIVATE_MODE === 'true',
+            adminUsername: env?.ADMIN_USERNAME,
+            adminPassword: env?.ADMIN_PASSWORD
+        }
     };
 }

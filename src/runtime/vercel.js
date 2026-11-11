@@ -11,7 +11,10 @@ export function createVercelRuntime(env = process.env) {
         logger: console,
         config: {
             configTtlSeconds: undefined,
-            shortLinkTtlSeconds: null
+            shortLinkTtlSeconds: null,
+            privateMode: env.PRIVATE_MODE === 'true',
+            adminUsername: env.ADMIN_USERNAME,
+            adminPassword: env.ADMIN_PASSWORD
         }
     };
 }

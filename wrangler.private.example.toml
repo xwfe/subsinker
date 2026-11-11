@@ -1,0 +1,22 @@
+# Copy to wrangler.private.toml and set your own KV namespace ID.
+name = "sublink-private"
+main = "src/worker.jsx"
+compatibility_date = "2024-07-24"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+send_metrics = false
+
+kv_namespaces = [
+  { binding = "SUBLINK_KV", id = "REPLACE_WITH_YOUR_KV_ID" }
+]
+
+[vars]
+PRIVATE_MODE = "true"
+ADMIN_USERNAME = "admin"
+
+[assets]
+directory = "./public"
+
+[observability]
+enabled = false

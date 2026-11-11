@@ -13,6 +13,9 @@
  * @typedef {Object} RuntimeConfig
  * @property {number} [configTtlSeconds]
  * @property {number} [shortLinkTtlSeconds]
+ * @property {boolean} [privateMode]
+ * @property {string} [adminUsername]
+ * @property {string} [adminPassword]
  */
 
 /**
@@ -40,7 +43,10 @@ export function normalizeRuntime(runtime = {}) {
         logger: runtime.logger ?? console,
         config: {
             configTtlSeconds: runtime.config?.configTtlSeconds ?? DEFAULTS.configTtlSeconds,
-            shortLinkTtlSeconds: runtime.config?.shortLinkTtlSeconds ?? null
+            shortLinkTtlSeconds: runtime.config?.shortLinkTtlSeconds ?? null,
+            privateMode: runtime.config?.privateMode === true,
+            adminUsername: runtime.config?.adminUsername || 'admin',
+            adminPassword: runtime.config?.adminPassword || ''
         }
     };
 }
