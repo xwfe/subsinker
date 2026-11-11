@@ -2,16 +2,16 @@ import { html } from 'hono/html'
 import { APP_KEYWORDS } from '../constants.js';
 
 export const Layout = (props) => {
-  const { title, children } = props
+  const { title, children, lang = 'zh-CN', description, keywords = APP_KEYWORDS } = props
   return html`
     <!DOCTYPE html>
-    <html lang="en" x-data="appData()">
+    <html lang="${lang}" x-data="appData()">
       <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>${title}</title>
-        <meta name="description" content="Convert and optimize your subscription links easily" />
-        <meta name="keywords" content="${APP_KEYWORDS}" />
+        <meta name="description" content="${description || '订阅链接转换工具'}" />
+        <meta name="keywords" content="${keywords}" />
         <link rel="icon" type="image/x-icon" href="/favicon.ico" />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
         <script src="https://cdn.tailwindcss.com"></script>
@@ -209,7 +209,7 @@ export const Layout = (props) => {
 
           // i18n helper for update checker
           function getUpdateI18n(key) {
-            const lang = navigator.language || 'en-US';
+            const lang = document.documentElement.lang || 'zh-CN';
             const translations = {
               'zh-CN': {
                 newVersionAvailable: '发现新版本',

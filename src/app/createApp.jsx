@@ -30,8 +30,8 @@ export function createApp(bindings = {}) {
     const app = new Hono();
 
     app.use('*', async (c, next) => {
-        const acceptLanguage = getRequestHeader(c.req, 'Accept-Language');
-        const lang = c.req.query('lang') || acceptLanguage?.split(',')[0] || 'zh-CN';
+        // Keep the UI and generated group names stable across devices.
+        const lang = resolveLanguage(c.req.query('lang') || 'zh-CN');
         c.set('lang', lang);
         c.set('t', createTranslator(lang));
         await next();
@@ -43,9 +43,9 @@ export function createApp(bindings = {}) {
         const subtitle = APP_SUBTITLE[lang] || APP_SUBTITLE['zh-CN'];
 
         return c.html(
-            <Layout title={t('pageTitle')} description={t('pageDescription')} keywords={t('pageKeywords')}>
+            <Layout lang={lang} title={t('pageTitle')} description={t('pageDescription')} keywords={t('pageKeywords')}>
                 <div class="flex flex-col min-h-screen">
-                    <Navbar />
+                    <Navbar t={t} />
                     <main class="flex-1">
                         <div class="container mx-auto px-4 py-8 pt-24">
                             <div class="max-w-4xl mx-auto">

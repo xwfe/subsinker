@@ -2,7 +2,7 @@
 /** @jsxImportSource hono/jsx */
 import { APP_NAME, GITHUB_REPO, DOCS_URL } from '../constants.js';
 
-export const Navbar = () => {
+export const Navbar = ({ t }) => {
     return (
         <nav class="fixed top-0 w-full bg-white/80 dark:bg-gray-900/80 backdrop-blur-md shadow-sm border-b border-gray-200 dark:border-gray-800 z-50 transition-all duration-300">
             <div class="container mx-auto px-4">
@@ -19,7 +19,7 @@ export const Navbar = () => {
                             class="px-4 py-2 text-gray-700 dark:text-gray-300 text-sm font-medium rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex items-center gap-2"
                         >
                             <i class="fas fa-book"></i>
-                            <span>Docs</span>
+                            <span>{t('navDocs')}</span>
                         </a>
                         <a
                             href={GITHUB_REPO}
@@ -33,7 +33,7 @@ export const Navbar = () => {
                         <button
                             class="p-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 transition-colors"
                             x-on:click="toggleDarkMode()"
-                            aria-label="Toggle dark mode"
+                            aria-label={t('toggleTheme')}
                         >
                             <i class="fas" x-bind:class="darkMode ? 'fa-sun' : 'fa-moon'"></i>
                         </button>
