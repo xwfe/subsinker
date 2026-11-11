@@ -270,12 +270,13 @@ export function parseServerInfo(serverInfo) {
 }
 
 export function parseUrlParams(url) {
-	const [, rest] = url.split('://');
-	const [addressPart, ...remainingParts] = rest.split('?');
+	const rest = url.slice(url.indexOf('://') + 3);
+	// A fragment is independent of the optional query string.
+	const [addressAndParams, ...fragmentParts] = rest.split('#');
+	const [addressPart, ...remainingParts] = addressAndParams.split('?');
 	const paramsPart = remainingParts.join('?');
 
-	const [paramsOnly, ...fragmentParts] = paramsPart.split('#');
-	const searchParams = new URLSearchParams(paramsOnly);
+	const searchParams = new URLSearchParams(paramsPart);
 	const params = Object.fromEntries(searchParams.entries());
 
 	let name = fragmentParts.length > 0 ? fragmentParts.join('#') : '';
