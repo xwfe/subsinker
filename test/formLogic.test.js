@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { formLogicFn } from '../src/components/formLogic.js';
 
 describe('formLogic toString fix', () => {
@@ -31,5 +31,27 @@ describe('formLogic toString fix', () => {
     expect(typeof data.submitForm).toBe('function');
     expect(typeof data.toggleAccordion).toBe('function');
     expect(data.showAdvanced).toBe(false);
+  });
+
+  it('writes once for all formats and reuses the saved subscription path', async () => {
+    const code = '0123456789abcdef0123456789abcdef';
+    const fetchMock = vi.fn(async () => new Response(code));
+    const storage = { setItem: vi.fn() };
+    const fakeWindow = { APP_TRANSLATIONS: {}, PREDEFINED_RULE_SETS: {}, location: { origin: 'https://example.com' } };
+    const fn = new Function('window', 'fetch', 'localStorage', 'alert', '(' + formLogicFn.toString() + ')(); return window;');
+    const data = fn(fakeWindow, fetchMock, storage, vi.fn()).formData();
+    data.generatedLinks = Object.fromEntries(['xray', 'singbox', 'clash', 'surge'].map(type => [type, `https://example.com/${type}?config=test`]));
+    await data.shortenLinks();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+    expect(data.shortenedLinks.clash).toBe(`https://example.com/c/${code}`);
+    expect(data.shortenedLinks.singbox).toBe(`https://example.com/b/${code}`);
+    expect(storage.setItem).toHaveBeenCalledWith('customShortCode', code);
+    data.shortenedLinks = null;
+    data.generatedLinks.clash = 'https://example.com/clash?config=updated';
+    await data.shortenLinks();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ url: data.generatedLinks.clash, shortCode: code });
+    expect(data.shortenedLinks.clash).toBe(`https://example.com/c/${code}`);
   });
 });
