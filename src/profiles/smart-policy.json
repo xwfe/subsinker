@@ -1,0 +1,389 @@
+{
+  "source": {
+    "repository": "uxiew/easy_proxy_rules",
+    "commit": "433b5fadbaf11deb1c03a0345de77845ac853e51",
+    "blob": "03254a171b6061dd92332bdb314a2ccc09fe0b47"
+  },
+  "groups": {
+    "AUTO": {
+      "interval": 120,
+      "tolerance": 50,
+      "type": "fallback",
+      "keepRefs": true,
+      "proxies": [
+        "JP",
+        "SG",
+        "KR",
+        "OT"
+      ],
+      "lazy": false
+    },
+    "AI": {
+      "type": "fallback",
+      "interval": 120,
+      "tolerance": 200,
+      "proxies": [
+        "JP",
+        "SG",
+        "KR",
+        "OT"
+      ],
+      "keepRefs": true,
+      "lazy": false
+    },
+    "ADS_FILTER": {
+      "keepRefs": true,
+      "type": "select",
+      "proxies": [
+        "REJECT",
+        "DIRECT"
+      ]
+    },
+    "CATCH": {
+      "keepRefs": true,
+      "type": "select",
+      "proxies": [
+        "AUTO",
+        "DIRECT",
+        "REJECT"
+      ]
+    },
+    "NSFW": {
+      "type": "fallback",
+      "interval": 200,
+      "tolerance": 50,
+      "proxies": [
+        "JP",
+        "TW",
+        "KR",
+        "US",
+        "DE"
+      ]
+    },
+    "TW": {
+      "filter": "台|TW|Tai|🇹🇼"
+    },
+    "HK": {
+      "filter": "港|HK|Hong|🇭🇰"
+    },
+    "JP": {
+      "filter": "日本|JP|Japan|🇯🇵|東京|东京|大阪|埼玉|川崎|横浜|名古屋"
+    },
+    "KR": {
+      "filter": "韩|韓|首|爾|春川|🇰🇷|KR|Korea"
+    },
+    "SG": {
+      "filter": "新加坡|狮城|SG|Singapore|🇸🇬"
+    },
+    "US": {
+      "type": "url-test",
+      "tolerance": 100,
+      "filter": "US|美|🇺🇸|States|American|洛杉",
+      "exclude-filter": "日|俄|韩"
+    },
+    "UK": {
+      "filter": "UK|英|🇬🇧|Kingdom|Britain|British|England",
+      "type": "url-test"
+    },
+    "FR": {
+      "filter": "FR|法国|🇫🇷",
+      "type": "url-test"
+    },
+    "DE": {
+      "filter": "DE|柏|德国|🇩🇪|Germany"
+    },
+    "CA": {
+      "filter": "CA|柏|加拿大|🇨🇦|Canada"
+    },
+    "EU": {
+      "filter": "时|🇧🇪|丹|🇩🇰|希|🇬🇷|爱|🇮🇪|荷兰|NL|🇳🇱|意|🇮🇹|卢森|葡|🇵🇹|西班|🇪🇸|奥地利|🇦🇹|芬|🇫🇮|瑞典|🇸🇪|RO|罗马尼亚‌|🇷🇴‌",
+      "proxies": [
+        "DE",
+        "FR"
+      ]
+    },
+    "OT": {
+      "type": "url-test",
+      "filter": ".*",
+      "exclude-filter": "日本|JP|Japan|🇯🇵|東京|东京|大阪|埼玉|川崎|横浜|名古屋|新加坡|狮城|SG|Singapore|🇸🇬|韩|韓|首|爾|春川|🇰🇷|KR|Korea",
+      "interval": 300,
+      "tolerance": 50
+    }
+  },
+  "rules": [
+    "PROCESS-NAME,com.whatsapp,住宅出口",
+    "PROCESS-NAME,com.talkatone.android,住宅出口",
+    "PROCESS-NAME,com.openai.chatgpt,住宅出口",
+    "PROCESS-NAME,com.anthropic.claude,住宅出口",
+    "GEOIP,LAN,DIRECT,no-resolve",
+    "RULE-SET,private,DIRECT",
+    "RULE-SET,applications,DIRECT",
+    "RULE-SET,lancidr,DIRECT,no-resolve",
+    "IP-CIDR,160.79.104.0/21,住宅出口,no-resolve",
+    "IP-CIDR6,2607:6bc0::/32,住宅出口,no-resolve",
+    "DOMAIN-SUFFIX,oaistatic.com,AI",
+    "DOMAIN-SUFFIX,downloads.claude.ai,AI",
+    "DOMAIN-SUFFIX,downloads.cursor.com,AI",
+    "DOMAIN-SUFFIX,openaicom.imgix.net,AI",
+    "RULE-SET,aiStrict,住宅出口",
+    "RULE-SET,residential,住宅出口",
+    "DOMAIN-SUFFIX,google.co.jp,AI",
+    "GEOSITE,cn,DIRECT",
+    "RULE-SET,ChinaMedia,DIRECT",
+    "RULE-SET,ChinaDomain,DIRECT",
+    "RULE-SET,direct,DIRECT",
+    "RULE-SET,directExtra,DIRECT",
+    "RULE-SET,cncidr,DIRECT,no-resolve",
+    "GEOIP,CN,DIRECT,no-resolve",
+    "RULE-SET,forAI,AI",
+    "RULE-SET,apple,DIRECT",
+    "RULE-SET,google,AI",
+    "RULE-SET,github,AUTO",
+    "RULE-SET,GoogleCN,AUTO",
+    "RULE-SET,OneDrive,AUTO",
+    "RULE-SET,icloud,DIRECT",
+    "RULE-SET,autoExtra,AUTO",
+    "RULE-SET,forGlobal,AUTO",
+    "RULE-SET,telegramcidr,AUTO,no-resolve",
+    "RULE-SET,telegram,AUTO,no-resolve",
+    "RULE-SET,forNSFW,NSFW,no-resolve",
+    "RULE-SET,proxy,AUTO",
+    "RULE-SET,gfw,AUTO",
+    "RULE-SET,tld-not-cn,AUTO",
+    "RULE-SET,reject,REJECT",
+    "RULE-SET,BanEasyListChina,ADS_FILTER",
+    "RULE-SET,BanEasyList,ADS_FILTER",
+    "GEOSITE,category-ntp,AI",
+    "GEOSITE,anthropic,住宅出口",
+    "DOMAIN-KEYWORD,adobe.io,REJECT",
+    "DST-PORT,22,DIRECT",
+    "MATCH,CATCH"
+  ],
+  "providers": {
+    "reject": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "domain",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/reject.txt",
+      "path": "./ruleset/loyalsoldier/reject.yaml"
+    },
+    "BanEasyListChina": {
+      "type": "http",
+      "format": "text",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/BanEasyListChina.list",
+      "path": "./ruleset/acl4ssr/BanEasyListChina.yaml"
+    },
+    "BanEasyList": {
+      "type": "http",
+      "format": "text",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/BanEasyList.list",
+      "path": "./ruleset/acl4ssr/BanEasyList.yaml"
+    },
+    "private": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "domain",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/private.txt",
+      "path": "./ruleset/loyalsoldier/private.yaml"
+    },
+    "applications": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/applications.txt",
+      "path": "./ruleset/loyalsoldier/applications.yaml"
+    },
+    "lancidr": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "ipcidr",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/lancidr.txt",
+      "path": "./ruleset/loyalsoldier/lancidr.yaml"
+    },
+    "OneDrive": {
+      "type": "http",
+      "format": "text",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/OneDrive.list",
+      "path": "./ruleset/acl4ssr/OneDrive.yaml"
+    },
+    "icloud": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "domain",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/icloud.txt",
+      "path": "./ruleset/loyalsoldier/icloud.yaml"
+    },
+    "apple": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "domain",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/apple.txt",
+      "path": "./ruleset/loyalsoldier/apple.yaml"
+    },
+    "google": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "domain",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/google.txt",
+      "path": "./ruleset/loyalsoldier/google.yaml"
+    },
+    "GoogleCN": {
+      "type": "http",
+      "format": "text",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/GoogleCN.list",
+      "path": "./ruleset/acl4ssr/GoogleCN.yaml"
+    },
+    "telegramcidr": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "ipcidr",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/telegramcidr.txt",
+      "path": "./ruleset/loyalsoldier/telegramcidr.yaml"
+    },
+    "github": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/uxiew/easy_proxy_rules/433b5fadbaf11deb1c03a0345de77845ac853e51/ruleset/github.yaml"
+    },
+    "forGlobal": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/uxiew/easy_proxy_rules/433b5fadbaf11deb1c03a0345de77845ac853e51/ruleset/global.yaml"
+    },
+    "ChinaMedia": {
+      "type": "http",
+      "format": "text",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/ChinaMedia.list",
+      "path": "./ruleset/acl4ssr/ChinaMedia.yaml"
+    },
+    "ChinaDomain": {
+      "type": "http",
+      "format": "text",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/ChinaDomain.list",
+      "path": "./ruleset/acl4ssr/ChinaDomain.yaml"
+    },
+    "direct": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "domain",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/direct.txt",
+      "path": "./ruleset/loyalsoldier/direct.yaml"
+    },
+    "forAI": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/uxiew/easy_proxy_rules/433b5fadbaf11deb1c03a0345de77845ac853e51/ruleset/ai.yaml",
+      "path": "./ruleset/uxiew/ai.yaml"
+    },
+    "cncidr": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "ipcidr",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/cncidr.txt",
+      "path": "./ruleset/loyalsoldier/cncidr.yaml"
+    },
+    "proxy": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "domain",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/proxy.txt",
+      "path": "./ruleset/loyalsoldier/proxy.yaml"
+    },
+    "gfw": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "domain",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/gfw.txt",
+      "path": "./ruleset/loyalsoldier/gfw.yaml"
+    },
+    "tld-not-cn": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "domain",
+      "url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/tld-not-cn.txt",
+      "path": "./ruleset/loyalsoldier/tld-not-cn.yaml"
+    },
+    "telegram": {
+      "type": "http",
+      "format": "yaml",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/uxiew/easy_proxy_rules/433b5fadbaf11deb1c03a0345de77845ac853e51/ruleset/telegram.yaml",
+      "path": "./ruleset/uxiew/telegram.yaml"
+    },
+    "forNSFW": {
+      "type": "http",
+      "format": "text",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/uxiew/easy_proxy_rules/433b5fadbaf11deb1c03a0345de77845ac853e51/ruleset/nsfw.list",
+      "path": "./ruleset/uxiew/nsfw.yaml"
+    },
+    "aiStrict": {
+      "type": "http",
+      "format": "text",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/uxiew/easy_proxy_rules/433b5fadbaf11deb1c03a0345de77845ac853e51/ruleset/ai-strict.list",
+      "path": "./ruleset/uxiew/ai-strict.yaml"
+    },
+    "residential": {
+      "type": "http",
+      "format": "text",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/uxiew/easy_proxy_rules/433b5fadbaf11deb1c03a0345de77845ac853e51/ruleset/residential.list",
+      "path": "./ruleset/uxiew/residential.yaml"
+    },
+    "directExtra": {
+      "type": "http",
+      "format": "text",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/uxiew/easy_proxy_rules/433b5fadbaf11deb1c03a0345de77845ac853e51/ruleset/direct-extra.list",
+      "path": "./ruleset/uxiew/direct-extra.yaml"
+    },
+    "autoExtra": {
+      "type": "http",
+      "format": "text",
+      "interval": 86400,
+      "behavior": "classical",
+      "url": "https://raw.githubusercontent.com/uxiew/easy_proxy_rules/433b5fadbaf11deb1c03a0345de77845ac853e51/ruleset/auto-extra.list",
+      "path": "./ruleset/uxiew/auto-extra.yaml"
+    }
+  },
+  "infoPattern": "套餐|剩余|到期|已用|重置|流量|官网|续费|地址|更新订阅|过期|有效|客户|下载|不显示|电报|频道|工单|建议|卡顿|试用|公告|维护|客服|网址|ㅤ",
+  "residentialPattern": "🏠|WS-",
+  "upstreamPattern": "日本|JP|Japan|🇯🇵|東京|东京|大阪|埼玉|川崎|横浜|名古屋|港|HK|Hong|🇭🇰|台|TW|Tai|🇹🇼|韩|韓|首|爾|春川|🇰🇷|KR|Korea|新加坡|SG|坡|狮城|🇸🇬|Singapore|越南|VN|Viet|🇻🇳|马来|Malaysia|🇲🇾|泰国|TH|Thai|🇹🇭|菲律宾|PH|Philippin|🇵🇭"
+}

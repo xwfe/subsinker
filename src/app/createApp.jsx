@@ -17,6 +17,7 @@ import { ConfigStorageService } from '../services/configStorageService.js';
 import { ServiceError, MissingDependencyError } from '../services/errors.js';
 import { normalizeRuntime } from '../runtime/runtimeConfig.js';
 import { withPrivateAccess } from './privateAccess.js';
+import { buildClashProfile } from '../profiles/smartClash.js';
 import { PREDEFINED_RULE_SETS, SING_BOX_CONFIG, SING_BOX_CONFIG_V1_11, generateSubconverterConfig } from '../config/index.js';
 
 const DEFAULT_USER_AGENT = 'curl/7.74.0';
@@ -125,11 +126,33 @@ export function createApp(bindings = {}) {
         }
     });
 
+    app.post('/clash/validate', async (c) => {
+        try {
+            const { config, mode } = await c.req.json();
+            const result = await buildClashProfile(config, mode);
+            return c.json({ nodeCount: result.nodeCount, warnings: result.warnings,
+                mode: result.mode, policyRevision: result.policyRevision });
+        } catch (error) {
+            if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
+            return handleError(c, error, runtime.logger);
+        }
+    });
+
     app.get('/clash', async (c) => {
         try {
             const config = c.req.query('config');
             if (!config) {
                 return c.text('Missing config parameter', 400);
+            }
+            const clashMode = c.req.query('clash_mode') || 'standard';
+            if (clashMode !== 'standard') {
+                const result = await buildClashProfile(config, clashMode);
+                return c.text(result.yaml, 200, {
+                    'Content-Type': 'text/yaml; charset=utf-8',
+                    'X-Sublink-Mode': result.mode,
+                    'X-Sublink-Node-Count': String(result.nodeCount),
+                    'X-Sublink-Warning-Count': String(result.warnings.length)
+                });
             }
 
             const selectedRules = parseSelectedRules(c.req.query('selectedRules'));
@@ -329,6 +352,12 @@ export function createApp(bindings = {}) {
                 return c.text('Invalid URL parameter', 400);
             }
             const queryString = parsedUrl.search;
+
+            const clashMode = parsedUrl.searchParams.get('clash_mode');
+            if (clashMode && clashMode !== 'standard') {
+                // A failed refresh must not replace a working saved subscription.
+                await buildClashProfile(parsedUrl.searchParams.get('config'), clashMode);
+            }
 
             const shortLinks = requireShortLinkService(services.shortLinks);
             const code = await shortLinks.createShortLink(queryString, shortCode);
