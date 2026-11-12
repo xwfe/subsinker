@@ -54,4 +54,52 @@ describe('formLogic toString fix', () => {
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ url: data.generatedLinks.clash, shortCode: code });
     expect(data.shortenedLinks.clash).toBe(`https://example.com/c/${code}`);
   });
+
+  it('validates unified mode and publishes only the Clash format', async () => {
+    const code = '0123456789abcdef0123456789abcdef';
+    const fetchMock = vi.fn(async url => url === '/clash/validate'
+      ? Response.json({ nodeCount: 2, warnings: ['固定出口未配置'] }) : new Response(code));
+    const storage = { setItem: vi.fn() };
+    const fakeWindow = { APP_TRANSLATIONS: {}, location: { origin: 'https://example.com' } };
+    const run = new Function('window', 'fetch', 'localStorage', 'alert', '(' + formLogicFn.toString() + ')(); return window.formData();');
+    const data = run(fakeWindow, fetchMock, storage, vi.fn());
+    data.clashMode = 'smart';
+    data.input = 'hy2://synthetic@node.example.com:443#JP';
+    await data.submitForm();
+    expect(Object.keys(data.generatedLinks)).toEqual(['clash']);
+    expect(new URL(data.generatedLinks.clash).searchParams.get('clash_mode')).toBe('smart');
+    expect(data.validationMessage).toContain('固定出口未配置');
+    await data.shortenLinks();
+    expect(Object.keys(data.shortenedLinks)).toEqual(['clash']);
+    data.populateFormFromUrl(new URL(data.generatedLinks.clash));
+    expect(data.clashMode).toBe('smart');
+  });
+
+  it('does not leave a publishable old result after a failed preflight', async () => {
+    const fetchMock = vi.fn(async () => new Response('来源不可用', { status: 422 }));
+    const fakeWindow = { APP_TRANSLATIONS: {}, location: { origin: 'https://example.com' } };
+    const run = new Function('window', 'fetch', 'alert', '(' + formLogicFn.toString() + ')(); return window.formData();');
+    const data = run(fakeWindow, fetchMock, vi.fn());
+    data.clashMode = 'smart';
+    data.generatedLinks = { clash: 'https://example.com/old' };
+    await data.submitForm();
+    expect(data.generatedLinks).toBeNull();
+    expect(data.validationMessage).toBe('来源不可用');
+    expect(data.loading).toBe(false);
+  });
+
+  it('discards a preflight result after the user edits its input', async () => {
+    let resolve;
+    const fetchMock = vi.fn(() => new Promise(done => { resolve = done; }));
+    const fakeWindow = { APP_TRANSLATIONS: {}, location: { origin: 'https://example.com' } };
+    const run = new Function('window', 'fetch', 'alert', '(' + formLogicFn.toString() + ')(); return window.formData();');
+    const data = run(fakeWindow, fetchMock, vi.fn());
+    data.clashMode = 'smart';
+    data.input = 'original';
+    const pending = data.submitForm();
+    data.input = 'edited';
+    resolve(Response.json({ nodeCount: 1, warnings: [] }));
+    await pending;
+    expect(data.generatedLinks).toBeNull();
+  });
 });

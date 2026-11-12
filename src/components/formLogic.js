@@ -71,6 +71,8 @@ export const formLogicFn = (t) => {
 
         return {
             input: '',
+            clashMode: 'standard',
+            validationMessage: '',
             showAdvanced: false,
             // Accordion states for each section (二级手风琴状态)
             accordionSections: {
@@ -129,6 +131,7 @@ export const formLogicFn = (t) => {
 
                 // Load saved data
                 this.input = localStorage.getItem('inputTextarea') || '';
+                this.clashMode = localStorage.getItem('clashMode') || 'standard';
                 this.showAdvanced = localStorage.getItem('advancedToggle') === 'true';
                 this.groupByCountry = localStorage.getItem('groupByCountry') === 'true';
                 this.includeAutoSelect = localStorage.getItem('includeAutoSelect') !== 'false';
@@ -157,10 +160,19 @@ export const formLogicFn = (t) => {
 
                 // Watchers to save state
                 this.$watch('input', val => {
+                    this.generatedLinks = null;
+                    this.shortenedLinks = null;
+                    this.validationMessage = '';
                     localStorage.setItem('inputTextarea', val);
                     this.handleInputChange(val);
                 });
                 this.$watch('showAdvanced', val => localStorage.setItem('advancedToggle', val));
+                this.$watch('clashMode', val => {
+                    localStorage.setItem('clashMode', val);
+                    this.generatedLinks = null;
+                    this.shortenedLinks = null;
+                    this.validationMessage = '';
+                });
                 this.$watch('groupByCountry', val => localStorage.setItem('groupByCountry', val));
                 this.$watch('includeAutoSelect', val => localStorage.setItem('includeAutoSelect', val));
                 this.$watch('enableClashUI', val => localStorage.setItem('enableClashUI', val));
@@ -364,8 +376,25 @@ export const formLogicFn = (t) => {
 
             async submitForm() {
                 this.loading = true;
+                this.generatedLinks = null;
+                this.validationMessage = '';
                 this.shortenedLinks = null; // Reset shortened links when generating new links
                 try {
+                    if (this.clashMode !== 'standard') {
+                        const input = this.input;
+                        const mode = this.clashMode;
+                        const response = await fetch('/clash/validate', {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ config: input, mode })
+                        });
+                        if (!response.ok) throw new Error(await response.text());
+                        const result = await response.json();
+                        if (this.input !== input || this.clashMode !== mode) return;
+                        this.validationMessage = `${result.nodeCount} 个节点。${result.warnings.join(' ')}`;
+                        const params = new URLSearchParams({ config: input, clash_mode: mode });
+                        this.generatedLinks = { clash: `${window.location.origin}/clash?${params}` };
+                        return;
+                    }
                     // Get custom rules from the child component via the hidden input
                     const customRulesInput = document.querySelector('input[name="customRules"]');
                     const customRules = customRulesInput && customRulesInput.value ? JSON.parse(customRulesInput.value) : [];
@@ -409,7 +438,8 @@ export const formLogicFn = (t) => {
                     }, 100);
 
                 } catch (error) {
-                    console.error('Error generating links:', error);
+                    this.validationMessage = this.clashMode === 'standard'
+                        ? window.APP_TRANSLATIONS.errorGeneratingLinks : error.message;
                     alert(window.APP_TRANSLATIONS.errorGeneratingLinks);
                 } finally {
                     this.loading = false;
@@ -431,7 +461,8 @@ export const formLogicFn = (t) => {
                 try {
                     const origin = window.location.origin;
                     // All formats share one query; four writes can exceed KV's per-key limit.
-                    const payload = { url: this.generatedLinks.clash };
+                    const generated = this.generatedLinks;
+                    const payload = { url: generated.clash };
                     const shortCode = this.customShortCode.trim();
                     if (shortCode) payload.shortCode = shortCode;
                     const response = await fetch(`${origin}/shorten-v2`, {
@@ -439,17 +470,19 @@ export const formLogicFn = (t) => {
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(payload)
                     });
-                    if (!response.ok) throw new Error('Failed to save subscription');
+                    if (!response.ok) throw new Error(await response.text());
                     const returnedCode = (await response.text()).trim();
                     const prefixMap = { xray: 'x', singbox: 'b', clash: 'c', surge: 's' };
-                    this.shortenedLinks = Object.fromEntries(Object.entries(prefixMap).map(([type, prefix]) => [
-                        type, `${origin}/${prefix}/${encodeURIComponent(returnedCode)}`
-                    ]));
+                    if (this.generatedLinks === generated) {
+                        this.shortenedLinks = Object.fromEntries(Object.entries(prefixMap).filter(([type]) => generated[type]).map(([type, prefix]) => [
+                            type, `${origin}/${prefix}/${encodeURIComponent(returnedCode)}`
+                        ]));
+                    }
                     // Reuse the same URL when the user edits their sources later.
                     this.customShortCode = returnedCode;
                     localStorage.setItem('customShortCode', returnedCode);
                 } catch (error) {
-                    console.error('Error shortening links:', error);
+                    this.validationMessage = error.message;
                     alert(window.APP_TRANSLATIONS.shortenFailed);
                 } finally {
                     this.shortening = false;
@@ -554,6 +587,7 @@ export const formLogicFn = (t) => {
             // Populate form fields from parsed URL
             populateFormFromUrl(url) {
                 const params = new URLSearchParams(url.search);
+                this.clashMode = params.get('clash_mode') || 'standard';
 
                 // Extract config (the original subscription URLs)
                 const config = params.get('config');

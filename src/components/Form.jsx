@@ -95,8 +95,21 @@ export const Form = (props) => {
         />
       </div>
 
+      <div class="bg-white dark:bg-gray-800 rounded-xl p-4 border border-gray-200 dark:border-gray-700">
+        <label for="clash-mode" class="block font-medium mb-2">Clash 配置模式</label>
+        <select id="clash-mode" x-model="clashMode" class="w-full p-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
+          <option value="standard">标准转换（保留原行为）</option>
+          <option value="inline">完整节点（配合本地 smart.js）</option>
+          <option value="smart">统一分流（电脑与手机共用）</option>
+        </select>
+        <p x-cloak x-show="clashMode === 'inline'" class="mt-2 text-sm text-gray-500">完整展开节点；仍由客户端 smart.js 负责规则。手机需使用适配版。</p>
+        <p x-cloak x-show="clashMode === 'smart'" class="mt-2 text-sm text-gray-500">不再叠加 smart.js。DNS、TUN 和端口由客户端管理；未注入住宅出口时，AI 与账号类流量阻断。</p>
+        <p x-cloak x-show="validationMessage" x-text="validationMessage" role="status" class="mt-2 text-sm text-amber-700 dark:text-amber-400"></p>
+      </div>
+
       {/* Advanced Options Toggle */}
       <div 
+        x-show="clashMode === 'standard'"
         class="flex items-center justify-between bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors" 
         x-on:click="showAdvanced = !showAdvanced"
         role="button"
@@ -121,7 +134,7 @@ export const Form = (props) => {
       </div>
 
   {/* Advanced Options Content */ }
-  <div x-show="showAdvanced" {...{'x-transition:enter': 'transition ease-out duration-300', 'x-transition:enter-start': 'opacity-0 transform -translate-y-4', 'x-transition:enter-end': 'opacity-100 transform translate-y-0', 'x-transition:leave': 'transition ease-in duration-200', 'x-transition:leave-start': 'opacity-100 transform translate-y-0', 'x-transition:leave-end': 'opacity-0 transform -translate-y-4'}} class="space-y-6">
+  <div x-show="showAdvanced && clashMode === 'standard'" {...{'x-transition:enter': 'transition ease-out duration-300', 'x-transition:enter-start': 'opacity-0 transform -translate-y-4', 'x-transition:enter-end': 'opacity-100 transform translate-y-0', 'x-transition:leave': 'transition ease-in duration-200', 'x-transition:leave-start': 'opacity-100 transform translate-y-0', 'x-transition:leave-end': 'opacity-0 transform -translate-y-4'}} class="space-y-6">
 
     {/* Rule Selection */ }
     <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
@@ -355,7 +368,7 @@ class="px-6 py-3.5 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 bo
 
       <div class="mt-6 space-y-4">
         {LINK_FIELDS.map((field) => (
-          <div class="relative group" key={field.key}>
+          <div class="relative group" key={field.key} x-show={`generatedLinks?.${field.key}`}>
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               {t(field.labelKey)}
             </label>
