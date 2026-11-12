@@ -45,3 +45,5 @@
 升级 smart.js 时先审核新提交，更新 `scripts/build-smart-policy.mjs` 的固定提交与校验值，再在本地运行生成器、测试并部署。不能把 main 分支的任意更新直接变成线上可执行逻辑。
 
 验收：`npm test`；部署使用 `wrangler.private.toml`，不使用上游示例 KV。保留上一私有 Worker 版本作为回滚点；回滚不删除 KV，不改客户端链接。
+
+私有部署开启 `global_fetch_strictly_public`：订阅抓取按公网请求路由，同区域的 Worker 来源也经过其公开入口，不使用 Cloudflare 默认的同区域源站直通路径。来源必须自身提供可供客户端读取的订阅链接，不转发管理员认证。

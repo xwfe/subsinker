@@ -27,11 +27,20 @@ function sourceUrl(value) {
 
 async function readSource(value) {
     const url = sourceUrl(value);
-    const response = await fetch(url, {
-        headers: { 'User-Agent': 'clash.meta' }, redirect: 'error',
-        signal: AbortSignal.timeout(10000)
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    let response;
+    try {
+        // Workers rejects redirect: 'error' before sending a request. Manual
+        // returns 3xx unchanged, which the status check below rejects.
+        const request = new Request(url.toString(), {
+            headers: { 'User-Agent': 'clash.meta' }, redirect: 'manual',
+            signal: AbortSignal.timeout(10000)
+        });
+        response = await fetch(request);
+    } catch (error) {
+        const timeout = ['AbortError', 'TimeoutError'].includes(error.name);
+        throw new ServiceError(timeout ? '来源请求超时' : '来源连接失败', 502);
+    }
+    if (!response.ok) throw new ServiceError(`来源返回 HTTP ${response.status}`, 502);
     const reader = response.body.getReader();
     const chunks = [];
     let size = 0;
@@ -150,7 +159,7 @@ export async function collectInlineProxies(input) {
                 return { proxies: await normalizeSource(text, await sourceId(source)) };
             } catch (error) {
                 // Do not expose fetch errors: they may include a full credential URL.
-                const reason = error instanceof InvalidConfigError ? error.message : '拉取或解析失败';
+                const reason = error instanceof ServiceError ? error.message : '拉取或解析失败';
                 return { warning: `来源 ${index}：${reason}` };
             }
         })));

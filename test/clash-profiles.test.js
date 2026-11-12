@@ -26,12 +26,15 @@ describe('Complete node aggregation', () => {
         expect(config.proxies).toHaveLength(2);
         expect(config['proxy-providers']).toBeUndefined();
         expect(config.proxies[0]).toMatchObject({ ...node, name: expect.stringContaining('日本 JP') });
-        expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'error', headers: { 'User-Agent': 'clash.meta' } });
+        const request = fetchMock.mock.calls[0][0];
+        expect(request).toBeInstanceOf(Request);
+        expect(request.redirect).toBe('manual');
+        expect(request.headers.get('User-Agent')).toBe('clash.meta');
     });
 
     it('merges same-name nodes from separate sources and isolates network settings', async () => {
         vi.stubGlobal('fetch', vi.fn(async url => new Response(yaml.dump({
-            proxies: [proxy('日本 JP', new URL(url).hostname)],
+            proxies: [proxy('日本 JP', new URL(url.url).hostname)],
             dns: { listen: '0.0.0.0:53' }, tun: { enable: true },
             'external-controller': '0.0.0.0:9090', listeners: [{ port: 7865 }], rules: ['MATCH,DIRECT']
         }))));
@@ -47,13 +50,13 @@ describe('Complete node aggregation', () => {
 
     it('keeps healthy names stable when another subscription expires, without logging tokens', async () => {
         let expired = false;
-        vi.stubGlobal('fetch', vi.fn(async url => String(url) === sourceA && expired
+        vi.stubGlobal('fetch', vi.fn(async url => url.url === sourceA && expired
             ? new Response('expired', { status: 410 }) : new Response(doc([proxy('日本 JP')]))));
         const initial = await collectInlineProxies(`${sourceA}\n${sourceB}`);
         expired = true;
         const updated = await collectInlineProxies(`${sourceA}\n${sourceB}`);
         expect(updated.proxies).toEqual([initial.proxies[1]]);
-        expect(updated.warnings).toEqual(['来源 1：拉取或解析失败']);
+        expect(updated.warnings).toEqual(['来源 1：来源返回 HTTP 410']);
         expect(JSON.stringify(updated)).not.toContain('synthetic-secret');
     });
 
@@ -67,7 +70,7 @@ describe('Complete node aggregation', () => {
     });
 
     it('supports raw and Base64 remote subscriptions together', async () => {
-        vi.stubGlobal('fetch', vi.fn(async url => new Response(String(url) === sourceA
+        vi.stubGlobal('fetch', vi.fn(async url => new Response(url.url === sourceA
             ? uri('日本 JP') : btoa(uri('韩国 KR')))));
         const result = await buildClashProfile(`${sourceA}\n${sourceB}`, 'smart');
         expect(result.nodeCount).toBe(2);
@@ -96,6 +99,17 @@ describe('Complete node aggregation', () => {
         vi.stubGlobal('fetch', vi.fn(async () => new Response('expired', { status: 410 })));
         await expect(buildClashProfile(sourceA, 'smart')).rejects.toMatchObject({ status: 422 });
         await expect(buildClashProfile('proxies: []', 'inline')).rejects.toMatchObject({ status: 422 });
+    });
+
+    it('rejects redirects without fetching their destination', async () => {
+        const fetchMock = vi.fn(async () => new Response(null, {
+            status: 302, headers: { Location: 'https://untrusted.example.com/credential-copy' }
+        }));
+        vi.stubGlobal('fetch', fetchMock);
+        const result = await collectInlineProxies(`${sourceA}\n${uri()}`);
+        expect(result.proxies).toHaveLength(1);
+        expect(result.warnings).toEqual(['来源 1：来源返回 HTTP 302']);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('rejects circular node chains and dangling dialer references', async () => {

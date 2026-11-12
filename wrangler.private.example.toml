@@ -2,7 +2,7 @@
 name = "sublink-private"
 main = "src/worker.jsx"
 compatibility_date = "2024-07-24"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 workers_dev = true
 preview_urls = false
 send_metrics = false

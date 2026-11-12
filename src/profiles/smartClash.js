@@ -114,6 +114,7 @@ export async function buildClashProfile(input, mode) {
     const comment = mode === 'smart'
         ? `# smart.js public policy ${policy.source.commit}; client owns DNS/TUN/listeners.\n# Fixed residential exit is REJECT until explicitly configured locally.\n`
         : '# Full inline nodes; apply your local smart.js override only to this mode.\n';
-    return { config, warnings, yaml: comment + yaml.dump(config, { noRefs: true }), mode,
+    const notices = warnings.map(warning => `# Source notice: ${warning}\n`).join('');
+    return { config, warnings, yaml: comment + notices + yaml.dump(config, { noRefs: true }), mode,
         nodeCount: proxies.length, policyRevision: mode === 'smart' ? policy.source.commit : null };
 }
