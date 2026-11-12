@@ -32,6 +32,15 @@ npx wrangler deploy --config wrangler.private.toml --secrets-file .dev.vars
 
 密码通过 Cloudflare Secret 随代码一并部署；不写入源码、公开配置或订阅地址。未配置密码时返回 503，不会退化为公开管理后台。只使用 HTTPS 公网入口。
 
+上面的 `--secrets-file` 用于首次部署或主动更新密码。已有 `sub` 的日常代码发布保留云端 Secret，不重新上传密码：
+
+```bash
+npm test
+npx wrangler deploy --config wrangler.private.toml --name sub --keep-vars
+```
+
+发布前记录实际目标的当前版本和 KV 绑定；发布后核对该目标的 100% 生效版本，并在同一域名验证模式选择和订阅转换。仅改名称、清理旧 Worker 或打包成功，都不代表新版已经上线。验收只使用虚构节点，并精确清理本轮测试键，不改现有订阅。
+
 ## 访问边界
 
 `PRIVATE_MODE=true` 时：首页、转换、解析和写入接口要求管理员认证；写入只允许同源 JSON POST，旧 GET 写接口禁用。`/c/<随机代码>` 等四种只读订阅入口不需要管理员密码，直接返回配置，不跳转泄露长 URL。它们只读取已保存的输入，忽略请求附加的配置参数。
