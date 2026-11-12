@@ -1,5 +1,5 @@
 # Copy to wrangler.private.toml and set your own KV namespace ID.
-name = "sublink-private"
+name = "sub"
 main = "src/worker.jsx"
 compatibility_date = "2024-07-24"
 compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
