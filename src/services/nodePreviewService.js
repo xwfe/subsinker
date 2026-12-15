@@ -1,9 +1,11 @@
 import { splitMixedInput, parseLocalSegment } from '../parsers/mixedInputParser.js';
+import { ProxyParser } from '../parsers/ProxyParser.js';
 import { fetchSubscriptionWithFormat } from '../parsers/subscription/httpSubscriptionFetcher.js';
 import { parseSubscriptionContent } from '../parsers/subscription/subscriptionContentParser.js';
 import { proxyToUri } from '../parsers/proxyToUri.js';
 import { decodeBase64, parseCountryFromNodeName } from '../utils.js';
 import { buildClashProfile } from '../profiles/smartClash.js';
+import { buildProxyFingerprint, deduplicateProxies, isValidProxyNode } from '../builders/helpers/proxyHelpers.js';
 
 const PROTOCOL_DISPLAY = {
     shadowsocks: 'SS',
@@ -47,20 +49,39 @@ function summarizeNodeSafe(proxy) {
 }
 
 /**
- * Collect all proxies from mixed heterogeneous inputs and convert them to
- * shareable URIs for Base64 subscription output (/xray).
+ * Collect all proxies from mixed heterogeneous inputs, skip invalid records,
+ * deduplicate identical endpoints across formats, and convert them to shareable
+ * URIs for Base64 subscription output (/xray).
  */
 export async function buildMergedUriList(inputString, userAgent, logger) {
     const trimmed = (inputString || '').trim();
     if (!trimmed) return { uris: [], subscriptionUserinfo: undefined };
 
     const uris = [];
+    const seenFingerprints = new Set();
     let subscriptionUserinfo;
+
+    const recordProxy = (proxy, rawUri = null) => {
+        if (!isValidProxyNode(proxy)) return;
+        const fp = buildProxyFingerprint(proxy);
+        if (fp) {
+            if (seenFingerprints.has(fp)) return;
+            seenFingerprints.add(fp);
+        }
+        const uri = rawUri || proxyToUri(proxy);
+        if (uri) uris.push(uri);
+    };
 
     const collectFromParsedProxies = (proxies) => {
         for (const p of proxies || []) {
-            const uri = proxyToUri(p);
-            if (uri) uris.push(uri);
+            recordProxy(p);
+        }
+    };
+
+    const recordRawUriSegment = async (rawLine) => {
+        const parsed = await ProxyParser.parse(rawLine);
+        if (parsed) {
+            recordProxy(parsed, rawLine);
         }
     };
 
@@ -87,6 +108,22 @@ export async function buildMergedUriList(inputString, userAgent, logger) {
         }
     }
 
+    const processRemoteText = async (content) => {
+        const doc = parseSubscriptionContent(content);
+        if (doc && typeof doc === 'object' && doc.type) {
+            collectFromParsedProxies(doc.proxies);
+            return;
+        }
+        for (const rSeg of splitMixedInput(content)) {
+            if (rSeg.kind === 'uri') {
+                await recordRawUriSegment(rSeg.raw);
+            } else if (rSeg.kind !== 'remote') {
+                const { proxies } = await parseLocalSegment(rSeg, userAgent);
+                collectFromParsedProxies(proxies);
+            }
+        }
+    };
+
     const segments = splitMixedInput(trimmed);
     for (const seg of segments) {
         if (seg.kind === 'remote') {
@@ -96,20 +133,7 @@ export async function buildMergedUriList(inputString, userAgent, logger) {
                 if (fetched.subscriptionUserinfo && subscriptionUserinfo === undefined) {
                     subscriptionUserinfo = fetched.subscriptionUserinfo;
                 }
-                const doc = parseSubscriptionContent(fetched.content);
-                if (doc && typeof doc === 'object' && doc.type) {
-                    collectFromParsedProxies(doc.proxies);
-                    continue;
-                }
-                const remoteSegs = splitMixedInput(fetched.content);
-                for (const rSeg of remoteSegs) {
-                    if (rSeg.kind === 'uri') {
-                        uris.push(rSeg.raw);
-                    } else if (rSeg.kind !== 'remote') {
-                        const { proxies } = await parseLocalSegment(rSeg, userAgent);
-                        collectFromParsedProxies(proxies);
-                    }
-                }
+                await processRemoteText(fetched.content);
             } catch (e) {
                 logger?.warn?.('Failed to fetch remote subscription for /xray', e);
             }
@@ -117,7 +141,7 @@ export async function buildMergedUriList(inputString, userAgent, logger) {
         }
 
         if (seg.kind === 'uri') {
-            uris.push(seg.raw);
+            await recordRawUriSegment(seg.raw);
             continue;
         }
 
@@ -132,18 +156,7 @@ export async function buildMergedUriList(inputString, userAgent, logger) {
                     if (fetched.subscriptionUserinfo && subscriptionUserinfo === undefined) {
                         subscriptionUserinfo = fetched.subscriptionUserinfo;
                     }
-                    const doc = parseSubscriptionContent(fetched.content);
-                    if (doc && typeof doc === 'object' && doc.type) {
-                        collectFromParsedProxies(doc.proxies);
-                    } else {
-                        for (const rSeg of splitMixedInput(fetched.content)) {
-                            if (rSeg.kind === 'uri') uris.push(rSeg.raw);
-                            else if (rSeg.kind !== 'remote') {
-                                const res = await parseLocalSegment(rSeg, userAgent);
-                                collectFromParsedProxies(res.proxies);
-                            }
-                        }
-                    }
+                    await processRemoteText(fetched.content);
                 } catch (e) {
                     logger?.warn?.('Failed to fetch nested remote subscription for /xray', e);
                 }
@@ -162,6 +175,7 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
     if (!trimmed) {
         return {
             nodeCount: 0,
+            dedupedCount: 0,
             protocolCounts: {},
             regionCounts: {},
             nodes: [],
@@ -183,6 +197,7 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
         }
         return {
             nodeCount: result.nodeCount,
+            dedupedCount: 0,
             protocolCounts,
             regionCounts,
             nodes,
@@ -193,7 +208,7 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
     }
 
     // Standard multi-client mode preview
-    const allProxies = [];
+    const rawCandidates = [];
     const warnings = [];
     const segments = splitMixedInput(trimmed);
 
@@ -207,14 +222,14 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
             }
             const parsed = parseSubscriptionContent(fetched.content);
             if (parsed && typeof parsed === 'object' && Array.isArray(parsed.proxies)) {
-                allProxies.push(...parsed.proxies);
+                rawCandidates.push(...parsed.proxies);
             } else {
                 let count = 0;
                 for (const rSeg of splitMixedInput(fetched.content)) {
                     if (rSeg.kind === 'remote') continue;
                     const localRes = await parseLocalSegment(rSeg, userAgent);
                     count += localRes.proxies.length;
-                    allProxies.push(...localRes.proxies);
+                    rawCandidates.push(...localRes.proxies);
                 }
                 if (count === 0) {
                     warnings.push(`来源 ${i + 1}（远程订阅）：未解析出有效节点`);
@@ -227,8 +242,19 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
         if (proxies.length === 0) {
             warnings.push(`第 ${i + 1} 项输入未能识别为支持的代理节点或订阅`);
         } else {
-            allProxies.push(...proxies);
+            rawCandidates.push(...proxies);
         }
+    }
+
+    const validProxies = rawCandidates.filter(isValidProxyNode);
+    const skippedInvalidCount = rawCandidates.length - validProxies.length;
+    if (skippedInvalidCount > 0) {
+        warnings.push(`已自动跳过 ${skippedInvalidCount} 个字段缺失或端口无效的损坏节点。`);
+    }
+
+    const { proxies: allProxies, dedupedCount } = deduplicateProxies(validProxies);
+    if (dedupedCount > 0) {
+        warnings.push(`已自动合并去重 ${dedupedCount} 个跨源重复节点。`);
     }
 
     const protocolCounts = {};
@@ -253,6 +279,7 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
 
     return {
         nodeCount: allProxies.length,
+        dedupedCount,
         protocolCounts,
         regionCounts,
         nodes: allProxies.slice(0, 120).map(summarizeNodeSafe),

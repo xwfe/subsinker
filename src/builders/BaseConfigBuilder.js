@@ -2,6 +2,7 @@ import { ProxyParser } from '../parsers/index.js';
 import { createStableProviderName, deepCopy, tryDecodeSubscriptionLines, decodeBase64 } from '../utils.js';
 import { createTranslator } from '../i18n/index.js';
 import { generateRules, getOutbounds, PREDEFINED_RULE_SETS } from '../config/index.js';
+import { deduplicateProxies, isValidProxyNode } from './helpers/proxyHelpers.js';
 
 export class BaseConfigBuilder {
     constructor(inputString, baseConfig, lang, userAgent, groupByCountry = false, includeAutoSelect = true, expandProviders = false) {
@@ -75,6 +76,11 @@ export class BaseConfigBuilder {
         }
     }
 
+    sanitizeParsedProxies(items = []) {
+        const valid = items.filter(item => item && item.tag && isValidProxyNode(item));
+        return deduplicateProxies(valid).proxies;
+    }
+
     async parseCustomItems() {
         const input = this.inputString || '';
         const parsedItems = [];
@@ -94,7 +100,8 @@ export class BaseConfigBuilder {
                         parsedItems.push(proxy);
                     }
                 }
-                if (parsedItems.length > 0) return parsedItems;
+                const cleaned = this.sanitizeParsedProxies(parsedItems);
+                if (cleaned.length > 0 || directResult.proxies.length === 0) return cleaned;
             }
         }
 
@@ -118,7 +125,8 @@ export class BaseConfigBuilder {
                                     parsedItems.push(proxy);
                                 }
                             }
-                            if (parsedItems.length > 0) return parsedItems;
+                            const cleaned = this.sanitizeParsedProxies(parsedItems);
+                            if (cleaned.length > 0 || decodedResult.proxies.length === 0) return cleaned;
                         }
                     }
                 }
@@ -147,7 +155,7 @@ export class BaseConfigBuilder {
             }
         }
 
-        return parsedItems;
+        return this.sanitizeParsedProxies(parsedItems);
     }
 
     /**
@@ -351,13 +359,13 @@ export class BaseConfigBuilder {
     }
 
     addCustomItems(customItems) {
-        const validItems = customItems.filter(item => item != null);
+        const validItems = deduplicateProxies(
+            (customItems || []).filter(item => item?.tag && isValidProxyNode(item))
+        ).proxies;
         validItems.forEach(item => {
-            if (item?.tag) {
-                const convertedProxy = this.convertProxy(item);
-                if (convertedProxy) {
-                    this.addProxyToConfig(convertedProxy);
-                }
+            const convertedProxy = this.convertProxy(item);
+            if (convertedProxy) {
+                this.addProxyToConfig(convertedProxy);
             }
         });
     }

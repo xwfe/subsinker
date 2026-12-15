@@ -2,7 +2,7 @@ import yaml from 'js-yaml';
 import { CLASH_CONFIG, generateRules, generateClashRuleSets, getOutbounds, PREDEFINED_RULE_SETS, DIRECT_DEFAULT_RULES } from '../config/index.js';
 import { BaseConfigBuilder } from './BaseConfigBuilder.js';
 import { deepCopy, groupProxiesByCountry, buildCountryNameFilter } from '../utils.js';
-import { addProxyWithDedup } from './helpers/proxyHelpers.js';
+import { addProxyWithDedup, isSameProxyEndpoint } from './helpers/proxyHelpers.js';
 import { buildSelectorMembers, buildNodeSelectMembers, buildCustomRuleMembers, uniqueNames } from './helpers/groupBuilder.js';
 import { emitClashRules, sanitizeClashProxyGroups } from './helpers/clashConfigUtils.js';
 import { normalizeGroupName, findGroupIndexByName } from './helpers/groupNameUtils.js';
@@ -413,11 +413,7 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
             setName: (item, name) => {
                 if (item) item.name = name;
             },
-            isSame: (a = {}, b = {}) => {
-                const { name: _name, ...restOfProxy } = b;
-                const { name: __name, ...restOfExisting } = a;
-                return JSON.stringify(restOfProxy) === JSON.stringify(restOfExisting);
-            }
+            isSame: isSameProxyEndpoint
         });
     }
 

@@ -2,7 +2,7 @@
 import { SING_BOX_CONFIG, generateRuleSets, generateRules, getOutbounds, PREDEFINED_RULE_SETS, DIRECT_DEFAULT_RULES, REJECT_ACTION_RULES } from '../config/index.js';
 import { BaseConfigBuilder } from './BaseConfigBuilder.js';
 import { deepCopy, groupProxiesByCountry } from '../utils.js';
-import { addProxyWithDedup } from './helpers/proxyHelpers.js';
+import { addProxyWithDedup, isSameProxyEndpoint } from './helpers/proxyHelpers.js';
 import { buildSelectorMembers as buildSelectorMemberList, buildNodeSelectMembers, buildCustomRuleMembers, uniqueNames } from './helpers/groupBuilder.js';
 import { normalizeGroupName } from './helpers/groupNameUtils.js';
 
@@ -159,11 +159,7 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
             setName: (item, name) => {
                 if (item) item.tag = name;
             },
-            isSame: (existing = {}, incoming = {}) => {
-                const { tag: _incomingTag, ...restIncoming } = incoming;
-                const { tag: _existingTag, ...restExisting } = existing;
-                return JSON.stringify(restIncoming) === JSON.stringify(restExisting);
-            }
+            isSame: isSameProxyEndpoint
         });
     }
 

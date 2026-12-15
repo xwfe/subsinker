@@ -239,4 +239,52 @@ describe('Multi-protocol & heterogeneous node merging', () => {
         expect(serialized).not.toContain('private-pass');
         expect(serialized).not.toContain(hostDemo);
     });
+
+    it('softly skips corrupted records and deduplicates cross-format identical endpoints across Clash, Sing-Box, Surge, Xray, and Preview', async () => {
+        const sharedUuid = '22222222-2222-4222-8222-222222222222';
+        const mixedWithDupesAndDirty = [
+            // Healthy VLESS URI (first appearance -> its name must win)
+            makeUri('vless', `${sharedUuid}@vless.example.com:443?encryption=none&security=tls&sni=vless.example.com#🇯🇵 首发VLESS`),
+            // Duplicate of the same VLESS node written as inline Clash YAML
+            `- { name: "日本 重复YAML-VLESS", type: vless, server: vless.example.com, port: 443, uuid: "${sharedUuid}", tls: true, servername: vless.example.com }`,
+            // Healthy Trojan URI
+            makeUri('trojan', `trojan-pass@trojan.example.com:443?sni=trojan.example.com#🇸🇬 首发Trojan`),
+            // Duplicate of the same Trojan node written as Surge line
+            '新加坡 重复Surge-Trojan = trojan, trojan.example.com, 443, password=trojan-pass, sni=trojan.example.com',
+            // Dirty/corrupted records: missing VLESS uuid & out-of-range port
+            `- { name: "损坏节点-无UUID", type: vless, server: broken.example.com, port: 443 }`,
+            `{"tag":"损坏节点-非法端口","type":"trojan","server":"broken.example.com","server_port":99999,"password":"x"}`
+        ].join('\n');
+
+        const preview = await buildNodePreview(mixedWithDupesAndDirty, { mode: 'standard' });
+        expect(preview.nodeCount).toBe(2);
+        expect(preview.dedupedCount).toBe(2);
+        expect(preview.nodes.map(n => n.name)).toEqual(['🇯🇵 首发VLESS', '🇸🇬 首发Trojan']);
+        expect(preview.warnings.some(w => w.includes('跳过 2 个'))).toBe(true);
+        expect(preview.warnings.some(w => w.includes('去重 2 个'))).toBe(true);
+
+        const app = createApp({ kv: new MemoryKVAdapter() });
+
+        const clashRes = await app.request(endpointUrl('/clash', { config: mixedWithDupesAndDirty }));
+        expect(clashRes.status).toBe(200);
+        const clashDoc = yaml.load(await clashRes.text());
+        expect(clashDoc.proxies.map(p => p.name)).toEqual(['🇯🇵 首发VLESS', '🇸🇬 首发Trojan']);
+
+        const sbRes = await app.request(endpointUrl('/singbox', { config: mixedWithDupesAndDirty }));
+        expect(sbRes.status).toBe(200);
+        const sbDoc = await sbRes.json();
+        expect(sbDoc.outbounds.filter(o => o.server).map(o => o.tag)).toEqual(['🇯🇵 首发VLESS', '🇸🇬 首发Trojan']);
+
+        const surgeRes = await app.request(endpointUrl('/surge', { config: mixedWithDupesAndDirty }));
+        expect(surgeRes.status).toBe(200);
+        const surgeText = await surgeRes.text();
+        expect(surgeText).toContain('🇸🇬 首发Trojan = trojan, trojan.example.com, 443');
+        expect(surgeText).not.toContain('新加坡 重复Surge-Trojan');
+        expect(surgeText).not.toContain('损坏节点');
+
+        const xrayRes = await app.request(endpointUrl('/xray', { config: mixedWithDupesAndDirty }));
+        expect(xrayRes.status).toBe(200);
+        const xrayLines = decodeBase64(await xrayRes.text()).split('\n').filter(Boolean);
+        expect(xrayLines).toHaveLength(2);
+    });
 });

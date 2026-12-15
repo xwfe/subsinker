@@ -5,6 +5,7 @@ import { parseInlineProxyObject, splitMixedInput } from '../parsers/mixedInputPa
 import { parseSubscriptionContent } from '../parsers/subscription/subscriptionContentParser.js';
 import { decodeBase64 } from '../utils.js';
 import { ClashConfigBuilder } from '../builders/ClashConfigBuilder.js';
+import { isValidProxyNode } from '../builders/helpers/proxyHelpers.js';
 import { InvalidConfigError, ServiceError } from '../services/errors.js';
 
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -125,26 +126,30 @@ async function normalizeSource(text) {
     const raw = await parseNodes(text);
     if (!raw.length || raw.length > MAX_NODES) throw new InvalidConfigError('来源无节点或节点数量超限。');
     let fields = 0;
-    const proxies = JSON.parse(JSON.stringify(raw, (_key, value) => {
+    const materialized = JSON.parse(JSON.stringify(raw, (_key, value) => {
         // Bound alias expansion in untrusted YAML before materializing a copy.
         if (++fields > 200000) throw new InvalidConfigError('来源配置过于复杂。');
         return value;
     }));
     const names = new Map();
-    for (let i = 0; i < proxies.length; i++) {
-        const proxy = proxies[i];
-        if (!proxy || typeof proxy !== 'object' || !PROXY_TYPES.has(proxy.type) || !proxy.server
-            || !Number.isInteger(Number(proxy.port)) || Number(proxy.port) < 1 || Number(proxy.port) > 65535) {
-            throw new InvalidConfigError('来源含无效代理节点。');
+    const proxies = [];
+    for (let i = 0; i < materialized.length; i++) {
+        const proxy = materialized[i];
+        if (!proxy || typeof proxy !== 'object' || !PROXY_TYPES.has(proxy.type) || !isValidProxyNode(proxy)) {
+            continue;
         }
         const original = String(proxy.name || `${proxy.type}-${i + 1}`).trim();
-        if (/[\r\n,]/.test(original)) throw new InvalidConfigError('节点名称不能包含换行或逗号。');
+        if (/[\r\n,]/.test(original)) {
+            continue;
+        }
         if (names.has(original)) throw new InvalidConfigError('同一来源存在重名节点，请先在来源中消除歧义。');
         // Keep original node names intact so users can trace nodes directly back to their origin.
         names.set(original, original);
         proxy.name = original;
         proxy.port = Number(proxy.port);
+        proxies.push(proxy);
     }
+    if (!proxies.length) throw new InvalidConfigError('来源无有效代理节点。');
     for (const proxy of proxies) {
         if (proxy['dialer-proxy']) {
             const target = names.get(proxy['dialer-proxy']);
