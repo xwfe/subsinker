@@ -17,9 +17,11 @@ export function parseVless(url) {
     // `udp` is a Clash-only flag; ClashConfigBuilder reads it, SingboxConfigBuilder strips it.
     const udp = params.udp !== undefined ? parseBool(params.udp) : undefined;
 
+    const defaultHost = host && host.includes(':') ? `[${host}]` : host;
+
     return {
         type: 'vless',
-        tag: name,
+        tag: name || `VLESS ${defaultHost}:${port}`,
         server: host,
         server_port: port,
         uuid: decodeURIComponent(uuid),

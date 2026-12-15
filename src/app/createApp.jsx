@@ -10,11 +10,12 @@ import { SingboxConfigBuilder } from '../builders/SingboxConfigBuilder.js';
 import { ClashConfigBuilder } from '../builders/ClashConfigBuilder.js';
 import { SurgeConfigBuilder } from '../builders/SurgeConfigBuilder.js';
 import { createTranslator, resolveLanguage } from '../i18n/index.js';
-import { encodeBase64, tryDecodeSubscriptionLines } from '../utils.js';
+import { encodeBase64 } from '../utils.js';
 import { APP_NAME, APP_SUBTITLE } from '../constants.js';
 import { ShortLinkService } from '../services/shortLinkService.js';
 import { ConfigStorageService } from '../services/configStorageService.js';
 import { ServiceError, MissingDependencyError } from '../services/errors.js';
+import { buildMergedUriList, buildNodePreview } from '../services/nodePreviewService.js';
 import { normalizeRuntime } from '../runtime/runtimeConfig.js';
 import { withPrivateAccess } from './privateAccess.js';
 import { buildClashProfile } from '../profiles/smartClash.js';
@@ -47,20 +48,30 @@ export function createApp(bindings = {}) {
         return c.html(
             <Layout lang={lang} title={t('pageTitle')} description={t('pageDescription')} keywords={t('pageKeywords')}>
                 <div class="flex flex-col min-h-screen">
-                    <Navbar t={t} />
+                    <Navbar t={t} lang={lang} />
                     <main class="flex-1">
-                        <div class="container mx-auto px-4 py-8 pt-24">
-                            <div class="max-w-4xl mx-auto">
-                                <div class="text-center mb-12 pt-8">
-                                    <h1 class="text-4xl md:text-5xl font-bold text-gray-900 dark:text-white mb-4 tracking-tight">
+                        <div class="max-w-4xl mx-auto px-4 sm:px-6 pt-24 pb-12">
+                            <header class="mb-8 text-center sm:text-left flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+                                <div>
+                                    <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide uppercase bg-primary-50/80 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50 mb-3">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-primary-500"></span>
+                                        <span>Multi-Protocol Subscription Hub</span>
+                                    </div>
+                                    <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
                                         {APP_NAME}
                                     </h1>
-                                    <p class="text-lg text-gray-600 dark:text-gray-400 max-w-2xl mx-auto">
+                                    <p class="mt-1.5 text-sm sm:text-base text-slate-500 dark:text-slate-400">
                                         {subtitle}
                                     </p>
                                 </div>
-                                <Form t={t} lang={lang} />
-                            </div>
+                                <div class="hidden sm:flex items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500 font-mono">
+                                    <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Clash</span>
+                                    <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Sing-Box</span>
+                                    <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Surge</span>
+                                    <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Xray</span>
+                                </div>
+                            </header>
+                            <Form t={t} lang={lang} />
                         </div>
                     </main>
                     <Footer />
@@ -130,8 +141,24 @@ export function createApp(bindings = {}) {
         try {
             const { config, mode } = await c.req.json();
             const result = await buildClashProfile(config, mode);
-            return c.json({ nodeCount: result.nodeCount, warnings: result.warnings,
-                mode: result.mode, policyRevision: result.policyRevision });
+            return c.json({
+                nodeCount: result.nodeCount,
+                warnings: result.warnings,
+                mode: result.mode,
+                policyRevision: result.policyRevision
+            });
+        } catch (error) {
+            if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
+            return handleError(c, error, runtime.logger);
+        }
+    });
+
+    app.post('/api/preview', async (c) => {
+        try {
+            const { config, mode = 'standard', ua } = await c.req.json();
+            const resolvedUa = ua || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
+            const preview = await buildNodePreview(config, { mode, userAgent: resolvedUa });
+            return c.json(preview);
         } catch (error) {
             if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
             return handleError(c, error, runtime.logger);
@@ -149,9 +176,9 @@ export function createApp(bindings = {}) {
                 const result = await buildClashProfile(config, clashMode);
                 return c.text(result.yaml, 200, {
                     'Content-Type': 'text/yaml; charset=utf-8',
-                    'X-Sublink-Mode': result.mode,
-                    'X-Sublink-Node-Count': String(result.nodeCount),
-                    'X-Sublink-Warning-Count': String(result.warnings.length)
+                    'X-Xuker-Mode': result.mode,
+                    'X-Xuker-Node-Count': String(result.nodeCount),
+                    'X-Xuker-Warning-Count': String(result.warnings.length)
                 });
             }
 
@@ -160,6 +187,7 @@ export function createApp(bindings = {}) {
             const ua = c.req.query('ua') || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
             const groupByCountry = parseBooleanFlag(c.req.query('group_by_country'));
             const includeAutoSelect = c.req.query('include_auto_select') !== 'false';
+            const expandProviders = parseBooleanFlag(c.req.query('expand_providers'));
             const enableClashUI = parseBooleanFlag(c.req.query('enable_clash_ui'));
             const externalController = c.req.query('external_controller');
             const externalUiDownloadUrl = c.req.query('external_ui_download_url');
@@ -183,7 +211,8 @@ export function createApp(bindings = {}) {
                 enableClashUI,
                 externalController,
                 externalUiDownloadUrl,
-                includeAutoSelect
+                includeAutoSelect,
+                expandProviders
             );
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
@@ -290,38 +319,10 @@ export function createApp(bindings = {}) {
             return c.text('Missing config parameter', 400);
         }
 
-        const proxylist = inputString.split('\n');
-        const finalProxyList = [];
-        let subscriptionUserinfo;
         const userAgent = c.req.query('ua') || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
-        const headers = { 'User-Agent': userAgent };
+        const { uris, subscriptionUserinfo } = await buildMergedUriList(inputString, userAgent, runtime.logger);
 
-        for (const proxy of proxylist) {
-            const trimmedProxy = proxy.trim();
-            if (!trimmedProxy) continue;
-
-            if (trimmedProxy.startsWith('http://') || trimmedProxy.startsWith('https://')) {
-                try {
-                    const response = await fetch(trimmedProxy, { method: 'GET', headers });
-                    const fetchedUserinfo = response.headers.get('subscription-userinfo');
-                    if (fetchedUserinfo && subscriptionUserinfo === undefined) {
-                        subscriptionUserinfo = fetchedUserinfo;
-                    }
-                    const text = await response.text();
-                    let processed = tryDecodeSubscriptionLines(text, { decodeUriComponent: true });
-                    if (!Array.isArray(processed)) processed = [processed];
-                    finalProxyList.push(...processed.filter(item => typeof item === 'string' && item.trim() !== ''));
-                } catch (e) {
-                    runtime.logger.warn('Failed to fetch the proxy', e);
-                }
-            } else {
-                let processed = tryDecodeSubscriptionLines(trimmedProxy);
-                if (!Array.isArray(processed)) processed = [processed];
-                finalProxyList.push(...processed.filter(item => typeof item === 'string' && item.trim() !== ''));
-            }
-        }
-
-        const finalString = finalProxyList.join('\n');
+        const finalString = uris.join('\n');
         if (!finalString) {
             return c.text('Missing config parameter', 400);
         }
@@ -466,18 +467,14 @@ export function createApp(bindings = {}) {
 export function parseSelectedRules(raw) {
     if (!raw) return [];
 
-    // 首先检查是否是预设名称 (minimal, balanced, comprehensive)
-    // 这确保向后兼容主分支的 API 行为
     if (typeof raw === 'string' && PREDEFINED_RULE_SETS[raw]) {
         return PREDEFINED_RULE_SETS[raw];
     }
 
-    // 尝试解析为 JSON 数组
     try {
         const parsed = JSON.parse(raw);
         return Array.isArray(parsed) ? parsed : [];
     } catch {
-        // 解析失败，回退到 minimal 预设
         console.warn(`Failed to parse selectedRules: ${raw}, falling back to minimal`);
         return PREDEFINED_RULE_SETS.minimal;
     }

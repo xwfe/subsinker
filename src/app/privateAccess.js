@@ -10,7 +10,7 @@ export function withPrivateAccess(app, config) {
         ? basicAuth({
             username: config.adminUsername,
             password: config.adminPassword,
-            realm: 'Sublink Admin',
+            realm: 'Xuker Admin',
             invalidUserMessage: '请输入管理员账号和密码。'
         })
         : null;

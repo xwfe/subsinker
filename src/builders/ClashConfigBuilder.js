@@ -48,11 +48,11 @@ function getClashUdpValue(proxy, defaultEnabled = true) {
 }
 
 export class ClashConfigBuilder extends BaseConfigBuilder {
-    constructor(inputString, selectedRules, customRules, baseConfig, lang, userAgent, groupByCountry = false, enableClashUI = false, externalController, externalUiDownloadUrl, includeAutoSelect = true) {
+    constructor(inputString, selectedRules, customRules, baseConfig, lang, userAgent, groupByCountry = false, enableClashUI = false, externalController, externalUiDownloadUrl, includeAutoSelect = true, expandProviders = false) {
         if (!baseConfig) {
             baseConfig = CLASH_CONFIG;
         }
-        super(inputString, baseConfig, lang, userAgent, groupByCountry, includeAutoSelect);
+        super(inputString, baseConfig, lang, userAgent, groupByCountry, includeAutoSelect, expandProviders);
         this.selectedRules = selectedRules;
         this.customRules = customRules;
         this.countryGroupNames = [];
@@ -303,6 +303,104 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
                     ...(minIdleSession !== undefined ? { 'min-idle-session': minIdleSession } : {}),
                 };
             }
+            case 'ssr':
+                return {
+                    name: proxy.tag,
+                    type: 'ssr',
+                    server: proxy.server,
+                    port: proxy.server_port,
+                    cipher: proxy.method,
+                    password: proxy.password,
+                    obfs: proxy.obfs,
+                    protocol: proxy.protocol,
+                    ...(proxy.obfs_param ? { 'obfs-param': proxy.obfs_param } : {}),
+                    ...(proxy.protocol_param ? { 'protocol-param': proxy.protocol_param } : {}),
+                    udp: getClashUdpValue(proxy)
+                };
+            case 'socks':
+            case 'socks5':
+                return {
+                    name: proxy.tag,
+                    type: 'socks5',
+                    server: proxy.server,
+                    port: proxy.server_port,
+                    ...(proxy.username !== undefined && proxy.username !== '' ? { username: proxy.username } : {}),
+                    ...(proxy.password !== undefined && proxy.password !== '' ? { password: proxy.password } : {}),
+                    ...(proxy.tls?.enabled ? {
+                        tls: true,
+                        ...(proxy.tls.server_name ? { sni: proxy.tls.server_name } : {}),
+                        'skip-cert-verify': !!proxy.tls.insecure
+                    } : {}),
+                    udp: getClashUdpValue(proxy)
+                };
+            case 'http':
+                return {
+                    name: proxy.tag,
+                    type: 'http',
+                    server: proxy.server,
+                    port: proxy.server_port,
+                    ...(proxy.username !== undefined && proxy.username !== '' ? { username: proxy.username } : {}),
+                    ...(proxy.password !== undefined && proxy.password !== '' ? { password: proxy.password } : {}),
+                    ...(proxy.headers ? { headers: proxy.headers } : {}),
+                    ...(proxy.tls?.enabled ? {
+                        tls: true,
+                        ...(proxy.tls.server_name ? { sni: proxy.tls.server_name } : {}),
+                        'skip-cert-verify': !!proxy.tls.insecure
+                    } : {})
+                };
+            case 'wireguard': {
+                const ipv4 = proxy.ip || (Array.isArray(proxy.local_address)
+                    ? proxy.local_address.find(a => !String(a).includes(':'))?.split('/')[0]
+                    : undefined);
+                const ipv6 = proxy.ipv6 || (Array.isArray(proxy.local_address)
+                    ? proxy.local_address.find(a => String(a).includes(':'))?.split('/')[0]
+                    : undefined);
+                return {
+                    name: proxy.tag,
+                    type: 'wireguard',
+                    server: proxy.server,
+                    port: proxy.server_port,
+                    'private-key': proxy.private_key,
+                    'public-key': proxy.peer_public_key,
+                    ...(proxy.pre_shared_key ? { 'pre-shared-key': proxy.pre_shared_key } : {}),
+                    ...(ipv4 ? { ip: ipv4 } : {}),
+                    ...(ipv6 ? { ipv6 } : {}),
+                    ...(proxy.mtu !== undefined ? { mtu: proxy.mtu } : {}),
+                    ...(proxy.reserved !== undefined ? { reserved: proxy.reserved } : {}),
+                    ...(proxy.remote_dns_resolve !== undefined ? { 'remote-dns-resolve': proxy.remote_dns_resolve } : { 'remote-dns-resolve': true }),
+                    ...(proxy.dns ? { dns: proxy.dns } : {}),
+                    udp: getClashUdpValue(proxy)
+                };
+            }
+            case 'hysteria':
+                return {
+                    name: proxy.tag,
+                    type: 'hysteria',
+                    server: proxy.server,
+                    port: proxy.server_port,
+                    ...(proxy.auth_str ? { 'auth-str': proxy.auth_str } : {}),
+                    up: proxy.up_mbps ?? proxy.up ?? 50,
+                    down: proxy.down_mbps ?? proxy.down ?? 200,
+                    ...(proxy.obfs ? { obfs: proxy.obfs } : {}),
+                    ...(proxy.protocol ? { protocol: proxy.protocol } : {}),
+                    ...(proxy.tls?.server_name ? { sni: proxy.tls.server_name } : {}),
+                    ...(proxy.tls?.alpn ? { alpn: proxy.tls.alpn } : {}),
+                    'skip-cert-verify': !!proxy.tls?.insecure,
+                    ...(proxy.fast_open !== undefined ? { 'fast-open': proxy.fast_open } : {}),
+                    ...(proxy.recv_window_conn !== undefined ? { 'recv-window-conn': proxy.recv_window_conn } : {}),
+                    ...(proxy.recv_window !== undefined ? { 'recv-window': proxy.recv_window } : {})
+                };
+            case 'snell':
+                return {
+                    name: proxy.tag,
+                    type: 'snell',
+                    server: proxy.server,
+                    port: proxy.server_port,
+                    psk: proxy.psk,
+                    ...(proxy.version !== undefined ? { version: proxy.version } : {}),
+                    ...(proxy.obfs_opts ? { 'obfs-opts': proxy.obfs_opts } : {}),
+                    ...(proxy.udp !== undefined ? { udp: proxy.udp } : {})
+                };
             default:
                 return proxy; // Return as-is if no specific conversion is defined
         }

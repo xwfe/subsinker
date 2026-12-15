@@ -61,8 +61,9 @@ function parsePluginString(pluginStr) {
 }
 
 function createConfig(tag, server, server_port, method, password, pluginInfo) {
+    const defaultHost = server && String(server).includes(':') ? `[${server}]` : server;
     const config = {
-        tag: tag || 'Shadowsocks',
+        tag: tag || `Shadowsocks ${defaultHost}:${server_port}`,
         type: 'shadowsocks',
         server,
         server_port: parseInt(server_port),
@@ -83,11 +84,16 @@ function createConfig(tag, server, server_port, method, password, pluginInfo) {
 }
 
 export function parseShadowsocks(url) {
-    let parts = url.replace('ss://', '').split('#');
-    let mainPart = parts[0];
-    let tag = parts[1];
+    const withoutScheme = url.slice(url.indexOf('://') + 3);
+    const hashIndex = withoutScheme.indexOf('#');
+    let mainPart = hashIndex !== -1 ? withoutScheme.slice(0, hashIndex) : withoutScheme;
+    let tag = hashIndex !== -1 ? withoutScheme.slice(hashIndex + 1) : '';
     if (tag && tag.includes('%')) {
-        tag = decodeURIComponent(tag);
+        try {
+            tag = decodeURIComponent(tag);
+        } catch {
+            // Preserve raw fragment when percent-encoding is partial.
+        }
     }
 
     // Extract query parameters (for plugin support)

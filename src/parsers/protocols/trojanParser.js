@@ -10,9 +10,10 @@ export function parseTrojan(url) {
     if (!params.security) params.security = 'tls';
     const tls = createTlsConfig(params);
     const transport = params.type !== 'tcp' ? createTransportConfig(params) : undefined;
+    const defaultHost = host && host.includes(':') ? `[${host}]` : host;
     return {
         type: 'trojan',
-        tag: name,
+        tag: name || `Trojan ${defaultHost}:${port}`,
         server: host,
         server_port: port,
         password: decodeURIComponent(password) || parsedURL.username,

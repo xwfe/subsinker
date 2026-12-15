@@ -128,6 +128,42 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
                     surgeProxy += `, udp-relay-mode=${proxy.udp_relay_mode}`;
                 }
                 break;
+            case 'socks':
+            case 'socks5': {
+                const surgeType = proxy.tls?.enabled ? 'socks5-tls' : 'socks5';
+                surgeProxy = `${proxy.tag} = ${surgeType}, ${proxy.server}, ${proxy.server_port}`;
+                if (proxy.username !== undefined && proxy.username !== '') {
+                    surgeProxy += `, ${proxy.username}, ${proxy.password || ''}`;
+                }
+                if (proxy.tls?.enabled) {
+                    if (proxy.tls.server_name) surgeProxy += `, sni=${proxy.tls.server_name}`;
+                    if (proxy.tls.insecure) surgeProxy += ', skip-cert-verify=true';
+                }
+                if (proxy.udp !== undefined) {
+                    surgeProxy += `, udp-relay=${proxy.udp ? 'true' : 'false'}`;
+                }
+                break;
+            }
+            case 'http': {
+                const surgeType = proxy.tls?.enabled ? 'https' : 'http';
+                surgeProxy = `${proxy.tag} = ${surgeType}, ${proxy.server}, ${proxy.server_port}`;
+                if (proxy.username !== undefined && proxy.username !== '') {
+                    surgeProxy += `, ${proxy.username}, ${proxy.password || ''}`;
+                }
+                if (proxy.tls?.enabled) {
+                    if (proxy.tls.server_name) surgeProxy += `, sni=${proxy.tls.server_name}`;
+                    if (proxy.tls.insecure) surgeProxy += ', skip-cert-verify=true';
+                }
+                break;
+            }
+            case 'snell':
+                surgeProxy = `${proxy.tag} = snell, ${proxy.server}, ${proxy.server_port}, psk=${proxy.psk}`;
+                if (proxy.version) surgeProxy += `, version=${proxy.version}`;
+                if (proxy.obfs_opts?.mode) {
+                    surgeProxy += `, obfs=${proxy.obfs_opts.mode}`;
+                    if (proxy.obfs_opts.host) surgeProxy += `, obfs-host=${proxy.obfs_opts.host}`;
+                }
+                break;
             default:
                 surgeProxy = `# ${proxy.tag} - Unsupported proxy type: ${proxy.type}`;
         }

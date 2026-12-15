@@ -185,10 +185,69 @@ export function convertSurgeProxyToObject(line) {
                 } : undefined
             };
 
+        case 'socks5':
+        case 'socks5-tls': {
+            const positionalArgs = parts.slice(3).filter(p => !p.includes('='));
+            const username = params.username ?? positionalArgs[0];
+            const password = params.password ?? positionalArgs[1];
+            const tlsEnabled = type === 'socks5-tls' || parseBool(params.tls);
+            return {
+                tag,
+                type: 'socks',
+                version: '5',
+                server,
+                server_port: port,
+                ...(username ? { username } : {}),
+                ...(password ? { password } : {}),
+                ...(tlsEnabled ? {
+                    tls: {
+                        enabled: true,
+                        server_name: params.sni || params['server-name'] || server,
+                        insecure: parseBool(params['skip-cert-verify'])
+                    }
+                } : {}),
+                udp: params.udp !== undefined ? parseBool(params.udp) : true
+            };
+        }
+
         case 'http':
-        case 'https':
-            // Skip HTTP/HTTPS proxy types
-            return null;
+        case 'https': {
+            const positionalArgs = parts.slice(3).filter(p => !p.includes('='));
+            const username = params.username ?? positionalArgs[0];
+            const password = params.password ?? positionalArgs[1];
+            const tlsEnabled = type === 'https' || parseBool(params.tls);
+            return {
+                tag,
+                type: 'http',
+                server,
+                server_port: port,
+                ...(username ? { username } : {}),
+                ...(password ? { password } : {}),
+                ...(tlsEnabled ? {
+                    tls: {
+                        enabled: true,
+                        server_name: params.sni || params['server-name'] || server,
+                        insecure: parseBool(params['skip-cert-verify'])
+                    }
+                } : {})
+            };
+        }
+
+        case 'snell':
+            return {
+                tag,
+                type: 'snell',
+                server,
+                server_port: port,
+                psk: params.psk,
+                ...(params.version ? { version: parseInt(params.version, 10) || params.version } : {}),
+                ...(params.obfs ? {
+                    obfs_opts: {
+                        mode: params.obfs,
+                        ...(params['obfs-host'] ? { host: params['obfs-host'] } : {})
+                    }
+                } : {})
+            };
 
         case 'direct':
         case 'reject':

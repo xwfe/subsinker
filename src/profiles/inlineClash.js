@@ -1,5 +1,7 @@
 import yaml from 'js-yaml';
 import { ProxyParser } from '../parsers/ProxyParser.js';
+import { convertSurgeProxyToObject } from '../parsers/convertSurgeProxyToObject.js';
+import { parseInlineProxyObject, splitMixedInput } from '../parsers/mixedInputParser.js';
 import { parseSubscriptionContent } from '../parsers/subscription/subscriptionContentParser.js';
 import { decodeBase64 } from '../utils.js';
 import { ClashConfigBuilder } from '../builders/ClashConfigBuilder.js';
@@ -61,13 +63,25 @@ async function readSource(value) {
     return new TextDecoder().decode(buffer);
 }
 
+function normalizeClashProxyCandidate(candidate) {
+    if (!candidate || typeof candidate !== 'object' || !candidate.type) return null;
+    const loweredType = String(candidate.type).toLowerCase();
+    if (PROXY_TYPES.has(loweredType) && candidate.server && candidate.port !== undefined) {
+        return { ...candidate, type: loweredType };
+    }
+    const parsed = parseInlineProxyObject(JSON.stringify(candidate));
+    return parsed ? converter.convertProxy(parsed) : null;
+}
+
 async function parseNodes(text) {
     let content = text.trim();
     // Decode the envelope, never percent-decode an entire URI (passwords may
     // intentionally contain encoded @, ?, or # characters).
-    if (/^[A-Za-z0-9+/_=\s-]+$/.test(content)) {
+    if (/^[A-Za-z0-9+/_=\s-]+$/.test(content) && !content.includes('://')) {
         const compact = content.replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/');
-        content = decodeBase64(compact + '='.repeat((4 - compact.length % 4) % 4));
+        if (compact.length % 4 !== 1) {
+            content = decodeBase64(compact + '='.repeat((4 - compact.length % 4) % 4));
+        }
     }
     let object;
     try { object = yaml.load(content); } catch { /* URI lists are not YAML. */ }
@@ -76,7 +90,14 @@ async function parseNodes(text) {
             throw new InvalidConfigError('不自动递归拉取嵌套 Provider；请改用直接包含节点的订阅。');
         }
         if (Array.isArray(object.proxies)) return object.proxies;
+        const single = normalizeClashProxyCandidate(object);
+        if (single) return [single];
     }
+    if (Array.isArray(object) && object.length > 0 && object.every(item => item && typeof item === 'object')) {
+        const normalizedList = object.map(normalizeClashProxyCandidate).filter(Boolean);
+        if (normalizedList.length === object.length) return normalizedList;
+    }
+
     const parsed = parseSubscriptionContent(content);
     if (parsed?.proxies) return parsed.proxies.map(proxy => converter.convertProxy(proxy)).filter(Boolean);
     const lines = Array.isArray(parsed) ? parsed : content.split(/\r?\n/);
@@ -86,23 +107,21 @@ async function parseNodes(text) {
             if (line?.type) nodes.push(converter.convertProxy(line));
             continue;
         }
-        if (!line.trim() || line.trim().startsWith('#')) continue;
+        const trimmedLine = line.trim();
+        if (!trimmedLine || trimmedLine.startsWith('#') || trimmedLine.startsWith('//') || trimmedLine.startsWith(';')) continue;
         // A fetched subscription cannot turn this endpoint into a recursive fetcher.
-        if (/^https?:\/\//i.test(line.trim())) throw new InvalidConfigError('来源返回嵌套订阅地址，需显式添加到输入源。');
-        const proxy = await ProxyParser.parse(line);
+        if (/^https?:\/\//i.test(trimmedLine)) throw new InvalidConfigError('来源返回嵌套订阅地址，需显式添加到输入源。');
+
+        const proxy = await ProxyParser.parse(trimmedLine)
+            || convertSurgeProxyToObject(trimmedLine)
+            || parseInlineProxyObject(trimmedLine);
         if (!proxy) throw new InvalidConfigError('来源含不支持的节点格式。');
         nodes.push(converter.convertProxy(proxy));
     }
     return nodes.filter(Boolean);
 }
 
-async function sourceId(source) {
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source)));
-    // Numeric suffixes cannot accidentally match country patterns such as DE/CA.
-    return [...digest.slice(0, 6)].reduce((value, byte) => value * 256n + BigInt(byte), 0n).toString();
-}
-
-async function normalizeSource(text, id) {
+async function normalizeSource(text) {
     const raw = await parseNodes(text);
     if (!raw.length || raw.length > MAX_NODES) throw new InvalidConfigError('来源无节点或节点数量超限。');
     let fields = 0;
@@ -119,11 +138,11 @@ async function normalizeSource(text, id) {
             throw new InvalidConfigError('来源含无效代理节点。');
         }
         const original = String(proxy.name || `${proxy.type}-${i + 1}`).trim();
-        if (names.has(original)) throw new InvalidConfigError('同一来源存在重名节点，请先在来源中消除歧义。');
         if (/[\r\n,]/.test(original)) throw new InvalidConfigError('节点名称不能包含换行或逗号。');
-        const name = `[源${id}] ${original}`;
-        names.set(original, name);
-        proxy.name = name;
+        if (names.has(original)) throw new InvalidConfigError('同一来源存在重名节点，请先在来源中消除歧义。');
+        // Keep original node names intact so users can trace nodes directly back to their origin.
+        names.set(original, original);
+        proxy.name = original;
         proxy.port = Number(proxy.port);
     }
     for (const proxy of proxies) {
@@ -136,15 +155,92 @@ async function normalizeSource(text, id) {
     return proxies;
 }
 
+/**
+ * Preserve every node's original name by default; only append a numeric suffix
+ * when two separate sources define colliding node names, updating intra-source
+ * dialer-proxy references in lockstep.
+ */
+function disambiguateCrossSourceNames(sourceBatches) {
+    const usedNames = new Set();
+    const merged = [];
+
+    for (const batch of sourceBatches) {
+        const renamedInBatch = new Map();
+        for (const proxy of batch) {
+            const baseName = proxy.name;
+            let finalName = baseName;
+            let suffix = 2;
+            while (usedNames.has(finalName)) {
+                finalName = `${baseName} ${suffix}`;
+                suffix += 1;
+            }
+            usedNames.add(finalName);
+            if (finalName !== baseName) {
+                renamedInBatch.set(baseName, finalName);
+                proxy.name = finalName;
+            }
+        }
+        if (renamedInBatch.size > 0) {
+            for (const proxy of batch) {
+                if (proxy['dialer-proxy'] && renamedInBatch.has(proxy['dialer-proxy'])) {
+                    proxy['dialer-proxy'] = renamedInBatch.get(proxy['dialer-proxy']);
+                }
+            }
+        }
+        merged.push(...batch);
+    }
+
+    return merged;
+}
+
+function resolveInlineSources(trimmed) {
+    if (!trimmed) return [];
+
+    if (/^[A-Za-z0-9+/_=\s-]+$/.test(trimmed) && !trimmed.includes('://')) {
+        const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        if (lines.length <= 1) return [trimmed];
+        const compact = lines.join('').replace(/-/g, '+').replace(/_/g, '/');
+        try {
+            const decoded = decodeBase64(compact + '='.repeat((4 - compact.length % 4) % 4));
+            if (decoded.includes('://') || decoded.includes('proxies:')) return [trimmed];
+        } catch {
+            // Treat multi-line separate Base64 entries individually below.
+        }
+    }
+
+    try {
+        const yamlObj = yaml.load(trimmed);
+        if (yamlObj && typeof yamlObj === 'object' && !Array.isArray(yamlObj)
+            && (Array.isArray(yamlObj.proxies) || yamlObj['proxy-providers'])) {
+            return [trimmed];
+        }
+    } catch {
+        // Mixed multi-source input is not a single YAML document.
+    }
+
+    const segments = splitMixedInput(trimmed);
+    if (segments.length === 1 && segments[0].kind === 'configDoc') {
+        return [trimmed];
+    }
+
+    const deduplicated = [];
+    const seen = new Set();
+    for (const seg of segments) {
+        if (!seen.has(seg.raw)) {
+            seen.add(seg.raw);
+            deduplicated.push(seg.raw);
+        }
+    }
+    return deduplicated;
+}
+
 export async function collectInlineProxies(input) {
     if (typeof input !== 'string' || new TextEncoder().encode(input).byteLength > MAX_BYTES) {
         throw new InvalidConfigError('输入为空或超过 2 MiB。');
     }
     const trimmed = input.trim();
-    // Whole YAML/JSON/Base64 is one source; URI and subscription lists are per-line.
-    const lines = trimmed.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
-    const sources = lines.every(line => /^[a-z][\w+.-]*:\/\//i.test(line)) ? [...new Set(lines)] : [trimmed];
-    if (!trimmed || sources.length > MAX_NODES
+    const sources = resolveInlineSources(trimmed);
+    if (!trimmed || !sources.length || sources.length > MAX_NODES
         || sources.filter(source => /^https?:\/\//i.test(source)).length > MAX_SOURCES) {
         throw new InvalidConfigError('最多支持 24 个远程订阅、4000 个节点。');
     }
@@ -156,7 +252,7 @@ export async function collectInlineProxies(input) {
             try {
                 const remote = /^https?:\/\//i.test(source);
                 const text = remote ? await readSource(source) : source;
-                return { proxies: await normalizeSource(text, await sourceId(source)) };
+                return { proxies: await normalizeSource(text) };
             } catch (error) {
                 // Do not expose fetch errors: they may include a full credential URL.
                 const reason = error instanceof ServiceError ? error.message : '拉取或解析失败';
@@ -167,7 +263,8 @@ export async function collectInlineProxies(input) {
             throw new InvalidConfigError('合并后的节点数量超过 4000。');
         }
     }
-    const proxies = results.flatMap(result => result.proxies || []);
+    const batches = results.filter(result => Array.isArray(result.proxies)).map(result => result.proxies);
+    const proxies = disambiguateCrossSourceNames(batches);
     const warnings = results.flatMap(result => result.warning ? [result.warning] : []);
     if (!proxies.length) throw new ServiceError('没有可用节点，未生成替代配置。请检查订阅或节点来源。', 422);
     if (proxies.length > MAX_NODES) throw new InvalidConfigError('合并后的节点数量超过 4000。');

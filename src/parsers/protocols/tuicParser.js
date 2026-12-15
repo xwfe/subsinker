@@ -11,8 +11,9 @@ export function parseTuic(url) {
         insecure: parseBool(params['skip-cert-verify'] ?? params.insecure ?? params.allowInsecure, true)
     };
 
+    const defaultHost = host && host.includes(':') ? `[${host}]` : host;
     return {
-        tag: name,
+        tag: name || `TUIC ${defaultHost}:${port}`,
         type: 'tuic',
         server: host,
         server_port: port,

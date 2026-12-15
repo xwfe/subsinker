@@ -39,26 +39,22 @@ export const Layout = (props) => {
               extend: {
                 colors: {
                   primary: {
-                    50: '#eef9ff',
-                    100: '#dcf2ff',
-                    200: '#b2e6ff',
-                    300: '#6ed4ff',
-                    400: '#33c5ff', // Spaceship Blue
-                    500: '#0aa3eb',
-                    600: '#0082ca',
-                    700: '#0068a3',
-                    800: '#005887',
-                    900: '#06496f',
-                    950: '#042f4a',
-                  },
-                  gray: {
-                    850: '#1f2937',
-                    900: '#111827',
-                    950: '#0b0f19', // Deep dark for background
+                    50: '#f0f7ff',
+                    100: '#e0effe',
+                    200: '#bae0fd',
+                    300: '#7cc7fb',
+                    400: '#36aaf5',
+                    500: '#0c8ee6',
+                    600: '#0070c4',
+                    700: '#01599f',
+                    800: '#064c83',
+                    900: '#0b406d',
+                    950: '#072849',
                   }
                 },
                 fontFamily: {
-                  sans: ['Inter', 'sans-serif'],
+                  sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'sans-serif'],
+                  mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
                 }
               }
             }
@@ -66,48 +62,54 @@ export const Layout = (props) => {
         </script>
         <style>
           body {
-            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
             position: relative;
             min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
           }
 
-          /* Subtle radial gradient background */
           body::before {
             content: '';
             position: fixed;
             inset: 0;
             z-index: -2;
             background:
-              radial-gradient(ellipse 80% 50% at 50% -20%, rgba(10, 163, 235, 0.08) 0%, transparent 60%),
-              radial-gradient(ellipse 60% 40% at 90% 80%, rgba(51, 197, 255, 0.05) 0%, transparent 50%),
-              radial-gradient(ellipse 50% 30% at 10% 90%, rgba(0, 130, 202, 0.04) 0%, transparent 50%);
+              radial-gradient(ellipse 75% 42% at 50% -12%, rgba(12, 142, 230, 0.09) 0%, transparent 65%),
+              radial-gradient(circle at 85% 15%, rgba(56, 189, 248, 0.05) 0%, transparent 45%);
             pointer-events: none;
           }
 
-          .dark body::before,
           html.dark body::before {
             background:
-              radial-gradient(ellipse 80% 50% at 50% -20%, rgba(10, 163, 235, 0.12) 0%, transparent 60%),
-              radial-gradient(ellipse 60% 40% at 90% 80%, rgba(51, 197, 255, 0.06) 0%, transparent 50%),
-              radial-gradient(ellipse 50% 30% at 10% 90%, rgba(0, 130, 202, 0.05) 0%, transparent 50%);
+              radial-gradient(ellipse 75% 42% at 50% -12%, rgba(12, 142, 230, 0.16) 0%, transparent 65%),
+              radial-gradient(circle at 85% 15%, rgba(56, 189, 248, 0.07) 0%, transparent 45%);
           }
 
-          /* Subtle noise texture overlay */
           body::after {
             content: '';
             position: fixed;
             inset: 0;
             z-index: -1;
-            opacity: 0.3;
             pointer-events: none;
-            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
-            background-repeat: repeat;
-            background-size: 128px 128px;
+            background-image: radial-gradient(rgba(100, 116, 139, 0.14) 1px, transparent 1px);
+            background-size: 24px 24px;
+            mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, #000 25%, transparent 80%);
+            -webkit-mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, #000 25%, transparent 80%);
           }
 
-          .dark body::after,
           html.dark body::after {
-            opacity: 0.15;
+            background-image: radial-gradient(rgba(148, 163, 184, 0.1) 1px, transparent 1px);
+          }
+
+          textarea::-webkit-scrollbar,
+          .thin-scroll::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+          }
+          textarea::-webkit-scrollbar-thumb,
+          .thin-scroll::-webkit-scrollbar-thumb {
+            background-color: rgba(148, 163, 184, 0.35);
+            border-radius: 9999px;
           }
 
           [x-cloak] { display: none !important; }
@@ -152,14 +154,12 @@ export const Layout = (props) => {
               },
               async checkForUpdates() {
                 try {
-                  // Check if user dismissed this version before
-                  const dismissedVersion = localStorage.getItem('sublink_dismissed_version');
-                  const lastCheck = localStorage.getItem('sublink_last_version_check');
+                  const dismissedVersion = localStorage.getItem('xuker_dismissed_version');
+                  const lastCheck = localStorage.getItem('xuker_last_version_check');
                   const now = Date.now();
                   
-                  // Only check once per hour to avoid rate limiting
                   if (lastCheck && (now - parseInt(lastCheck)) < 3600000) {
-                    const cachedVersion = localStorage.getItem('sublink_latest_version');
+                    const cachedVersion = localStorage.getItem('xuker_latest_version');
                     if (cachedVersion && cachedVersion !== dismissedVersion && this.compareVersions(cachedVersion, this.currentVersion) > 0) {
                       this.latestVersion = cachedVersion;
                       this.showUpdateToast = true;
@@ -176,11 +176,9 @@ export const Layout = (props) => {
                   const data = await response.json();
                   const latestVersion = (data.tag_name || '').replace(/^v/, '');
                   
-                  // Cache the result
-                  localStorage.setItem('sublink_latest_version', latestVersion);
-                  localStorage.setItem('sublink_last_version_check', now.toString());
+                  localStorage.setItem('xuker_latest_version', latestVersion);
+                  localStorage.setItem('xuker_last_version_check', now.toString());
                   
-                  // Compare versions
                   if (latestVersion && latestVersion !== dismissedVersion && this.compareVersions(latestVersion, this.currentVersion) > 0) {
                     this.latestVersion = latestVersion;
                     this.showUpdateToast = true;
@@ -202,7 +200,7 @@ export const Layout = (props) => {
               },
               dismissUpdate() {
                 this.showUpdateToast = false;
-                localStorage.setItem('sublink_dismissed_version', this.latestVersion);
+                localStorage.setItem('xuker_dismissed_version', this.latestVersion);
               }
             }
           }
@@ -252,7 +250,7 @@ export const Layout = (props) => {
           }
         </script>
       </head>
-      <body class="bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 transition-colors duration-300">
+      <body class="bg-[#f8fafc] dark:bg-[#090d16] text-slate-900 dark:text-slate-100 transition-colors duration-200 selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300">
         ${children}
       </body>
     </html>

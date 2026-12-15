@@ -2,12 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { SurgeConfigBuilder } from '../src/builders/SurgeConfigBuilder.js';
 
 /**
- * Test for GitHub Issue #299
- * https://github.com/7Sageer/sublink-worker/issues/299
- *
- * Problem: When subscription contains unsupported proxy types (like VLESS),
- * the comment string "# USA-VLESS - Unsupported proxy type: vless" is incorrectly
- * added to Proxy Groups, breaking the config syntax.
+ * When subscription contains unsupported proxy types (like VLESS in Surge),
+ * the comment string must not be added to Proxy Groups.
  */
 describe('Surge unsupported proxy type handling (Issue #299)', () => {
     // Test input from issue #299 - contains VLESS which Surge doesn't support

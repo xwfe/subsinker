@@ -4,7 +4,7 @@ import { createTranslator } from '../i18n/index.js';
 import { generateRules, getOutbounds, PREDEFINED_RULE_SETS } from '../config/index.js';
 
 export class BaseConfigBuilder {
-    constructor(inputString, baseConfig, lang, userAgent, groupByCountry = false, includeAutoSelect = true) {
+    constructor(inputString, baseConfig, lang, userAgent, groupByCountry = false, includeAutoSelect = true, expandProviders = false) {
         this.inputString = inputString;
         this.config = deepCopy(baseConfig);
         this.customRules = [];
@@ -14,6 +14,7 @@ export class BaseConfigBuilder {
         this.appliedOverrideKeys = new Set();
         this.groupByCountry = groupByCountry;
         this.includeAutoSelect = includeAutoSelect;
+        this.expandProviders = expandProviders;
         this.providerUrls = [];  // URLs to use as providers (auto-sync)
         this.providerNodeNames = [];  // node names from provider subscriptions, for country enumeration only
         this.autoProviderDescriptors = undefined;
@@ -27,17 +28,63 @@ export class BaseConfigBuilder {
         return this.formatConfig();
     }
 
+    async parseRemoteSubscriptionUrl(trimmedUrl, parsedItems) {
+        const { fetchSubscriptionWithFormat } = await import('../parsers/subscription/httpSubscriptionFetcher.js');
+        const { parseSubscriptionContent } = await import('../parsers/subscription/subscriptionContentParser.js');
+        const { splitMixedInput, parseLocalSegment } = await import('../parsers/mixedInputParser.js');
+
+        try {
+            const fetchResult = await fetchSubscriptionWithFormat(trimmedUrl, this.userAgent);
+            if (!fetchResult) return;
+
+            const { content, format, url: originalUrl, subscriptionUserinfo } = fetchResult;
+            if (subscriptionUserinfo && !this.subscriptionUserinfo) {
+                this.subscriptionUserinfo = subscriptionUserinfo;
+            }
+
+            if (!this.expandProviders && this.isCompatibleProviderFormat(format)) {
+                this.providerUrls.push(originalUrl);
+                await this.collectProviderNodeNames(content);
+                return;
+            }
+
+            const result = parseSubscriptionContent(content);
+            if (result && typeof result === 'object' && (result.type === 'yamlConfig' || result.type === 'singboxConfig' || result.type === 'surgeConfig')) {
+                if (result.config) {
+                    this.applyConfigOverrides(result.config);
+                }
+                if (Array.isArray(result.proxies)) {
+                    result.proxies.forEach(proxy => {
+                        if (proxy && typeof proxy === 'object' && proxy.tag) {
+                            parsedItems.push(proxy);
+                        }
+                    });
+                }
+                return;
+            }
+
+            const remoteSegments = splitMixedInput(content);
+            for (const seg of remoteSegments) {
+                if (seg.kind === 'remote') continue;
+                const localRes = await parseLocalSegment(seg, this.userAgent);
+                if (localRes.config) this.applyConfigOverrides(localRes.config);
+                parsedItems.push(...localRes.proxies);
+            }
+        } catch (error) {
+            console.error('Error processing HTTP subscription:', error);
+        }
+    }
+
     async parseCustomItems() {
         const input = this.inputString || '';
         const parsedItems = [];
 
-        // Import the content parser for direct input parsing
         const { parseSubscriptionContent } = await import('../parsers/subscription/subscriptionContentParser.js');
+        const { splitMixedInput, parseLocalSegment } = await import('../parsers/mixedInputParser.js');
 
-        // Try to parse the entire input as a config format (Sing-Box JSON or Clash YAML)
+        // Try to parse the entire input as a single config document first
         const directResult = parseSubscriptionContent(input);
         if (directResult && typeof directResult === 'object' && directResult.type) {
-            // It's a parsed config (singboxConfig or yamlConfig)
             if (directResult.config) {
                 this.applyConfigOverrides(directResult.config);
             }
@@ -51,12 +98,14 @@ export class BaseConfigBuilder {
             }
         }
 
-        // If direct parsing didn't work, check for Base64 encoded content
-        const isBase64Like = /^[A-Za-z0-9+/=\r\n]+$/.test(input) && input.replace(/[\r\n]/g, '').length % 4 === 0;
-        if (isBase64Like) {
+        // Check whole-input Base64 encoded config document
+        const compactBase64 = input.replace(/[\r\n\s]/g, '');
+        const isBase64Like = compactBase64.length > 0 && /^[A-Za-z0-9+/_-]+={0,2}$/.test(compactBase64) && compactBase64.length % 4 !== 1;
+        if (isBase64Like && !input.includes('://')) {
             try {
-                const sanitized = input.replace(/\s+/g, '');
-                const decodedWhole = decodeBase64(sanitized);
+                const normalizedB64 = compactBase64.replace(/-/g, '+').replace(/_/g, '/');
+                const paddedB64 = normalizedB64 + '='.repeat((4 - (normalizedB64.length % 4)) % 4);
+                const decodedWhole = decodeBase64(paddedB64);
                 if (typeof decodedWhole === 'string') {
                     const decodedResult = parseSubscriptionContent(decodedWhole);
                     if (decodedResult && typeof decodedResult === 'object' && decodedResult.type) {
@@ -76,103 +125,24 @@ export class BaseConfigBuilder {
             } catch (_) { }
         }
 
-        // Otherwise, line-by-line processing (URLs, subscription content, remote lists, etc.)
-        const urls = input.split('\n').filter(url => url.trim() !== '');
-        for (const url of urls) {
-            let processedUrls = tryDecodeSubscriptionLines(url);
-            if (!Array.isArray(processedUrls)) {
-                processedUrls = [processedUrls];
+        // Heterogeneous multi-source parsing across remote URLs, URIs, YAML/JSON snippets, Surge lines, and Base64 blocks
+        const segments = splitMixedInput(input);
+        for (const segment of segments) {
+            if (segment.kind === 'remote') {
+                await this.parseRemoteSubscriptionUrl(segment.raw, parsedItems);
+                continue;
             }
 
-            for (const processedUrl of processedUrls) {
-                const trimmedUrl = typeof processedUrl === 'string' ? processedUrl.trim() : '';
-
-                // Check if it's an HTTP(S) URL - may use as provider if format matches
-                if (trimmedUrl.startsWith('http://') || trimmedUrl.startsWith('https://')) {
-                    const { fetchSubscriptionWithFormat } = await import('../parsers/subscription/httpSubscriptionFetcher.js');
-
-                    try {
-                        const fetchResult = await fetchSubscriptionWithFormat(trimmedUrl, this.userAgent);
-                        if (fetchResult) {
-                            const { content, format, url: originalUrl, subscriptionUserinfo } = fetchResult;
-
-                            if (subscriptionUserinfo && !this.subscriptionUserinfo) {
-                                this.subscriptionUserinfo = subscriptionUserinfo;
-                            }
-
-                            // If format is compatible with target client, use as provider
-                            if (this.isCompatibleProviderFormat(format)) {
-                                this.providerUrls.push(originalUrl);
-                                // Content is already fetched; keep node names so country
-                                // groups can be built over provider members later.
-                                await this.collectProviderNodeNames(content);
-                                continue;  // Skip parsing, will be used as provider
-                            }
-
-                            // Otherwise parse the content as usual
-                            const result = parseSubscriptionContent(content);
-                            if (result && typeof result === 'object' && (result.type === 'yamlConfig' || result.type === 'singboxConfig' || result.type === 'surgeConfig')) {
-                                if (result.config) {
-                                    this.applyConfigOverrides(result.config);
-                                }
-                                if (Array.isArray(result.proxies)) {
-                                    result.proxies.forEach(proxy => {
-                                        if (proxy && typeof proxy === 'object' && proxy.tag) {
-                                            parsedItems.push(proxy);
-                                        }
-                                    });
-                                }
-                                continue;
-                            }
-                            // Handle array of URIs or other formats
-                            if (Array.isArray(result)) {
-                                for (const item of result) {
-                                    if (item && typeof item === 'object' && item.tag) {
-                                        parsedItems.push(item);
-                                    } else if (typeof item === 'string') {
-                                        const subResult = await ProxyParser.parse(item, this.userAgent);
-                                        if (subResult) {
-                                            parsedItems.push(subResult);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } catch (error) {
-                        console.error('Error processing HTTP subscription:', error);
-                    }
-                    continue;
-                }
-
-                // Non-HTTP URLs (protocol URIs like ss://, vmess://, etc.)
-                const result = await ProxyParser.parse(processedUrl, this.userAgent);
-                // Handle yamlConfig, singboxConfig, and surgeConfig types (they have the same structure)
-                if (result && typeof result === 'object' && (result.type === 'yamlConfig' || result.type === 'singboxConfig' || result.type === 'surgeConfig')) {
-                    if (result.config) {
-                        this.applyConfigOverrides(result.config);
-                    }
-                    if (Array.isArray(result.proxies)) {
-                        result.proxies.forEach(proxy => {
-                            if (proxy && typeof proxy === 'object' && proxy.tag) {
-                                parsedItems.push(proxy);
-                            }
-                        });
-                    }
-                    continue;
-                }
-                if (Array.isArray(result)) {
-                    for (const item of result) {
-                        if (item && typeof item === 'object' && item.tag) {
-                            parsedItems.push(item);
-                        } else if (typeof item === 'string') {
-                            const subResult = await ProxyParser.parse(item, this.userAgent);
-                            if (subResult) {
-                                parsedItems.push(subResult);
-                            }
-                        }
-                    }
-                } else if (result) {
-                    parsedItems.push(result);
+            const { proxies, config, nestedRemoteUrls } = await parseLocalSegment(segment, this.userAgent);
+            if (config) {
+                this.applyConfigOverrides(config);
+            }
+            if (Array.isArray(proxies) && proxies.length > 0) {
+                parsedItems.push(...proxies);
+            }
+            if (Array.isArray(nestedRemoteUrls) && nestedRemoteUrls.length > 0) {
+                for (const remoteUrl of nestedRemoteUrls) {
+                    await this.parseRemoteSubscriptionUrl(remoteUrl, parsedItems);
                 }
             }
         }

@@ -1,8 +1,9 @@
 import { CloudflareKVAdapter } from '../adapters/kv/cloudflareKv.js';
 
 export function createCloudflareRuntime(env) {
+    const kvNamespace = env?.XUKER_KV || env?.SUBLINK_KV;
     return {
-        kv: env?.SUBLINK_KV ? new CloudflareKVAdapter(env.SUBLINK_KV) : null,
+        kv: kvNamespace ? new CloudflareKVAdapter(kvNamespace) : null,
         assetFetcher: env?.ASSETS ? (request) => env.ASSETS.fetch(request) : null,
         logger: console,
         config: {

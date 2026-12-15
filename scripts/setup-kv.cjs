@@ -4,11 +4,11 @@ const { execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const KV_NAMESPACE = 'SUBLINK_KV';
-const WORKER_NAME = 'sublink-worker'
+const KV_NAMESPACE = 'XUKER_KV';
+const WORKER_NAME = 'xuker';
 const KV_NAMESPACE_NAME = `${WORKER_NAME}-${KV_NAMESPACE}`;
-const LEGACY_KV_NAMESPACE_NAME = `${WORKER_NAME}-${WORKER_NAME}-${KV_NAMESPACE}`;  // 历史遗留的命名空间名称
-const FALLBACK_KV_NAMESPACE_NAME = KV_NAMESPACE; // 早期账号里只叫 SUBLINK_KV
+const LEGACY_KV_NAMESPACE_NAME = `${WORKER_NAME}-${WORKER_NAME}-${KV_NAMESPACE}`;
+const FALLBACK_KV_NAMESPACE_NAME = KV_NAMESPACE;
 const SUPPORTED_TITLES = [
   KV_NAMESPACE_NAME,
   LEGACY_KV_NAMESPACE_NAME,
@@ -143,13 +143,12 @@ function updateWranglerConfig(kvNamespaceId) {
     let config = fs.readFileSync(WRANGLER_CONFIG_PATH, 'utf8');
     
     // 使用正则表达式查找并替换KV namespace ID
-    const kvConfigRegex = /kv_namespaces\s*=\s*\[\s*{\s*binding\s*=\s*"SUBLINK_KV"\s*,\s*id\s*=\s*"([^"]*)"\s*}\s*\]/;
+    const kvConfigRegex = /kv_namespaces\s*=\s*\[\s*{\s*binding\s*=\s*"XUKER_KV"\s*,\s*id\s*=\s*"([^"]*)"\s*}\s*\]/;
     
     if (kvConfigRegex.test(config)) {
-      config = config.replace(kvConfigRegex, `kv_namespaces = [\n  { binding = "SUBLINK_KV", id = "${kvNamespaceId}" }\n]`);
+      config = config.replace(kvConfigRegex, `kv_namespaces = [\n  { binding = "XUKER_KV", id = "${kvNamespaceId}" }\n]`);
     } else {
-      // 如果没有找到现有的KV配置，则添加新的配置
-      config += `\nkv_namespaces = [\n  { binding = "SUBLINK_KV", id = "${kvNamespaceId}" }\n]\n`;
+      config += `\nkv_namespaces = [\n  { binding = "XUKER_KV", id = "${kvNamespaceId}" }\n]\n`;
     }
     
     fs.writeFileSync(WRANGLER_CONFIG_PATH, config);

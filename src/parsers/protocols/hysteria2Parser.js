@@ -29,9 +29,10 @@ export function parseHysteria2(url) {
     }
 
     const hopInterval = parseMaybeNumber(params['hop-interval'] ?? params['hop_interval']);
+    const defaultHost = host && host.includes(':') ? `[${host}]` : host;
 
     return {
-        tag: name,
+        tag: name || `Hysteria2 ${defaultHost}:${port}`,
         type: 'hysteria2',
         server: host,
         server_port: port,

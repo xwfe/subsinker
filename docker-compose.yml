@@ -1,13 +1,13 @@
 services:
   worker:
-    image: ${SUBLINK_WORKER_IMAGE:-ghcr.io/7sageer/sublink-worker:latest}
+    image: ${XUKER_IMAGE:-ghcr.io/xwfe/xuker:latest}
     pull_policy: always
     ports:
       - "8787:8787"
     environment:
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      REDIS_KEY_PREFIX: sublink
+      REDIS_KEY_PREFIX: xuker
       # Set to 0 to keep stored configs without automatic expiration.
       CONFIG_TTL_SECONDS: 2592000
     depends_on:

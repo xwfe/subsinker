@@ -25,7 +25,7 @@ describe('Complete node aggregation', () => {
         const { config } = await buildClashProfile(sourceA, 'inline');
         expect(config.proxies).toHaveLength(2);
         expect(config['proxy-providers']).toBeUndefined();
-        expect(config.proxies[0]).toMatchObject({ ...node, name: expect.stringContaining('日本 JP') });
+        expect(config.proxies[0]).toMatchObject({ ...node, name: '日本 JP' });
         const request = fetchMock.mock.calls[0][0];
         expect(request).toBeInstanceOf(Request);
         expect(request.redirect).toBe('manual');
@@ -40,7 +40,7 @@ describe('Complete node aggregation', () => {
         }))));
         const { config } = await buildClashProfile(`${sourceA}\n${sourceB}\n${uri('新加坡 SG')}`, 'smart');
         expect(config.proxies).toHaveLength(3);
-        expect(new Set(config.proxies.map(node => node.name)).size).toBe(3);
+        expect(config.proxies.map(node => node.name)).toEqual(['日本 JP', '日本 JP 2', '新加坡 SG']);
         for (const key of ['dns', 'tun', 'external-controller', 'listeners', 'ipv6', 'mixed-port', 'proxy-providers']) {
             expect(config[key]).toBeUndefined();
         }
@@ -51,8 +51,10 @@ describe('Complete node aggregation', () => {
     it('keeps healthy names stable when another subscription expires, without logging tokens', async () => {
         let expired = false;
         vi.stubGlobal('fetch', vi.fn(async url => url.url === sourceA && expired
-            ? new Response('expired', { status: 410 }) : new Response(doc([proxy('日本 JP')]))));
+            ? new Response('expired', { status: 410 })
+            : new Response(doc([proxy(url.url === sourceA ? '日本 A-01' : '日本 B-01')]))));
         const initial = await collectInlineProxies(`${sourceA}\n${sourceB}`);
+        expect(initial.proxies.map(p => p.name)).toEqual(['日本 A-01', '日本 B-01']);
         expired = true;
         const updated = await collectInlineProxies(`${sourceA}\n${sourceB}`);
         expect(updated.proxies).toEqual([initial.proxies[1]]);

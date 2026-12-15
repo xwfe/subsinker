@@ -8,7 +8,7 @@ preview_urls = false
 send_metrics = false
 
 kv_namespaces = [
-  { binding = "SUBLINK_KV", id = "REPLACE_WITH_YOUR_KV_ID" }
+  { binding = "XUKER_KV", id = "REPLACE_WITH_YOUR_KV_ID" }
 ]
 
 [vars]

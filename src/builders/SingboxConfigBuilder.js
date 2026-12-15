@@ -50,8 +50,34 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
     }
 
     convertProxy(proxy) {
+        if (!proxy || typeof proxy !== 'object') return null;
+
+        // sing-box has no outbound implementation for legacy SSR or Snell; skip
+        // incompatible nodes rather than emitting an unparseable config.
+        if (proxy.type === 'ssr' || proxy.type === 'snell') {
+            return null;
+        }
+
         // Create a shallow copy to avoid mutating the original
         const sanitized = { ...proxy };
+
+        if (sanitized.type === 'socks5') {
+            sanitized.type = 'socks';
+            sanitized.version = '5';
+        }
+        if (sanitized.type === 'socks' && !sanitized.version) {
+            sanitized.version = '5';
+        }
+        if (sanitized.type === 'wireguard') {
+            delete sanitized.ip;
+            delete sanitized.ipv6;
+            delete sanitized.remote_dns_resolve;
+            delete sanitized.dns;
+        }
+        if (sanitized.type === 'hysteria') {
+            delete sanitized.protocol;
+            delete sanitized.fast_open;
+        }
 
         // URI and Clash inputs use Mihomo's kebab-case names, while sing-box
         // rejects those keys and requires its native snake_case options.

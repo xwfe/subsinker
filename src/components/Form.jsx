@@ -7,10 +7,15 @@ import { ValidatedTextarea } from './ValidatedTextarea.jsx';
 import { formLogicFn } from './formLogic.js';
 
 const LINK_FIELDS = [
-  { key: 'xray', labelKey: 'xrayLink' },
-  { key: 'singbox', labelKey: 'singboxLink' },
-  { key: 'clash', labelKey: 'clashLink' },
-  { key: 'surge', labelKey: 'surgeLink' }
+  { key: 'clash', labelKey: 'clashLink', badge: 'YAML', accent: 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-950/60 border-primary-200/70 dark:border-primary-800/60', clientScheme: 'clash://install-config?url=' },
+  { key: 'singbox', labelKey: 'singboxLink', badge: 'JSON', accent: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200/70 dark:border-emerald-800/60', clientScheme: 'sing-box://import-remote-profile?url=' },
+  { key: 'surge', labelKey: 'surgeLink', badge: 'CONF', accent: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200/70 dark:border-indigo-800/60', clientScheme: 'surge:///install-config?url=' },
+  { key: 'xray', labelKey: 'xrayLink', badge: 'BASE64', accent: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 border-amber-200/70 dark:border-amber-800/60', clientScheme: '' }
+];
+
+const SUPPORTED_PROTOCOL_TAGS = [
+  'HTTPS 订阅', 'VLESS', 'VMess', 'Hysteria2', 'Trojan',
+  'SS / SSR', 'TUIC', 'AnyTLS', 'SOCKS5 / HTTP', 'WireGuard', 'YAML / JSON / Surge'
 ];
 
 export const Form = (props) => {
@@ -34,7 +39,12 @@ export const Form = (props) => {
     customShortCode: t('customShortCode'),
     optional: t('optional'),
     customShortCodePlaceholder: t('customShortCodePlaceholder'),
-    showFullLinks: t('showFullLinks')
+    showFullLinks: t('showFullLinks'),
+    urlParsedSuccess: t('urlParsedSuccess'),
+    validJsonConfig: t('validJsonConfig'),
+    validYamlConfig: t('validYamlConfig'),
+    parserUnavailable: t('parserUnavailable'),
+    configValidationError: t('configValidationError')
   };
 
   const scriptContent = `
@@ -46,397 +56,750 @@ export const Form = (props) => {
   `;
 
   return (
-    <div x-data="formData()" x-init="init()" class="max-w-4xl mx-auto">
-      <form {...{'x-on:submit.prevent': 'submitForm'}} class="space-y-8">
-
-      {/* Input Section */}
-      <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 transition-all duration-300 hover:shadow-md group">
-        <TextareaWithActions
-          id="input"
-          name="input"
-          label={t('shareUrls')}
-          labelPrefix={
-            <span class="w-8 h-8 rounded-lg bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400 flex items-center justify-center">
-              <i class="fas fa-link text-sm"></i>
-            </span>
-          }
-          model="input"
-          rows={5}
-          placeholder={t('urlPlaceholder')}
-          required
-          labelActionsWrapperClass="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
-          labelActions={[
-            {
-              key: 'paste',
-              icon: 'fas fa-paste',
-              label: t('paste'),
-              hideLabelOnMobile: true,
-              className:
-                'px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded hover:bg-primary-50 dark:hover:bg-primary-900/20 hover:text-primary-600 dark:hover:text-primary-400 transition-colors flex items-center gap-1',
-              title: t('paste'),
-              attrs: {
-                'x-on:click': "navigator.clipboard.readText().then(text => input = text).catch(() => {})"
-              }
-            },
-            {
-              key: 'clear',
-              icon: 'fas fa-times',
-              label: t('clear'),
-              hideLabelOnMobile: true,
-              className:
-                'px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-600 dark:hover:text-red-400 transition-colors flex items-center gap-1',
-              title: t('clear'),
-              attrs: {
-                'x-on:click': "input = ''",
-                'x-show': 'input'
-              }
-            }
-          ]}
-        />
-      </div>
-
-      <div class="bg-white dark:bg-gray-800 rounded-xl p-4 border border-gray-200 dark:border-gray-700">
-        <label for="clash-mode" class="block font-medium mb-2">Clash 配置模式</label>
-        <select id="clash-mode" x-model="clashMode" class="w-full p-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
-          <option value="standard">标准转换（保留原行为）</option>
-          <option value="inline">完整节点（配合本地 smart.js）</option>
-          <option value="smart">统一分流（电脑与手机共用）</option>
-        </select>
-        <p x-cloak x-show="clashMode === 'inline'" class="mt-2 text-sm text-gray-500">完整展开节点；仍由客户端 smart.js 负责规则。手机需使用适配版。</p>
-        <p x-cloak x-show="clashMode === 'smart'" class="mt-2 text-sm text-gray-500">不再叠加 smart.js。DNS、TUN 和端口由客户端管理；未注入住宅出口时，AI 与账号类流量阻断。</p>
-        <p x-cloak x-show="validationMessage" x-text="validationMessage" role="status" class="mt-2 text-sm text-amber-700 dark:text-amber-400"></p>
-      </div>
-
-      {/* Advanced Options Toggle */}
-      <div 
-        x-show="clashMode === 'standard'"
-        class="flex items-center justify-between bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors" 
-        x-on:click="showAdvanced = !showAdvanced"
-        role="button"
-        tabindex="0"
-        {...{
-          'x-on:keydown.enter.prevent': 'showAdvanced = !showAdvanced',
-          'x-on:keydown.space.prevent': 'showAdvanced = !showAdvanced'
-        }}
+    <div x-data="formData()" x-init="init()" class="space-y-5">
+      {/* Floating Non-Blocking Toast */}
+      <div
+        x-cloak
+        x-show="toastMessage"
+        x-transition:enter="transition ease-out duration-200"
+        x-transition:enter-start="opacity-0 -translate-y-2 scale-95"
+        x-transition:enter-end="opacity-100 translate-y-0 scale-100"
+        x-transition:leave="transition ease-in duration-150"
+        x-transition:leave-start="opacity-100 translate-y-0 scale-100"
+        x-transition:leave-end="opacity-0 -translate-y-2 scale-95"
+        class="fixed top-16 right-4 sm:right-6 z-50 max-w-sm"
       >
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-full bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400 flex items-center justify-center">
-            <i class="fas fa-sliders-h"></i>
-          </div>
-          <span class="font-semibold text-gray-900 dark:text-white">{t('advancedOptions')}</span>
-        </div>
-        <div 
-          class="w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 transition-transform duration-300" 
-          x-bind:class="{'rotate-180': showAdvanced}"
+        <div
+          class="px-3.5 py-2.5 rounded-xl shadow-lg border backdrop-blur-md text-xs font-medium flex items-center gap-2.5"
+          x-bind:class="{
+            'bg-slate-900/95 text-white border-slate-700': toastType === 'info',
+            'bg-emerald-950/95 text-emerald-100 border-emerald-700/70': toastType === 'success',
+            'bg-red-950/95 text-red-100 border-red-700/70': toastType === 'error'
+          }"
         >
-          <i class="fas fa-chevron-down"></i>
+          <i
+            class="fas text-xs"
+            x-bind:class="{
+              'fa-info-circle text-sky-400': toastType === 'info',
+              'fa-check-circle text-emerald-400': toastType === 'success',
+              'fa-exclamation-circle text-red-400': toastType === 'error'
+            }"
+          ></i>
+          <span x-text="toastMessage"></span>
         </div>
       </div>
 
-  {/* Advanced Options Content */ }
-  <div x-show="showAdvanced && clashMode === 'standard'" {...{'x-transition:enter': 'transition ease-out duration-300', 'x-transition:enter-start': 'opacity-0 transform -translate-y-4', 'x-transition:enter-end': 'opacity-100 transform translate-y-0', 'x-transition:leave': 'transition ease-in duration-200', 'x-transition:leave-start': 'opacity-100 transform translate-y-0', 'x-transition:leave-end': 'opacity-0 transform -translate-y-4'}} class="space-y-6">
+      <form {...{'x-on:submit.prevent': 'submitForm'}} class="space-y-5">
+        {/* Step 1: Multi-Source & Heterogeneous Node Workbench */}
+        <section class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+          <TextareaWithActions
+            id="input"
+            name="input"
+            label={t('shareUrls')}
+            variant="mono"
+            labelPrefix={
+              <span class="w-6 h-6 rounded-md bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 border border-primary-200/60 dark:border-primary-800/50 flex items-center justify-center">
+                <i class="fas fa-layer-group text-[11px]"></i>
+              </span>
+            }
+            model="input"
+            rows={7}
+            placeholder={t('urlPlaceholder')}
+            required
+            labelActionsWrapperClass="flex flex-wrap items-center gap-1.5"
+            labelActions={[
+              {
+                key: 'demo',
+                icon: 'fas fa-flask text-[10px]',
+                label: t('fillExample'),
+                className:
+                  'px-2.5 py-1 text-xs font-medium bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-950/60 hover:text-primary-600 dark:hover:text-primary-400 transition-colors flex items-center gap-1.5',
+                attrs: {
+                  'x-on:click': 'fillDemoNodes()'
+                }
+              },
+              {
+                key: 'dedupe',
+                icon: 'fas fa-wand-magic-sparkles text-[10px]',
+                label: t('cleanDedupe'),
+                hideLabelOnMobile: true,
+                className:
+                  'px-2.5 py-1 text-xs font-medium bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5',
+                attrs: {
+                  'x-on:click': 'cleanAndDedupeInput()',
+                  'x-show': 'input && input.trim().length > 0'
+                }
+              },
+              {
+                key: 'paste',
+                icon: 'fas fa-paste text-[10px]',
+                label: t('paste'),
+                className:
+                  'px-2.5 py-1 text-xs font-medium bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-950/60 hover:text-primary-600 dark:hover:text-primary-400 transition-colors flex items-center gap-1.5',
+                title: t('paste'),
+                attrs: {
+                  'x-on:click': "navigator.clipboard.readText().then(text => input = text).catch(() => {})"
+                }
+              },
+              {
+                key: 'clear',
+                icon: 'fas fa-times text-[10px]',
+                label: t('clear'),
+                hideLabelOnMobile: true,
+                className:
+                  'px-2.5 py-1 text-xs font-medium bg-slate-100/90 dark:bg-slate-800 text-slate-500 dark:text-slate-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-600 dark:hover:text-red-400 transition-colors flex items-center gap-1.5',
+                title: t('clear'),
+                attrs: {
+                  'x-on:click': "input = ''",
+                  'x-show': 'input'
+                }
+              }
+            ]}
+          >
+            {/* Live Local Protocol / Source Detection Bar */}
+            <div class="pt-2 flex flex-wrap items-center justify-between gap-2">
+              <div x-show="getDetectedBadges().length === 0" class="flex flex-wrap items-center gap-1.5">
+                {SUPPORTED_PROTOCOL_TAGS.map((tag) => (
+                  <span class="px-2 py-0.5 rounded-md text-[11px] font-mono text-slate-400 dark:text-slate-500 bg-slate-100/70 dark:bg-slate-800/50">
+                    {tag}
+                  </span>
+                ))}
+              </div>
 
-    {/* Rule Selection */ }
-    <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-      <div class="flex items-center justify-between mb-4">
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-white flex items-center gap-2">
-          <i class="fas fa-filter text-gray-400"></i>
-          {t('ruleSelection')}
-        </h3>
-        <select x-model="selectedPredefinedRule" x-on:change="applyPredefinedRule()" class="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700 text-sm font-medium text-gray-700 dark:text-gray-200 focus:ring-2 focus:ring-primary-500 focus:border-transparent">
-        <option value="custom">{t('custom')}</option>
-        <option value="minimal">{t('minimal')}</option>
-        <option value="balanced">{t('balanced')}</option>
-        <option value="comprehensive">{t('comprehensive')}</option>
-      </select>
+              <div x-cloak x-show="getDetectedBadges().length > 0" class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] text-slate-400 dark:text-slate-500 mr-0.5">已识别输入:</span>
+                <template x-for="badge in getDetectedBadges()" x-bind:key="badge.label">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-primary-50/90 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50 font-mono tabular-nums">
+                    <span x-text="badge.label"></span>
+                    <span class="opacity-70" x-show="badge.count > 1" x-text="'×' + badge.count"></span>
+                  </span>
+                </template>
+              </div>
+
+              <span x-cloak x-show="parsingUrl" class="text-[11px] text-primary-600 dark:text-primary-400 flex items-center gap-1">
+                <i class="fas fa-circle-notch fa-spin text-[10px]"></i>
+                <span>正在还原已有订阅配置…</span>
+              </span>
+            </div>
+          </TextareaWithActions>
+        </section>
+
+        {/* Step 2: Clean Segmented Mode Cards */}
+        <section class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+          <div class="flex items-center justify-between mb-3">
+            <label for="clash-mode" class="text-sm font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+              <span class="w-6 h-6 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
+                <i class="fas fa-sitemap text-[11px]"></i>
+              </span>
+              <span>订阅聚合模式</span>
+            </label>
+            <select id="clash-mode" x-model="clashMode" class="sr-only" aria-label="Clash 配置模式">
+              <option value="standard">标准转换（保留原行为）</option>
+              <option value="inline">完整节点（配合本地 smart.js）</option>
+              <option value="smart">统一分流（电脑与手机共用）</option>
+            </select>
           </div>
 
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-    {UNIFIED_RULES.map((rule) => (
-      <label class="flex items-center p-3 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer transition-colors group">
-        <input
-          type="checkbox"
-          value={rule.name}
-          x-model="selectedRules" 
-                    x-on:change="selectedPredefinedRule = 'custom'"
-        class="w-4 h-4 text-primary-600 rounded border-gray-300 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600"
-                  />
-        <span class="ml-3 text-sm font-medium text-gray-700 dark:text-gray-300 group-hover:text-gray-900 dark:group-hover:text-white transition-colors">
-          {t(`outboundNames.${rule.name}`)}
-        </span>
-      </label>
-    ))}
-  </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <button
+              type="button"
+              x-on:click="clashMode = 'standard'"
+              x-bind:class="clashMode === 'standard'
+                ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-950/30 ring-1 ring-primary-500/40'
+                : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/40 dark:bg-slate-900/30'"
+              class="text-left p-3 rounded-xl border transition-all duration-150 flex flex-col justify-between gap-1"
+            >
+              <div class="flex items-center justify-between w-full">
+                <span class="text-xs font-semibold text-slate-900 dark:text-white">标准多端转换</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">4 端通用</span>
+              </div>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                同时生成 Clash、Sing-Box、Surge 与 Xray 订阅，支持规则集定制
+              </p>
+            </button>
 
+            <button
+              type="button"
+              x-on:click="clashMode = 'inline'"
+              x-bind:class="clashMode === 'inline'
+                ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-950/30 ring-1 ring-primary-500/40'
+                : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/40 dark:bg-slate-900/30'"
+              class="text-left p-3 rounded-xl border transition-all duration-150 flex flex-col justify-between gap-1"
+            >
+              <div class="flex items-center justify-between w-full">
+                <span class="text-xs font-semibold text-slate-900 dark:text-white">完整节点（配合本地 smart.js）</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">纯节点池</span>
+              </div>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                全量展开多机场订阅与异构手工节点，剥离上游 DNS/TUN 污染
+              </p>
+            </button>
+
+            <button
+              type="button"
+              x-on:click="clashMode = 'smart'"
+              x-bind:class="clashMode === 'smart'
+                ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-950/30 ring-1 ring-primary-500/40'
+                : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/40 dark:bg-slate-900/30'"
+              class="text-left p-3 rounded-xl border transition-all duration-150 flex flex-col justify-between gap-1"
+            >
+              <div class="flex items-center justify-between w-full">
+                <span class="text-xs font-semibold text-slate-900 dark:text-white">统一分流（电脑与手机共用）</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Smart 策略</span>
+              </div>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                多源节点合并 + 固定版本公共分流策略，桌面与移动端开箱即用
+              </p>
+            </button>
           </div>
 
-  {/* Custom Rules Component */ }
-  <CustomRules t={t} />
+          <p x-cloak x-show="clashMode === 'inline'" class="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
+            完整展开节点并保持原有节点名称以便溯源（仅同名冲突时追加序号）；路由规则继续由客户端本地 smart.js 接管。
+          </p>
+          <p x-cloak x-show="clashMode === 'smart'" class="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
+            无需再叠加 smart.js；DNS、TUN 与端口由客户端管理，未本地注入私人住宅出口前严格 AI/账号组默认阻断。
+          </p>
+          <div
+            x-cloak
+            x-show="validationMessage"
+            role="status"
+            class="mt-3 px-3 py-2 rounded-lg bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2"
+          >
+            <i class="fas fa-info-circle mt-0.5 text-amber-500"></i>
+            <span x-text="validationMessage"></span>
+          </div>
+        </section>
 
-    {/* General Options */ }
-    <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-              <i class="fas fa-cog text-gray-400"></i>
-              {t('generalSettings')}
-            </h3>
-            
-            <div class="space-y-4">
-              <label class="flex items-center justify-between p-3 rounded-lg bg-gray-50 dark:bg-gray-700/30 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors cursor-pointer">
-                <span class="font-medium text-gray-700 dark:text-gray-300">{t('groupByCountry')}</span>
-                <div class="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" x-model="groupByCountry" class="sr-only peer" />
-                  <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary-300 dark:peer-focus:ring-primary-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary-600"></div>
-                </div>
-              </label>
+        {/* Step 3: Compact Tabbed Advanced Drawer (Standard Mode) */}
+        <section x-show="clashMode === 'standard'" class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-hidden">
+          <button
+            type="button"
+            class="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+            x-on:click="showAdvanced = !showAdvanced"
+          >
+            <div class="flex items-center gap-2.5">
+              <span class="w-6 h-6 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
+                <i class="fas fa-sliders-h text-[11px]"></i>
+              </span>
+              <span class="text-sm font-semibold text-slate-800 dark:text-slate-100">{t('advancedOptions')}</span>
+              <div class="hidden sm:flex items-center gap-1.5 ml-1">
+                <span class="px-2 py-0.5 rounded-md text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-mono tabular-nums" x-text="selectedRules.length + ' 项规则'"></span>
+                <span x-cloak x-show="groupByCountry" class="px-2 py-0.5 rounded-md text-[11px] bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400">按地区分组</span>
+                <span x-cloak x-show="expandProviders" class="px-2 py-0.5 rounded-md text-[11px] bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">内联展开订阅</span>
+                <span x-cloak x-show="currentConfigId" class="px-2 py-0.5 rounded-md text-[11px] bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 font-mono">自定义底包</span>
+              </div>
+            </div>
+            <i class="fas fa-chevron-down text-xs text-slate-400 transition-transform duration-200" x-bind:class="{'rotate-180': showAdvanced}"></i>
+          </button>
 
-              <label class="flex items-center justify-between p-3 rounded-lg bg-gray-50 dark:bg-gray-700/30 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors cursor-pointer">
-                <span class="font-medium text-gray-700 dark:text-gray-300">{t('includeAutoSelect')}</span>
-                <div class="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" x-model="includeAutoSelect" class="sr-only peer" />
-                  <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary-300 dark:peer-focus:ring-primary-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary-600"></div>
-                </div>
-              </label>
+          <div x-cloak x-show="showAdvanced" class="border-t border-slate-200/70 dark:border-slate-800/80">
+            {/* Clean Horizontal Tabs */}
+            <div class="px-4 sm:px-5 pt-3 border-b border-slate-200/70 dark:border-slate-800/80 flex items-center gap-1 overflow-x-auto thin-scroll bg-slate-50/50 dark:bg-slate-900/30">
+              {[
+                { id: 'rules', icon: 'fa-filter', label: t('ruleSelection') },
+                { id: 'customRules', icon: 'fa-route', label: t('customRulesSection') },
+                { id: 'general', icon: 'fa-cog', label: t('generalSettings') },
+                { id: 'baseConfig', icon: 'fa-file-code', label: t('baseConfigSettings') }
+              ].map((tab) => (
+                <button
+                  type="button"
+                  key={tab.id}
+                  x-on:click={`activeTab = '${tab.id}'`}
+                  x-bind:class={`activeTab === '${tab.id}'
+                    ? 'border-primary-500 text-primary-600 dark:text-primary-400 font-semibold'
+                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'`}
+                  class="px-3 py-2 text-xs border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 -mb-px"
+                >
+                  <i class={`fas ${tab.icon} text-[10px]`}></i>
+                  <span>{tab.label}</span>
+                </button>
+              ))}
+            </div>
 
-              <label class="flex items-center justify-between p-3 rounded-lg bg-gray-50 dark:bg-gray-700/30 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors cursor-pointer">
-                <span class="font-medium text-gray-700 dark:text-gray-300">{t('enableClashUI')}</span>
-                <div class="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" x-model="enableClashUI" class="sr-only peer" />
-                  <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary-300 dark:peer-focus:ring-primary-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary-600"></div>
+            <div class="p-4 sm:p-5">
+              {/* Tab 1: Rule Presets & Checkboxes */}
+              <div x-show="activeTab === 'rules'" class="space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-xs text-slate-500 dark:text-slate-400">{t('ruleSelectionTooltip')}</span>
+                  <div class="inline-flex bg-slate-100 dark:bg-slate-800/90 rounded-lg p-0.5 border border-slate-200/70 dark:border-slate-700/70">
+                    {[
+                      { key: 'minimal', label: t('minimal') },
+                      { key: 'balanced', label: t('balanced') },
+                      { key: 'comprehensive', label: t('comprehensive') },
+                      { key: 'custom', label: t('custom') }
+                    ].map((preset) => (
+                      <button
+                        type="button"
+                        key={preset.key}
+                        x-on:click={`selectedPredefinedRule = '${preset.key}'; applyPredefinedRule()`}
+                        x-bind:class={`selectedPredefinedRule === '${preset.key}'
+                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'`}
+                        class="px-2.5 py-1 rounded-md text-xs font-medium transition-all"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </label>
 
-              <div
-                x-show="enableClashUI"
-                {...{
-                  'x-transition:enter': 'transition ease-out duration-200',
-                  'x-transition:enter-start': 'opacity-0 transform -translate-y-2',
-                  'x-transition:enter-end': 'opacity-100 transform translate-y-0',
-                  'x-transition:leave': 'transition ease-in duration-150',
-                  'x-transition:leave-start': 'opacity-100 transform translate-y-0',
-                  'x-transition:leave-end': 'opacity-0 transform -translate-y-2'
-                }}
-                class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2"
-              >
-                <div>
-                  <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t('externalController')}</label>
-                  <input type="text" x-model="externalController" class="w-full px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent" placeholder={t('externalControllerPlaceholder')} />
-                </div>
-                <div>
-                  <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t('externalUiDownloadUrl')}</label>
-                  <input type="text" x-model="externalUiDownloadUrl" class="w-full px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent" placeholder={t('externalUiDownloadUrlPlaceholder')} />
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {UNIFIED_RULES.map((rule) => (
+                    <label class="flex items-center px-3 py-2 rounded-lg border border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer transition-colors">
+                      <input
+                        type="checkbox"
+                        value={rule.name}
+                        x-model="selectedRules"
+                        x-on:change="selectedPredefinedRule = 'custom'"
+                        class="w-3.5 h-3.5 text-primary-600 rounded border-slate-300 focus:ring-primary-500 dark:bg-slate-800 dark:border-slate-600"
+                      />
+                      <span class="ml-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
+                        {t(`outboundNames.${rule.name}`)}
+                      </span>
+                    </label>
+                  ))}
                 </div>
               </div>
-          </div>
-          </div>
 
-  {/* Subconverter External Config */}
-  <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-    <h3 class="text-lg font-semibold text-gray-900 dark:text-white flex items-center gap-2 mb-2">
-      <i class="fas fa-file-export text-gray-400"></i>
-      {t('subconverterConfigTitle')}
-    </h3>
-    <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">{t('subconverterConfigDesc')}</p>
-    <div class="px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900">
-      <p class="font-mono text-sm text-gray-600 dark:text-gray-400 break-all" x-text="getSubconverterUrl()"></p>
-    </div>
-    <div class="mt-3 flex justify-end">
-      <button
-        type="button"
-        x-on:click="copySubconverterUrl()"
-        class="px-4 py-2 rounded-lg transition-colors font-medium text-sm flex items-center gap-2"
-        x-bind:class="subconverterCopied ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400' : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'"
-      >
-        <i class="fas" x-bind:class="subconverterCopied ? 'fa-check' : 'fa-copy'"></i>
-        <span x-text={`subconverterCopied ? '${t('copiedSubconverterUrl')}' : '${t('copySubconverterUrl')}'`}></span>
-      </button>
-    </div>
-  </div>
+              {/* Tab 2: Custom Rules */}
+              <div x-cloak x-show="activeTab === 'customRules'">
+                <CustomRules t={t} />
+              </div>
 
-  {/* Base Config */ }
-  <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <div class="flex items-center justify-between mb-4">
-              <h3 class="text-lg font-semibold text-gray-900 dark:text-white flex items-center gap-2">
-                <i class="fas fa-file-code text-gray-400"></i>
-                {t('baseConfigSettings')}
-              </h3>
-              <select x-model="configType" class="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700 text-sm font-medium text-gray-700 dark:text-gray-200 focus:ring-2 focus:ring-primary-500 focus:border-transparent">
-                <option value="singbox">SingBox (JSON)</option>
-                <option value="clash">Clash (YAML)</option>
-                <option value="surge">Surge (JSON/INI)</option>
-              </select>
-          </div>
-            
-            <ValidatedTextarea
-              id="configEditor"
-              name="configEditor"
-              model="configEditor"
-              rows={5}
-              placeholder="Paste your custom config here..."
-              variant="mono"
-              containerClass="mt-0 group"
-              labelWrapperClass="flex items-center justify-end mb-2"
-              labelActionsWrapperClass="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
-              pasteLabel={t('paste')}
-              clearLabel={t('clear')}
-              validation={{
-                button: {
-                  key: 'validate-config',
-                  label: t('validateConfig'),
-                  className:
-                    'px-3 py-1 bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded text-xs font-medium hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors flex items-center gap-2',
-                  attrs: {
-                    'x-on:click': 'validateBaseConfig()'
-                  }
-                },
-                success: {
-                  show: "configValidationState === 'success'",
-                  textExpr: 'configValidationMessage'
-                },
-                error: {
-                  show: "configValidationState === 'error'",
-                  textExpr: 'configValidationMessage'
-                }
-              }}
-              inlineActionsWrapperClass="absolute bottom-4 right-4 flex gap-2"
-              preserveLabelSpace={false}
-            />
-            
-            <div class="flex justify-end gap-3 mt-4">
-              <button 
-                type="button" 
-                x-on:click="saveBaseConfig()" 
-                x-bind:disabled="savingConfig"
-                class="px-4 py-2 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors font-medium text-sm disabled:opacity-70 disabled:cursor-not-allowed flex items-center gap-2"
-              >
-                <i class="fas" x-bind:class="savingConfig ? 'fa-spinner fa-spin' : 'fa-save'"></i>
-                <span x-text="savingConfig ? savingConfigText : saveConfigText">{t('saveConfig')}</span>
-              </button>
-              <button type="button" x-on:click="clearBaseConfig()" class="px-4 py-2 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors font-medium text-sm" >
-  { t('clearConfig') }
-              </button>
-          </div>
-          </div >
+              {/* Tab 3: General & Multi-Source Merge Options */}
+              <div x-cloak x-show="activeTab === 'general'" class="space-y-3">
+                <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
+                  <div>
+                    <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('expandProviders')}</div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{t('expandProvidersTip')}</div>
+                  </div>
+                  <div class="relative inline-flex items-center shrink-0 ml-3">
+                    <input type="checkbox" x-model="expandProviders" class="sr-only peer" />
+                    <div class="w-9 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
+                  </div>
+                </label>
 
-  {/* User Agent */ }
-  <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-              <i class="fas fa-user-secret text-gray-400"></i>
-              {t('UASettings')}
-            </h3>
-            <input 
-              type="text" 
-              x-model="customUA" 
-              class="w-full px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent" 
-              placeholder="curl/7.74.0" 
-            />
-          </div>
-        </div>
+                <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
+                  <div>
+                    <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('groupByCountry')}</div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{t('groupByCountryTip')}</div>
+                  </div>
+                  <div class="relative inline-flex items-center shrink-0 ml-3">
+                    <input type="checkbox" x-model="groupByCountry" class="sr-only peer" />
+                    <div class="w-9 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
+                  </div>
+                </label>
 
-  {/* Action Buttons */ }
-  <div class="flex flex-col sm:flex-row gap-4">
-          <button 
-            type="submit" 
-            class="flex-1 py-3.5 px-6 bg-gradient-to-r from-primary-600 to-primary-500 hover:from-primary-700 hover:to-primary-600 text-white rounded-xl font-bold shadow-lg shadow-primary-500/30 hover:shadow-primary-500/40 transform hover:-translate-y-0.5 transition-all duration-200 flex items-center justify-center gap-2"
+                <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
+                  <span class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('includeAutoSelect')}</span>
+                  <div class="relative inline-flex items-center shrink-0 ml-3">
+                    <input type="checkbox" x-model="includeAutoSelect" class="sr-only peer" />
+                    <div class="w-9 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
+                  </div>
+                </label>
+
+                <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
+                  <div>
+                    <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('enableClashUI')}</div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{t('enableClashUITip')}</div>
+                  </div>
+                  <div class="relative inline-flex items-center shrink-0 ml-3">
+                    <input type="checkbox" x-model="enableClashUI" class="sr-only peer" />
+                    <div class="w-9 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
+                  </div>
+                </label>
+
+                <div x-cloak x-show="enableClashUI" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">{t('externalController')}</label>
+                    <input type="text" x-model="externalController" class="w-full px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono" placeholder={t('externalControllerPlaceholder')} />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">{t('externalUiDownloadUrl')}</label>
+                    <input type="text" x-model="externalUiDownloadUrl" class="w-full px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono" placeholder={t('externalUiDownloadUrlPlaceholder')} />
+                  </div>
+                </div>
+
+                <div class="pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                  <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">{t('UASettings')}</label>
+                  <input
+                    type="text"
+                    x-model="customUA"
+                    class="w-full px-3 py-1.5 text-sm font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
+                    placeholder="curl/7.74.0"
+                  />
+                </div>
+              </div>
+
+              {/* Tab 4: Base Config & Subconverter External URL */}
+              <div x-cloak x-show="activeTab === 'baseConfig'" class="space-y-5">
+                <div>
+                  <div class="flex items-center justify-between mb-2.5">
+                    <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">{t('baseConfigTooltip')}</span>
+                    <select x-model="configType" class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200">
+                      <option value="singbox">Sing-Box (JSON)</option>
+                      <option value="clash">Clash (YAML)</option>
+                      <option value="surge">Surge (JSON / INI)</option>
+                    </select>
+                  </div>
+
+                  <ValidatedTextarea
+                    id="configEditor"
+                    name="configEditor"
+                    model="configEditor"
+                    rows={5}
+                    placeholder="Paste your custom base template here..."
+                    variant="mono"
+                    labelWrapperClass="flex items-center justify-end mb-1.5"
+                    labelActionsWrapperClass="flex gap-1.5"
+                    pasteLabel={t('paste')}
+                    clearLabel={t('clear')}
+                    validation={{
+                      button: {
+                        key: 'validate-config',
+                        label: t('validateConfig'),
+                        className:
+                          'px-2.5 py-1 bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-md text-xs font-medium hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors flex items-center gap-1.5',
+                        attrs: {
+                          'x-on:click': 'validateBaseConfig()'
+                        }
+                      },
+                      success: {
+                        show: "configValidationState === 'success'",
+                        textExpr: 'configValidationMessage'
+                      },
+                      error: {
+                        show: "configValidationState === 'error'",
+                        textExpr: 'configValidationMessage'
+                      }
+                    }}
+                    inlineActionsWrapperClass="absolute bottom-3 right-3 flex gap-1.5"
+                    preserveLabelSpace={false}
+                  />
+
+                  <div class="flex justify-end gap-2 mt-3">
+                    <button
+                      type="button"
+                      x-on:click="saveBaseConfig()"
+                      x-bind:disabled="savingConfig"
+                      class="px-3.5 py-1.5 bg-slate-900 dark:bg-primary-600 text-white rounded-lg hover:bg-slate-800 dark:hover:bg-primary-500 transition-colors font-medium text-xs disabled:opacity-60 flex items-center gap-1.5"
+                    >
+                      <i class="fas text-[11px]" x-bind:class="savingConfig ? 'fa-spinner fa-spin' : 'fa-save'"></i>
+                      <span x-text="savingConfig ? savingConfigText : saveConfigText">{t('saveConfig')}</span>
+                    </button>
+                    <button type="button" x-on:click="clearBaseConfig()" class="px-3.5 py-1.5 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors font-medium text-xs">
+                      {t('clearConfig')}
+                    </button>
+                  </div>
+                </div>
+
+                <div class="pt-4 border-t border-slate-200/70 dark:border-slate-800">
+                  <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">{t('subconverterConfigTitle')}</span>
+                    <button
+                      type="button"
+                      x-on:click="copySubconverterUrl()"
+                      class="px-2.5 py-1 rounded-md transition-colors font-medium text-xs flex items-center gap-1.5"
+                      x-bind:class="subconverterCopied ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'"
+                    >
+                      <i class="fas text-[10px]" x-bind:class="subconverterCopied ? 'fa-check' : 'fa-copy'"></i>
+                      <span x-text={`subconverterCopied ? '${t('copiedSubconverterUrl')}' : '${t('copySubconverterUrl')}'`}></span>
+                    </button>
+                  </div>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-2">{t('subconverterConfigDesc')}</p>
+                  <div class="px-3 py-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-[#0b101b]">
+                    <p class="font-mono text-xs text-slate-600 dark:text-slate-400 break-all" x-text="getSubconverterUrl()"></p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Action Toolbar */}
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <button
+            type="submit"
+            class="flex-1 py-3 px-5 bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500 text-white rounded-xl text-sm font-semibold shadow-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
             x-bind:disabled="loading"
           >
-            <i class="fas fa-sync-alt" x-bind:class="loading ? 'fa-spinner fa-spin' : 'fa-sync-alt'"></i>
+            <i class="fas text-xs" x-bind:class="loading ? 'fa-spinner fa-spin' : 'fa-bolt'"></i>
             <span x-text="loading ? processingText : convertText">{t('convert')}</span>
           </button>
 
-  <button
-    type="button" 
+          <button
+            type="button"
+            x-on:click="previewNodes()"
+            x-bind:disabled="previewLoading || !input.trim()"
+            class="py-3 px-4 bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700/80 rounded-xl text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            <i class="fas text-xs" x-bind:class="previewLoading ? 'fa-spinner fa-spin' : 'fa-magnifying-glass-chart'"></i>
+            <span x-text={`previewLoading ? '${t('previewingNodes')}' : '${t('previewNodes')}'`}>{t('previewNodes')}</span>
+          </button>
+
+          <button
+            type="button"
             x-on:click="clearAll()"
-class="px-6 py-3.5 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 rounded-xl font-semibold hover:bg-gray-50 dark:hover:bg-gray-700 transition-all duration-200 flex items-center justify-center gap-2 shadow-sm"
-  >
-  <i class="fas fa-trash-alt"></i>
-{ t('clear') }
+            class="py-3 px-4 bg-white dark:bg-[#111726] text-slate-500 dark:text-slate-400 border border-slate-200/90 dark:border-slate-700/80 rounded-xl text-sm font-medium hover:text-red-600 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-900/50 transition-colors flex items-center justify-center gap-1.5"
+          >
+            <i class="fas fa-rotate-left text-xs"></i>
+            <span class="sm:hidden lg:inline">{t('clear')}</span>
           </button>
         </div>
       </form>
 
-  {/* Results Section */ }
-  <div x-cloak x-show="generatedLinks" x-data="{ copied: null }" {...{'x-transition:enter': 'transition ease-out duration-500', 'x-transition:enter-start': 'opacity-0 transform translate-y-8', 'x-transition:enter-end': 'opacity-100 transform translate-y-0'}} class="mt-12">
-    <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-8 transition-all duration-300 hover:shadow-md">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-        <h2 class="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-          <span class="w-8 h-8 rounded-lg bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 flex items-center justify-center">
-            <i class="fas fa-link text-sm"></i>
-          </span>
-          {t('subscriptionLinks')}
-        </h2>
-      </div>
-
-      <div class="mt-6 space-y-4">
-        {LINK_FIELDS.map((field) => (
-          <div class="relative group" key={field.key} x-show={`generatedLinks?.${field.key}`}>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              {t(field.labelKey)}
-            </label>
-            <div class="flex gap-2">
-              <input
-                type="text"
-                readonly
-                x-bind:value={`shortenedLinks ? shortenedLinks?.${field.key} : generatedLinks?.${field.key}`}
-                class="w-full px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 focus:ring-2 focus:border-transparent transition-all duration-200 font-mono text-sm"
-                x-bind:class="shortenedLinks ? 'text-primary-600 dark:text-primary-400 font-semibold focus:ring-primary-500' : 'text-gray-600 dark:text-gray-400 focus:ring-green-500'"
-              />
-              <button
-                type="button"
-                x-on:click={`navigator.clipboard.writeText((shortenedLinks || generatedLinks)?.${field.key}); copied = '${field.key}'; setTimeout(() => copied = null, 2000)`}
-                class="px-4 py-2 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-lg transition-colors duration-200 flex items-center justify-center gap-2"
-                x-bind:class={`{
-                  'hover:bg-green-100 dark:hover:bg-green-900/30 hover:text-green-600 dark:hover:text-green-400': !shortenedLinks,
-                  'hover:bg-primary-100 dark:hover:bg-primary-900/30 hover:text-primary-600 dark:hover:text-primary-400': shortenedLinks,
-                  'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400': !shortenedLinks && copied === '${field.key}',
-                  'bg-primary-100 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400': shortenedLinks && copied === '${field.key}'
-                }`}
-              >
-                <i class="fas" x-bind:class={`copied === '${field.key}' ? 'fa-check' : 'fa-copy'`}></i>
-              </button>
+      {/* Multi-Protocol Merged Node Preview & Diagnostics Card */}
+      <section
+        x-cloak
+        x-show="previewData"
+        x-transition:enter="transition ease-out duration-200"
+        x-transition:enter-start="opacity-0 translate-y-2"
+        x-transition:enter-end="opacity-100 translate-y-0"
+        class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 sm:p-5 space-y-4"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60 flex items-center justify-center">
+              <i class="fas fa-network-wired text-xs"></i>
+            </span>
+            <div>
+              <h3 class="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <span>节点合并概览</span>
+                <span class="px-2 py-0.5 rounded-full text-xs font-mono tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200" x-text="(previewData?.nodeCount || 0) + ' 个有效节点'"></span>
+              </h3>
             </div>
           </div>
-        ))}
-      </div>
 
-      {/* Shortening Controls */}
-      <div class="mt-6">
-        <div class="flex flex-col items-center gap-3">
-          <div class="w-full max-w-md">
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 text-center">
-              {t('customShortCode')} <span class="text-gray-400">({t('optional')})</span>
-            </label>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              x-show="previewData?.nodes?.length > 0"
+              x-on:click="showPreviewNodesTable = !showPreviewNodesTable"
+              class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+              x-text="showPreviewNodesTable ? '收起节点列表' : '查看节点清单'"
+            ></button>
+            <button
+              type="button"
+              x-on:click="previewData = null"
+              class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label="Close preview"
+            >
+              <i class="fas fa-times text-xs"></i>
+            </button>
+          </div>
+        </div>
+
+        {/* Protocol & Region Breakdown Chips */}
+        <div class="flex flex-wrap gap-1.5" x-show="previewData && Object.keys(previewData.protocolCounts || {}).length > 0">
+          <template x-for="[proto, cnt] in Object.entries(previewData?.protocolCounts || {})" x-bind:key="proto">
+            <span class="px-2.5 py-1 rounded-lg text-xs font-mono bg-primary-50/80 dark:bg-primary-950/50 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50 tabular-nums">
+              <span x-text="proto"></span>
+              <span class="ml-1 opacity-75" x-text="'×' + cnt"></span>
+            </span>
+          </template>
+          <template x-for="[reg, cnt] in Object.entries(previewData?.regionCounts || {})" x-bind:key="reg">
+            <span class="px-2.5 py-1 rounded-lg text-xs font-mono bg-slate-100/90 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 tabular-nums">
+              <span x-text="reg"></span>
+              <span class="ml-1 opacity-70" x-text="'×' + cnt"></span>
+            </span>
+          </template>
+        </div>
+
+        {/* Compatibility & Source Warnings */}
+        <template x-if="previewData?.warnings?.length > 0">
+          <div class="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200/70 dark:border-amber-800/50 space-y-1">
+            <template x-for="(warn, wIdx) in previewData.warnings" x-bind:key="wIdx">
+              <p class="text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                <i class="fas fa-triangle-exclamation text-[11px] mt-0.5 text-amber-500"></i>
+                <span x-text="warn"></span>
+              </p>
+            </template>
+          </div>
+        </template>
+
+        {/* Redacted Node Table */}
+        <div x-cloak x-show="showPreviewNodesTable && previewData?.nodes?.length > 0" class="border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div class="max-h-64 overflow-y-auto thin-scroll">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-50 dark:bg-slate-900/90 text-slate-500 dark:text-slate-400 sticky top-0">
+                <tr>
+                  <th class="py-2 px-3 font-medium">#</th>
+                  <th class="py-2 px-3 font-medium">节点名称</th>
+                  <th class="py-2 px-3 font-medium">协议</th>
+                  <th class="py-2 px-3 font-medium">地区</th>
+                  <th class="py-2 px-3 font-medium">传输 / 安全</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono">
+                <template x-for="(node, nIdx) in (previewData?.nodes || [])" x-bind:key="nIdx">
+                  <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                    <td class="py-1.5 px-3 text-slate-400 tabular-nums" x-text="nIdx + 1"></td>
+                    <td class="py-1.5 px-3 font-sans font-medium text-slate-800 dark:text-slate-200 truncate max-w-[220px]" x-text="node.name"></td>
+                    <td class="py-1.5 px-3">
+                      <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px]" x-text="node.protocol"></span>
+                    </td>
+                    <td class="py-1.5 px-3 text-slate-600 dark:text-slate-400" x-text="node.region"></td>
+                    <td class="py-1.5 px-3 text-slate-500 dark:text-slate-400 text-[11px]" x-text="node.transport + ' · ' + node.security"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* Results & Fixed Subscription Publishing Card */}
+      <section
+        id="subscription-results"
+        x-cloak
+        x-show="generatedLinks"
+        x-data="{ copied: null }"
+        x-transition:enter="transition ease-out duration-250"
+        x-transition:enter-start="opacity-0 translate-y-3"
+        x-transition:enter-end="opacity-100 translate-y-0"
+        class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 sm:p-5 space-y-5"
+      >
+        {/* Header + Inline Fixed Short Link Publisher */}
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/70 dark:border-slate-800">
+          <div class="flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded-lg bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 border border-primary-200/60 dark:border-primary-800/50 flex items-center justify-center">
+              <i class="fas fa-link text-xs"></i>
+            </span>
+            <div>
+              <h2 class="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <span>{t('subscriptionLinks')}</span>
+                <span
+                  class="px-2 py-0.5 rounded-full text-[11px] font-medium"
+                  x-bind:class="shortenedLinks ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/50' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'"
+                  x-text="shortenedLinks ? '固定短链（客户端可直接导入）' : '实时长链接'"
+                ></span>
+              </h2>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                生成固定短链后，后续增删节点保留同一代码重新发布即可原址更新，无需修改客户端订阅地址。
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Short Link Control Bar */}
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800">
+          <div class="flex-1 flex items-center gap-2">
+            <span class="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">{t('customShortCode')}:</span>
             <input
               type="text"
               x-model="customShortCode"
               placeholder={t('customShortCodePlaceholder')}
-              class="w-full px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all duration-200 text-center"
+              class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
             />
           </div>
-        </div>
-        <div class="flex justify-center mt-4">
           <button
             type="button"
             x-on:click="shortenedLinks ? shortenedLinks = null : shortenLinks()"
             x-bind:disabled="!shortenedLinks && shortening"
-            class="px-6 py-3 rounded-xl font-semibold transition-all duration-200 flex items-center gap-2 shadow-lg"
+            class="px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0"
             x-bind:class="shortenedLinks
-              ? 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 shadow-sm'
-              : 'bg-gradient-to-r from-primary-600 to-primary-500 hover:from-primary-700 hover:to-primary-600 text-white shadow-primary-500/30 hover:shadow-primary-500/40 disabled:opacity-50 disabled:cursor-not-allowed'"
+              ? 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+              : 'bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-50'"
           >
-            <i
-              class="fas"
-              x-bind:class="shortenedLinks ? 'fa-expand-alt' : (shortening ? 'fa-spinner fa-spin' : 'fa-compress-alt')"
-            ></i>
-            <span
-              x-text="shortenedLinks ? showFullLinksText : (shortening ? shorteningText : shortenLinksText)"
-            ></span>
+            <i class="fas text-[11px]" x-bind:class="shortenedLinks ? 'fa-expand-alt' : (shortening ? 'fa-spinner fa-spin' : 'fa-bolt')"></i>
+            <span x-text="shortenedLinks ? showFullLinksText : (shortening ? shorteningText : shortenLinksText)"></span>
           </button>
         </div>
-      </div>
-    </div>
-  </div>
 
-  <script dangerouslySetInnerHTML={{ __html: scriptContent }} />
+        {/* Subscription Link Items */}
+        <div class="space-y-3">
+          {LINK_FIELDS.map((field) => (
+            <div key={field.key} x-show={`generatedLinks?.${field.key}`} class="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-[#0c111d]/70 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded border ${field.accent}`}>
+                    {field.badge}
+                  </span>
+                  <span class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t(field.labelKey)}</span>
+                </div>
+
+                <div class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    x-on:click={`navigator.clipboard.writeText((shortenedLinks || generatedLinks)?.${field.key}); copied = '${field.key}'; notify('${t('copied')}', 'success'); setTimeout(() => copied = null, 2000)`}
+                    class="px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1"
+                    x-bind:class={`copied === '${field.key}'
+                      ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'`}
+                  >
+                    <i class="fas text-[10px]" x-bind:class={`copied === '${field.key}' ? 'fa-check' : 'fa-copy'`}></i>
+                    <span x-text={`copied === '${field.key}' ? '${t('copied')}' : '复制'`}></span>
+                  </button>
+
+                  <button
+                    type="button"
+                    x-on:click={`openQrModal('${t(field.labelKey)}', (shortenedLinks || generatedLinks)?.${field.key})`}
+                    class="px-2 py-1 rounded-md text-xs bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                    title={t('scanQRCode')}
+                  >
+                    <i class="fas fa-qrcode text-xs"></i>
+                  </button>
+
+                  <a
+                    x-bind:href={`(shortenedLinks || generatedLinks)?.${field.key}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="px-2 py-1 rounded-md text-xs bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                    title="预览 / 下载配置"
+                  >
+                    <i class="fas fa-arrow-up-right-from-square text-[11px]"></i>
+                  </a>
+
+                  {field.clientScheme ? (
+                    <a
+                      x-show="shortenedLinks"
+                      x-bind:href={`'${field.clientScheme}' + encodeURIComponent((shortenedLinks || generatedLinks)?.${field.key} || '')`}
+                      class="px-2.5 py-1 rounded-md text-xs font-medium bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100 transition-colors hidden sm:inline-flex items-center gap-1"
+                      title="一键唤起客户端导入"
+                    >
+                      <i class="fas fa-bolt text-[10px]"></i>
+                      <span>导入</span>
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+
+              <input
+                type="text"
+                readonly
+                x-on:click="$el.select()"
+                x-bind:value={`shortenedLinks ? shortenedLinks?.${field.key} : generatedLinks?.${field.key}`}
+                class="w-full px-3 py-1.5 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#090d16] font-mono text-xs focus:outline-none focus:border-primary-500 transition-colors"
+                x-bind:class="shortenedLinks ? 'text-primary-600 dark:text-primary-400 font-medium' : 'text-slate-600 dark:text-slate-400'"
+              />
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* QR Code Modal */}
+      <div
+        x-cloak
+        x-show="qrModalOpen"
+        {...{ 'x-on:keydown.escape.window': 'qrModalOpen = false' }}
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+      >
+        <div
+          {...{ 'x-on:click.outside': 'qrModalOpen = false' }}
+          class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl max-w-xs w-full p-5 text-center space-y-4"
+        >
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-slate-900 dark:text-white" x-text="qrModalTitle"></h3>
+            <button type="button" x-on:click="qrModalOpen = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+              <i class="fas fa-times text-sm"></i>
+            </button>
+          </div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200/80 inline-block mx-auto w-48 h-48 flex items-center justify-center" x-html="qrSvgHtml"></div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 font-mono break-all line-clamp-2" x-text="qrModalUrl"></p>
+        </div>
+      </div>
+
+      <script dangerouslySetInnerHTML={{ __html: scriptContent }} />
     </div>
   );
 };

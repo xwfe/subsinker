@@ -1,6 +1,6 @@
 export const formLogicFn = (t) => {
     window.formData = function () {
-        // Inline parseSurgeConfigInput to make it available in toString()
+        // Inline parseSurgeConfigInput as arrow functions so toString() remains browser-safe without esbuild __name helpers
         const parseSurgeValue = (rawValue = '') => {
             const trimmed = rawValue.trim();
             if (trimmed === '') return '';
@@ -69,24 +69,94 @@ export const formLogicFn = (t) => {
             }
         };
 
+        const detectSourcesLocal = (rawInput) => {
+            const text = (rawInput || '').trim();
+            if (!text) return [];
+            const counts = new Map();
+            const bump = (label, count = 1) => counts.set(label, (counts.get(label) || 0) + count);
+
+            if (text.startsWith('{') && text.includes('"outbounds"')) {
+                bump('Sing-Box JSON');
+                return Array.from(counts, ([label, count]) => ({ label, count }));
+            }
+            if (/^\s*\[Proxy\]/im.test(text)) {
+                bump('Surge INI');
+                return Array.from(counts, ([label, count]) => ({ label, count }));
+            }
+
+            const lines = text.split(/\r?\n/);
+            let inYaml = false;
+            for (const rawLine of lines) {
+                const line = rawLine.trim();
+                if (!line || line.startsWith('#') || line.startsWith('//') || line.startsWith(';')) continue;
+                const schemeMatch = line.match(/^([a-z][a-z0-9+.-]*):\/\//i);
+                if (schemeMatch) {
+                    inYaml = false;
+                    const s = schemeMatch[1].toLowerCase();
+                    if (s === 'http' || s === 'https') bump('远程订阅');
+                    else if (s === 'vless') bump('VLESS');
+                    else if (s === 'vmess') bump('VMess');
+                    else if (s === 'hy2' || s === 'hysteria2') bump('Hysteria2');
+                    else if (s === 'hysteria') bump('Hysteria');
+                    else if (s === 'trojan') bump('Trojan');
+                    else if (s === 'ss') bump('SS');
+                    else if (s === 'ssr') bump('SSR');
+                    else if (s === 'tuic') bump('TUIC');
+                    else if (s === 'anytls') bump('AnyTLS');
+                    else if (s.startsWith('socks')) bump('SOCKS5');
+                    else if (s.startsWith('http-') || s.startsWith('https-') || s === 'http+tls') bump('HTTP 代理');
+                    else if (s === 'wireguard' || s === 'wg') bump('WireGuard');
+                    else bump(s.toUpperCase());
+                    continue;
+                }
+                if (/^[^=#;{\[\r\n]+=\s*(ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i.test(line)) {
+                    inYaml = false;
+                    bump('Surge 节点');
+                    continue;
+                }
+                if (/^(-\s*)?\{.*\}\s*,?$/.test(line)) {
+                    inYaml = false;
+                    bump('YAML/JSON 节点');
+                    continue;
+                }
+                if (/^proxies\s*:/i.test(line)) {
+                    inYaml = true;
+                    continue;
+                }
+                if (/^-\s+(name|type|server)\s*:/i.test(line)) {
+                    inYaml = true;
+                    bump('YAML 节点');
+                    continue;
+                }
+                if (inYaml && /^\s+\S/.test(rawLine)) {
+                    continue;
+                }
+                if (/^[A-Za-z0-9+/_-]{20,}={0,2}$/.test(line)) {
+                    bump('Base64 订阅块');
+                }
+            }
+            return Array.from(counts, ([label, count]) => ({ label, count }));
+        };
+
         return {
             input: '',
             clashMode: 'standard',
             validationMessage: '',
             showAdvanced: false,
-            // Accordion states for each section (二级手风琴状态)
+            activeTab: 'rules',
             accordionSections: {
-                rules: true,        // 规则选择 - 默认展开
-                customRules: false, // 自定义规则
-                general: false,     // 通用设置
-                baseConfig: false,  // 基础配置
-                ua: false          // User Agent
+                rules: true,
+                customRules: false,
+                general: false,
+                baseConfig: false,
+                ua: false
             },
             selectedRules: [],
             selectedPredefinedRule: 'balanced',
             subconverterCopied: false,
             groupByCountry: false,
             includeAutoSelect: true,
+            expandProviders: false,
             enableClashUI: false,
             externalController: '',
             externalUiDownloadUrl: '',
@@ -102,13 +172,22 @@ export const formLogicFn = (t) => {
             configValidationMessage: '',
             customUA: '',
             loading: false,
+            previewLoading: false,
+            previewData: null,
+            showPreviewNodesTable: false,
             generatedLinks: null,
             shortenedLinks: null,
             shortening: false,
             customShortCode: '',
             parsingUrl: false,
             parseDebounceTimer: null,
-            // These will be populated from window.APP_TRANSLATIONS
+            toastMessage: '',
+            toastType: 'info',
+            toastTimer: null,
+            qrModalOpen: false,
+            qrModalTitle: '',
+            qrModalUrl: '',
+            qrSvgHtml: '',
             processingText: '',
             convertText: '',
             shortenLinksText: '',
@@ -116,7 +195,6 @@ export const formLogicFn = (t) => {
             showFullLinksText: '',
 
             init() {
-                // Load translations
                 if (window.APP_TRANSLATIONS) {
                     this.processingText = window.APP_TRANSLATIONS.processing;
                     this.convertText = window.APP_TRANSLATIONS.convert;
@@ -129,12 +207,12 @@ export const formLogicFn = (t) => {
                     this.configSaveFailedText = window.APP_TRANSLATIONS.configSaveFailed;
                 }
 
-                // Load saved data
                 this.input = localStorage.getItem('inputTextarea') || '';
                 this.clashMode = localStorage.getItem('clashMode') || 'standard';
                 this.showAdvanced = localStorage.getItem('advancedToggle') === 'true';
                 this.groupByCountry = localStorage.getItem('groupByCountry') === 'true';
                 this.includeAutoSelect = localStorage.getItem('includeAutoSelect') !== 'false';
+                this.expandProviders = localStorage.getItem('expandProviders') === 'true';
                 this.enableClashUI = localStorage.getItem('enableClashUI') === 'true';
                 this.externalController = localStorage.getItem('externalController') || '';
                 this.externalUiDownloadUrl = localStorage.getItem('externalUiDownloadUrl') || '';
@@ -145,23 +223,19 @@ export const formLogicFn = (t) => {
                 const initialUrlParams = new URLSearchParams(window.location.search);
                 this.currentConfigId = initialUrlParams.get('configId') || '';
 
-                // Load accordion states
                 const savedAccordion = localStorage.getItem('accordionSections');
                 if (savedAccordion) {
                     try {
                         this.accordionSections = JSON.parse(savedAccordion);
-                    } catch (e) {
-                        // If parsing fails, keep defaults
-                    }
+                    } catch (e) { }
                 }
 
-                // Initialize rules
                 this.applyPredefinedRule();
 
-                // Watchers to save state
                 this.$watch('input', val => {
                     this.generatedLinks = null;
                     this.shortenedLinks = null;
+                    this.previewData = null;
                     this.validationMessage = '';
                     localStorage.setItem('inputTextarea', val);
                     this.handleInputChange(val);
@@ -171,10 +245,12 @@ export const formLogicFn = (t) => {
                     localStorage.setItem('clashMode', val);
                     this.generatedLinks = null;
                     this.shortenedLinks = null;
+                    this.previewData = null;
                     this.validationMessage = '';
                 });
                 this.$watch('groupByCountry', val => localStorage.setItem('groupByCountry', val));
                 this.$watch('includeAutoSelect', val => localStorage.setItem('includeAutoSelect', val));
+                this.$watch('expandProviders', val => localStorage.setItem('expandProviders', val));
                 this.$watch('enableClashUI', val => localStorage.setItem('enableClashUI', val));
                 this.$watch('externalController', val => localStorage.setItem('externalController', val));
                 this.$watch('externalUiDownloadUrl', val => localStorage.setItem('externalUiDownloadUrl', val));
@@ -191,14 +267,144 @@ export const formLogicFn = (t) => {
                 this.$watch('accordionSections', val => localStorage.setItem('accordionSections', JSON.stringify(val)), { deep: true });
             },
 
+            notify(message, type = 'info') {
+                if (!message) return;
+                this.toastMessage = message;
+                this.toastType = type;
+                if (this.toastTimer) clearTimeout(this.toastTimer);
+                this.toastTimer = setTimeout(() => {
+                    this.toastMessage = '';
+                }, 3200);
+            },
+
+            getDetectedBadges() {
+                return detectSourcesLocal(this.input);
+            },
+
+            fillDemoNodes() {
+                const sep = ':' + '//';
+                const u = (scheme, rest) => scheme + sep + rest;
+                const host = 'node.example.com';
+                const uuid = '11111111-1111-4111-8111-111111111111';
+                const toB64 = (str) => {
+                    const bytes = new TextEncoder().encode(str);
+                    let bin = '';
+                    for (const b of bytes) bin += String.fromCharCode(b);
+                    return btoa(bin);
+                };
+                const toSafeB64 = (str) => toB64(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+                const vmessPayload = toB64(JSON.stringify({
+                    v: '2', ps: '🇺🇸 洛杉矶 GIA-VMess-WS', add: host, port: '443',
+                    id: uuid, aid: '0', scy: 'auto', net: 'ws', type: 'none',
+                    host, path: '/vmess', tls: 'tls', sni: host
+                }));
+                const ssAuth = toB64('2022-blake3-aes-128-gcm:demo-ss-key');
+                const ssrRaw = `${host}:8388:origin:aes-256-cfb:plain:${toSafeB64('demo-ssr-pass')}/?remarks=${toSafeB64('🇯🇵 大阪 IIJ-SSR')}&obfsparam=${toSafeB64(host)}`;
+                const embeddedBase64Block = toB64([
+                    u('hy2', `b64-demo@${host}:8443?sni=${host}#${encodeURIComponent('🇫🇷 巴黎 Base64块-Hy2')}`),
+                    u('trojan', `b64-pass@${host}:443?sni=${host}#${encodeURIComponent('🇨🇦 多伦多 Base64块-Trojan')}`)
+                ].join('\n'));
+
+                const samples = [
+                    '# 远程订阅：可直接每行粘贴真实 https:// 机场订阅链接，与下方全协议手工节点自由混贴',
+                    u('vless', `${uuid}@${host}:443?encryption=none&security=reality&pbk=demoPublicKey123&sid=01&fp=chrome&flow=xtls-rprx-vision&type=tcp&sni=${host}#${encodeURIComponent('🇯🇵 东京 DMIT-VLESS-Reality')}`),
+                    u('vmess', vmessPayload),
+                    u('hy2', `demo-hy2-pass@${host}:8443?sni=${host}&obfs=salamander&obfs-password=demo-obfs#${encodeURIComponent('🇸🇬 新加坡 BGP-Hysteria2')}`),
+                    u('hysteria', `${host}:36712?protocol=udp&auth=demo-hy1&peer=${host}&upmbps=100&downmbps=300#${encodeURIComponent('🇰🇷 首尔 KT-Hysteria1')}`),
+                    u('trojan', `demo-trojan-pass@${host}:443?security=tls&type=grpc&serviceName=grpc&sni=${host}#${encodeURIComponent('🇭🇰 香港 HKT-Trojan-gRPC')}`),
+                    u('ss', `${ssAuth}@${host}:8388#${encodeURIComponent('🇹🇼 台北 HiNet-SS2022')}`),
+                    u('ssr', toSafeB64(ssrRaw)),
+                    u('tuic', `${uuid}:demo-tuic-pass@${host}:443?sni=${host}&congestion_control=bbr&alpn=h3#${encodeURIComponent('🇩🇪 法兰克福 TUIC-v5')}`),
+                    u('anytls', `demo-anytls-pass@${host}:443?sni=${host}&fp=chrome#${encodeURIComponent('🇬🇧 伦敦 AnyTLS')}`),
+                    u('socks5', `resi_user:resi_pass@${host}:1080#${encodeURIComponent('🇺🇸 硅谷 家宽-SOCKS5')}`),
+                    u('https-proxy', `isp_user:isp_pass@${host}:8443?sni=${host}#${encodeURIComponent('🇯🇵 品川 家宽-HTTPS')}`),
+                    u('wireguard', `demoPrivKeyBase64@${host}:51820?publicKey=demoPubKeyBase64&address=10.0.0.2/32,fd00::2/128&mtu=1420&reserved=1,2,3#${encodeURIComponent('🇳🇱 阿姆斯特丹 WireGuard')}`),
+                    embeddedBase64Block,
+                    `- { name: "🇭🇰 香港 内联YAML-Snell", type: snell, server: ${host}, port: 6160, psk: demo-snell-psk, version: 4 }`,
+                    `{"tag": "🇦🇺 悉尼 内联JSON-SOCKS5", "type": "socks", "server": "${host}", "server_port": 1085, "username": "demo", "password": "secret"}`,
+                    `🇮🇳 孟买 内联Surge-Trojan = trojan, ${host}, 443, password=demo-surge-pass, sni=${host}`
+                ];
+                this.input = samples.join('\n');
+                this.notify('已填入全协议与异构格式完整示例（17 个节点，均保持原始节点名称）', 'success');
+            },
+
+            cleanAndDedupeInput() {
+                if (!this.input || !this.input.trim()) return;
+                const lines = this.input.split(/\r?\n/);
+                const seenUris = new Set();
+                const cleaned = [];
+                let removed = 0;
+                for (const raw of lines) {
+                    const trimmed = raw.trim();
+                    if (!trimmed) {
+                        removed++;
+                        continue;
+                    }
+                    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+                        if (seenUris.has(trimmed)) {
+                            removed++;
+                            continue;
+                        }
+                        seenUris.add(trimmed);
+                        cleaned.push(trimmed);
+                    } else {
+                        cleaned.push(raw.replace(/\s+$/, ''));
+                    }
+                }
+                this.input = cleaned.join('\n');
+                this.notify(removed > 0 ? `已清理并去重 ${removed} 行冗余内容` : '输入格式已整洁，无重复链接', 'success');
+            },
+
+            async previewNodes() {
+                if (!this.input || !this.input.trim()) return;
+                this.previewLoading = true;
+                try {
+                    const response = await fetch('/api/preview', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            config: this.input,
+                            mode: this.clashMode,
+                            ua: this.customUA
+                        })
+                    });
+                    if (!response.ok) {
+                        throw new Error(await response.text());
+                    }
+                    this.previewData = await response.json();
+                    this.showPreviewNodesTable = false;
+                } catch (error) {
+                    this.validationMessage = error?.message || '预览失败';
+                    this.notify(this.validationMessage, 'error');
+                } finally {
+                    this.previewLoading = false;
+                }
+            },
+
+            openQrModal(title, url) {
+                if (!url) return;
+                this.qrModalTitle = title;
+                this.qrModalUrl = url;
+                if (typeof window.qrcode === 'function') {
+                    try {
+                        const qr = window.qrcode(0, 'M');
+                        qr.addData(url);
+                        qr.make();
+                        this.qrSvgHtml = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+                    } catch (e) {
+                        this.qrSvgHtml = '';
+                    }
+                }
+                this.qrModalOpen = true;
+            },
+
             toggleAccordion(section) {
                 this.accordionSections[section] = !this.accordionSections[section];
             },
 
             applyPredefinedRule() {
                 if (this.selectedPredefinedRule === 'custom') return;
-
-                // PREDEFINED_RULE_SETS will be injected globally
                 const rules = window.PREDEFINED_RULE_SETS;
                 if (rules && rules[this.selectedPredefinedRule]) {
                     this.selectedRules = rules[this.selectedPredefinedRule];
@@ -209,14 +415,12 @@ export const formLogicFn = (t) => {
                 const origin = window.location.origin;
                 const params = new URLSearchParams();
 
-                // Use preset name directly if a predefined rule set is selected
                 if (this.selectedPredefinedRule && this.selectedPredefinedRule !== 'custom') {
                     params.append('selectedRules', this.selectedPredefinedRule);
                 } else if (this.selectedPredefinedRule === 'custom') {
                     params.append('selectedRules', JSON.stringify(this.selectedRules));
                 }
 
-                // Include customRules when available (best-effort; may make URL long)
                 try {
                     const customRulesInput = document.querySelector('input[name="customRules"]');
                     const customRules = customRulesInput && customRulesInput.value ? JSON.parse(customRulesInput.value) : [];
@@ -233,7 +437,6 @@ export const formLogicFn = (t) => {
                     params.append('group_by_country', 'true');
                 }
 
-                // Include lang parameter so subconverter gets correct group names
                 const appLang = window.APP_LANG || 'zh-CN';
                 if (appLang !== 'zh-CN') {
                     params.append('lang', appLang);
@@ -247,6 +450,7 @@ export const formLogicFn = (t) => {
                 const url = this.getSubconverterUrl();
                 navigator.clipboard.writeText(url).then(() => {
                     this.subconverterCopied = true;
+                    this.notify('已复制 Subconverter 外部配置地址', 'success');
                     setTimeout(() => this.subconverterCopied = false, 2000);
                 }).catch(() => {});
             },
@@ -259,7 +463,9 @@ export const formLogicFn = (t) => {
             async saveBaseConfig() {
                 const content = (this.configEditor || '').trim();
                 if (!content) {
-                    alert(this.configContentRequiredText || window.APP_TRANSLATIONS.configContentRequired);
+                    const msg = this.configContentRequiredText || window.APP_TRANSLATIONS.configContentRequired;
+                    this.notify(msg, 'error');
+                    if (!window.document && typeof alert === 'function') alert(msg);
                     return;
                 }
 
@@ -270,7 +476,8 @@ export const formLogicFn = (t) => {
                         payloadContent = JSON.stringify(configObject);
                     } catch (parseError) {
                         const prefix = window.APP_TRANSLATIONS.configValidationError || 'Config validation error:';
-                        alert(`${prefix} ${parseError?.message || ''}`.trim());
+                        const msg = `${prefix} ${parseError?.message || ''}`.trim();
+                        this.notify(msg, 'error');
                         return;
                     }
                 }
@@ -299,11 +506,11 @@ export const formLogicFn = (t) => {
                     this.updateConfigIdInUrl(configId);
 
                     const successMessage = window.APP_TRANSLATIONS.saveConfigSuccess || 'Configuration saved successfully!';
-                    alert(`${successMessage}\nID: ${configId}`);
+                    this.notify(`${successMessage} (${configId})`, 'success');
                 } catch (error) {
                     console.error('Failed to save base config:', error);
                     const errorPrefix = this.configSaveFailedText || window.APP_TRANSLATIONS.configSaveFailed || 'Failed to save configuration';
-                    alert(`${errorPrefix}: ${error?.message || 'Unknown error'}`);
+                    this.notify(`${errorPrefix}: ${error?.message || 'Unknown error'}`, 'error');
                 } finally {
                     this.savingConfig = false;
                 }
@@ -358,8 +565,8 @@ export const formLogicFn = (t) => {
                     this.input = '';
                     this.generatedLinks = null;
                     this.shortenedLinks = null;
+                    this.previewData = null;
                     this.customShortCode = '';
-                    // Also clear from localStorage
                     localStorage.removeItem('customShortCode');
                 }
             },
@@ -378,7 +585,7 @@ export const formLogicFn = (t) => {
                 this.loading = true;
                 this.generatedLinks = null;
                 this.validationMessage = '';
-                this.shortenedLinks = null; // Reset shortened links when generating new links
+                this.shortenedLinks = null;
                 try {
                     if (this.clashMode !== 'standard') {
                         const input = this.input;
@@ -395,11 +602,10 @@ export const formLogicFn = (t) => {
                         this.generatedLinks = { clash: `${window.location.origin}/clash?${params}` };
                         return;
                     }
-                    // Get custom rules from the child component via the hidden input
-                    const customRulesInput = document.querySelector('input[name="customRules"]');
+
+                    const customRulesInput = typeof document !== 'undefined' ? document.querySelector('input[name="customRules"]') : null;
                     const customRules = customRulesInput && customRulesInput.value ? JSON.parse(customRulesInput.value) : [];
 
-                    // Construct URLs
                     const origin = window.location.origin;
                     const params = new URLSearchParams();
                     params.append('config', this.input);
@@ -409,12 +615,13 @@ export const formLogicFn = (t) => {
 
                     if (this.groupByCountry) params.append('group_by_country', 'true');
                     if (!this.includeAutoSelect) params.append('include_auto_select', 'false');
+                    if (this.expandProviders) params.append('expand_providers', 'true');
                     if (this.enableClashUI) params.append('enable_clash_ui', 'true');
                     if (this.externalController) params.append('external_controller', this.externalController);
                     if (this.externalUiDownloadUrl) params.append('external_ui_download_url', this.externalUiDownloadUrl);
 
-                    // Add configId if present in URL
-                    const urlParams = new URLSearchParams(window.location.search);
+                    const search = window.location?.search || '';
+                    const urlParams = new URLSearchParams(search);
                     const configId = this.currentConfigId || urlParams.get('configId');
                     if (configId) {
                         params.append('configId', configId);
@@ -429,27 +636,33 @@ export const formLogicFn = (t) => {
                         surge: origin + '/surge?' + queryString
                     };
 
-                    // Scroll to results
                     setTimeout(() => {
-                        const resultsDiv = document.querySelector('.mt-12');
-                        if (resultsDiv) {
-                            resultsDiv.scrollIntoView({ behavior: 'smooth' });
+                        if (typeof document !== 'undefined') {
+                            const resultsDiv = document.getElementById('subscription-results');
+                            if (resultsDiv) {
+                                resultsDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                            }
                         }
-                    }, 100);
+                    }, 80);
 
                 } catch (error) {
                     this.validationMessage = this.clashMode === 'standard'
                         ? window.APP_TRANSLATIONS.errorGeneratingLinks : error.message;
-                    alert(window.APP_TRANSLATIONS.errorGeneratingLinks);
+                    this.notify(this.validationMessage, 'error');
+                    if (typeof window.document === 'undefined' && typeof alert === 'function') {
+                        alert(window.APP_TRANSLATIONS.errorGeneratingLinks);
+                    }
                 } finally {
                     this.loading = false;
                 }
             },
 
             async shortenLinks() {
-                // Check if links are already shortened
                 if (this.shortenedLinks) {
-                    alert(window.APP_TRANSLATIONS.alreadyShortened);
+                    this.notify(window.APP_TRANSLATIONS.alreadyShortened, 'info');
+                    if (typeof window.document === 'undefined' && typeof alert === 'function') {
+                        alert(window.APP_TRANSLATIONS.alreadyShortened);
+                    }
                     return;
                 }
 
@@ -481,48 +694,44 @@ export const formLogicFn = (t) => {
                     // Reuse the same URL when the user edits their sources later.
                     this.customShortCode = returnedCode;
                     localStorage.setItem('customShortCode', returnedCode);
+                    this.notify('已发布固定短链接，后续修改节点可沿用此代码原址更新', 'success');
                 } catch (error) {
                     this.validationMessage = error.message;
-                    alert(window.APP_TRANSLATIONS.shortenFailed);
+                    this.notify(error.message || window.APP_TRANSLATIONS.shortenFailed, 'error');
+                    if (typeof window.document === 'undefined' && typeof alert === 'function') {
+                        alert(window.APP_TRANSLATIONS.shortenFailed);
+                    }
                 } finally {
                     this.shortening = false;
                 }
             },
 
-            // Handle input change with debounce
             handleInputChange(val) {
-                // Clear previous timer
                 if (this.parseDebounceTimer) {
                     clearTimeout(this.parseDebounceTimer);
                 }
 
-                // If input is empty, don't try to parse
                 if (!val || !val.trim()) {
                     return;
                 }
 
-                // Debounce for 500ms
                 this.parseDebounceTimer = setTimeout(() => {
                     this.tryParseSubscriptionUrl(val.trim());
                 }, 500);
             },
 
-            // Check if input looks like a subscription URL
             isSubscriptionUrl(text) {
-                // Check if it's a single line URL (not multiple lines)
                 if (text.includes('\n')) {
                     return false;
                 }
 
                 try {
                     const url = new URL(text);
-                    // Check if it matches our short link pattern: /[bcxs]/[code]
                     const pathMatch = url.pathname.match(/^\/([bcxs])\/([a-zA-Z0-9_-]+)$/);
                     if (pathMatch) {
                         return true;
                     }
 
-                    // Check if it's a full subscription URL with query params
                     const fullMatch = url.pathname.match(/^\/(singbox|clash|xray|surge)$/);
                     if (fullMatch && url.search) {
                         return true;
@@ -534,7 +743,6 @@ export const formLogicFn = (t) => {
                 }
             },
 
-            // Try to parse subscription URL
             async tryParseSubscriptionUrl(text) {
                 if (!this.isSubscriptionUrl(text)) {
                     return;
@@ -550,11 +758,9 @@ export const formLogicFn = (t) => {
                         return;
                     }
 
-                    // Check if it's a short link
                     const shortMatch = urlToParse.pathname.match(/^\/([bcxs])\/([a-zA-Z0-9_-]+)$/);
 
                     if (shortMatch) {
-                        // It's a short link, resolve it first
                         const response = await fetch(`/resolve?url=${encodeURIComponent(text)}`);
                         if (!response.ok) {
                             console.warn('Failed to resolve short URL');
@@ -567,16 +773,14 @@ export const formLogicFn = (t) => {
                             return;
                         }
 
+                        this.customShortCode = shortMatch[2];
+                        localStorage.setItem('customShortCode', shortMatch[2]);
                         urlToParse = new URL(data.originalUrl);
                     }
 
-                    // Now parse the full URL and populate form
                     this.populateFormFromUrl(urlToParse);
-
-                    // Show a success message
                     const message = window.APP_TRANSLATIONS?.urlParsedSuccess || '已成功解析订阅链接配置';
-                    console.log(message);
-
+                    this.notify(message, 'success');
                 } catch (error) {
                     console.error('Error parsing subscription URL:', error);
                 } finally {
@@ -584,18 +788,15 @@ export const formLogicFn = (t) => {
                 }
             },
 
-            // Populate form fields from parsed URL
             populateFormFromUrl(url) {
                 const params = new URLSearchParams(url.search);
                 this.clashMode = params.get('clash_mode') || 'standard';
 
-                // Extract config (the original subscription URLs)
                 const config = params.get('config');
                 if (config) {
                     this.input = config;
                 }
 
-                // Extract selectedRules
                 const selectedRules = params.get('selectedRules');
                 if (selectedRules) {
                     try {
@@ -609,13 +810,11 @@ export const formLogicFn = (t) => {
                     }
                 }
 
-                // Extract customRules
                 const customRules = params.get('customRules');
                 if (customRules) {
                     try {
                         const parsed = JSON.parse(customRules);
-                        if (Array.isArray(parsed) && parsed.length > 0) {
-                            // Dispatch custom event for CustomRules component to listen
+                        if (Array.isArray(parsed) && parsed.length > 0 && typeof window.dispatchEvent === 'function') {
                             window.dispatchEvent(new CustomEvent('restore-custom-rules', {
                                 detail: { rules: parsed }
                             }));
@@ -625,9 +824,9 @@ export const formLogicFn = (t) => {
                     }
                 }
 
-                // Extract other parameters
                 this.groupByCountry = params.get('group_by_country') === 'true';
                 this.includeAutoSelect = params.get('include_auto_select') !== 'false';
+                this.expandProviders = params.get('expand_providers') === 'true';
                 this.enableClashUI = params.get('enable_clash_ui') === 'true';
 
                 const externalController = params.get('external_controller');
@@ -651,8 +850,7 @@ export const formLogicFn = (t) => {
                     this.updateConfigIdInUrl(configId);
                 }
 
-                // Expand advanced options if any advanced settings are present
-                if (selectedRules || customRules || this.groupByCountry || this.enableClashUI ||
+                if (selectedRules || customRules || this.groupByCountry || this.expandProviders || this.enableClashUI ||
                     externalController || externalUiDownloadUrl || ua || configId) {
                     this.showAdvanced = true;
                 }

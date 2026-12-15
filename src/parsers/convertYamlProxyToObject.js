@@ -176,8 +176,33 @@ export function convertYamlProxyToObject(p) {
                 alpn: toArray(p.alpn)
             };
         }
+        case 'hysteria': {
+            const isV1 = Boolean(p['auth-str'] || p.auth_str || p.protocol || p['recv-window']);
+            if (isV1) {
+                return {
+                    tag: name,
+                    type: 'hysteria',
+                    server: p.server,
+                    server_port: parseInt(p.port),
+                    auth_str: p['auth-str'] || p.auth_str || p.auth,
+                    up_mbps: p.up ?? p.up_mbps ?? 50,
+                    down_mbps: p.down ?? p.down_mbps ?? 200,
+                    obfs: p.obfs,
+                    protocol: p.protocol,
+                    tls: {
+                        enabled: true,
+                        server_name: p.sni,
+                        alpn: toArray(p.alpn),
+                        insecure: !!p['skip-cert-verify']
+                    },
+                    recv_window_conn: p['recv-window-conn'],
+                    recv_window: p['recv-window'],
+                    fast_open: typeof p['fast-open'] !== 'undefined' ? !!p['fast-open'] : undefined
+                };
+            }
+            // Fall through when hysteria is used as an alias for hysteria2.
+        }
         case 'hysteria2':
-        case 'hysteria':
         case 'hy2': {
             const tls = {
                 enabled: true,
@@ -256,6 +281,95 @@ export function convertYamlProxyToObject(p) {
                 'idle-session-timeout': p['idle-session-timeout'],
                 'min-idle-session': p['min-idle-session'],
                 tls
+            };
+        }
+        case 'ssr': {
+            return {
+                tag: name,
+                type: 'ssr',
+                server: p.server,
+                server_port: parseInt(p.port),
+                method: p.cipher || p.method,
+                password: p.password,
+                protocol: p.protocol,
+                protocol_param: p['protocol-param'] ?? p.protocol_param,
+                obfs: p.obfs,
+                obfs_param: p['obfs-param'] ?? p.obfs_param,
+                udp: typeof p.udp !== 'undefined' ? !!p.udp : true
+            };
+        }
+        case 'socks':
+        case 'socks5': {
+            const tlsEnabled = !!p.tls;
+            return {
+                tag: name,
+                type: 'socks',
+                version: '5',
+                server: p.server,
+                server_port: parseInt(p.port),
+                ...(p.username !== undefined ? { username: p.username } : {}),
+                ...(p.password !== undefined ? { password: p.password } : {}),
+                ...(tlsEnabled ? {
+                    tls: {
+                        enabled: true,
+                        server_name: p.sni || p.servername,
+                        insecure: !!p['skip-cert-verify']
+                    }
+                } : {}),
+                udp: typeof p.udp !== 'undefined' ? !!p.udp : true
+            };
+        }
+        case 'http': {
+            const tlsEnabled = !!p.tls;
+            return {
+                tag: name,
+                type: 'http',
+                server: p.server,
+                server_port: parseInt(p.port),
+                ...(p.username !== undefined ? { username: p.username } : {}),
+                ...(p.password !== undefined ? { password: p.password } : {}),
+                ...(p.headers ? { headers: p.headers } : {}),
+                ...(tlsEnabled ? {
+                    tls: {
+                        enabled: true,
+                        server_name: p.sni || p.servername,
+                        insecure: !!p['skip-cert-verify']
+                    }
+                } : {})
+            };
+        }
+        case 'wireguard': {
+            const localAddress = [];
+            if (p.ip) localAddress.push(String(p.ip).includes('/') ? p.ip : `${p.ip}/32`);
+            if (p.ipv6) localAddress.push(String(p.ipv6).includes('/') ? p.ipv6 : `${p.ipv6}/128`);
+            return {
+                tag: name,
+                type: 'wireguard',
+                server: p.server,
+                server_port: parseInt(p.port),
+                private_key: p['private-key'] || p.private_key,
+                peer_public_key: p['public-key'] || p.peer_public_key,
+                ...(p['pre-shared-key'] || p.pre_shared_key ? { pre_shared_key: p['pre-shared-key'] || p.pre_shared_key } : {}),
+                local_address: localAddress.length > 0 ? localAddress : (p.local_address || ['10.0.0.2/32']),
+                ...(p.ip ? { ip: p.ip } : {}),
+                ...(p.ipv6 ? { ipv6: p.ipv6 } : {}),
+                ...(p.mtu !== undefined ? { mtu: p.mtu } : {}),
+                ...(p.reserved !== undefined ? { reserved: p.reserved } : {}),
+                ...(p['remote-dns-resolve'] !== undefined ? { remote_dns_resolve: p['remote-dns-resolve'] } : {}),
+                ...(p.dns ? { dns: toArray(p.dns) } : {}),
+                udp: typeof p.udp !== 'undefined' ? !!p.udp : true
+            };
+        }
+        case 'snell': {
+            return {
+                tag: name,
+                type: 'snell',
+                server: p.server,
+                server_port: parseInt(p.port),
+                psk: p.psk,
+                ...(p.version !== undefined ? { version: p.version } : {}),
+                ...(p['obfs-opts'] ? { obfs_opts: p['obfs-opts'] } : {}),
+                udp: typeof p.udp !== 'undefined' ? !!p.udp : undefined
             };
         }
         default:

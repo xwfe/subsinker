@@ -78,8 +78,11 @@ export function parseVmess(url) {
         };
     }
 
+    const defaultHost = vmessConfig.add && String(vmessConfig.add).includes(':')
+        ? `[${vmessConfig.add}]`
+        : vmessConfig.add;
     return {
-        tag: tagOverride || vmessConfig.ps,
+        tag: tagOverride || vmessConfig.ps || `VMess ${defaultHost}:${vmessConfig.port}`,
         type: 'vmess',
         server: vmessConfig.add,
         server_port: parseInt(vmessConfig.port),

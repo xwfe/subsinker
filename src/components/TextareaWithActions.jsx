@@ -14,11 +14,11 @@ export const TextareaWithActions = (props) => {
     variant = 'default',
     containerClass = '',
     textareaClass = '',
-    labelWrapperClass = 'flex items-center justify-between mb-2',
+    labelWrapperClass = 'flex flex-wrap items-center justify-between gap-2 mb-2.5',
     labelActions = [],
-    labelActionsWrapperClass = 'flex gap-2',
+    labelActionsWrapperClass = 'flex flex-wrap items-center gap-1.5',
     inlineActions = [],
-    inlineActionsWrapperClass = 'flex gap-2 absolute bottom-4 right-4',
+    inlineActionsWrapperClass = 'flex gap-1.5 absolute bottom-3 right-3',
     textareaAttrs = {},
     preserveLabelSpace = true,
     children
@@ -36,8 +36,8 @@ export const TextareaWithActions = (props) => {
   }
 
   const classNames = [
-    'w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all duration-200 resize-y placeholder-gray-400 dark:placeholder-gray-500',
-    variant === 'mono' ? 'font-mono text-sm bg-gray-50 dark:bg-gray-900' : 'bg-gray-50 dark:bg-gray-900',
+    'w-full px-3.5 py-3 rounded-xl border border-slate-200/90 dark:border-slate-700/80 text-slate-900 dark:text-slate-100 bg-slate-50/70 dark:bg-[#0b101b] focus:bg-white dark:focus:bg-[#0d1320] focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500 transition-all duration-150 resize-y placeholder-slate-400 dark:placeholder-slate-500',
+    variant === 'mono' ? 'font-mono text-[13px] leading-relaxed' : 'text-sm leading-relaxed',
     textareaClass
   ]
     .filter(Boolean)
@@ -87,7 +87,7 @@ export const TextareaWithActions = (props) => {
           {hasLabelContent ? (
             <label
               for={id}
-              class="block text-lg font-semibold text-gray-900 dark:text-white flex items-center gap-2"
+              class="text-sm font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2"
             >
               {labelPrefix}
               {label}
