@@ -4,7 +4,7 @@ import { fetchSubscriptionWithFormat } from '../parsers/subscription/httpSubscri
 import { parseSubscriptionContent } from '../parsers/subscription/subscriptionContentParser.js';
 import { proxyToUri } from '../parsers/proxyToUri.js';
 import { decodeBase64, parseCountryFromNodeName } from '../utils.js';
-import { buildClashProfile } from '../profiles/smartClash.js';
+import { buildClashProfile } from '../profiles/inlineClash.js';
 import { buildProxyFingerprint, deduplicateProxies, isValidProxyNode } from '../builders/helpers/proxyHelpers.js';
 
 const PROTOCOL_DISPLAY = {
@@ -197,13 +197,12 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
         }
         return {
             nodeCount: result.nodeCount,
-            dedupedCount: 0,
+            dedupedCount: result.dedupedCount || 0,
             protocolCounts,
             regionCounts,
             nodes,
             warnings: result.warnings || [],
-            mode: result.mode,
-            policyRevision: result.policyRevision || null
+            mode: result.mode
         };
     }
 

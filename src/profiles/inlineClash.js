@@ -5,15 +5,48 @@ import { parseInlineProxyObject, splitMixedInput } from '../parsers/mixedInputPa
 import { parseSubscriptionContent } from '../parsers/subscription/subscriptionContentParser.js';
 import { decodeBase64 } from '../utils.js';
 import { ClashConfigBuilder } from '../builders/ClashConfigBuilder.js';
-import { isValidProxyNode } from '../builders/helpers/proxyHelpers.js';
+import { buildProxyFingerprint, isValidProxyNode } from '../builders/helpers/proxyHelpers.js';
 import { InvalidConfigError, ServiceError } from '../services/errors.js';
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_SOURCES = 24;
 const MAX_NODES = 4000;
+const BUILTIN = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'GLOBAL']);
 const PROXY_TYPES = new Set(['ss', 'ssr', 'vmess', 'vless', 'trojan', 'hysteria', 'hysteria2',
     'tuic', 'socks5', 'http', 'wireguard', 'snell', 'anytls', 'mieru', 'ssh']);
 const converter = new ClashConfigBuilder('', [], [], {}, 'zh-CN');
+
+export function validateReferences(config) {
+    const entries = [...(config.proxies || []), ...(config['proxy-groups'] || [])];
+    const byName = new Map();
+    for (const entry of entries) {
+        if (BUILTIN.has(entry.name) || byName.has(entry.name)) {
+            throw new InvalidConfigError('配置存在保留名称或重名。');
+        }
+        byName.set(entry.name, entry);
+    }
+    const visiting = new Set();
+    const visited = new Set();
+    const visit = (name) => {
+        if (BUILTIN.has(name) || visited.has(name)) return;
+        if (!byName.has(name)) throw new InvalidConfigError('配置存在未定义的代理引用。');
+        if (visiting.has(name)) throw new InvalidConfigError('配置存在代理链循环。');
+        visiting.add(name);
+        const entry = byName.get(name);
+        for (const member of entry.proxies || []) visit(member);
+        if (entry['dialer-proxy']) visit(entry['dialer-proxy']);
+        visiting.delete(name);
+        visited.add(name);
+    };
+    for (const name of byName.keys()) visit(name);
+    for (const rule of config.rules || []) {
+        const parts = rule.split(',').map(part => part.trim());
+        if (parts[0] === 'RULE-SET' && !config['rule-providers']?.[parts[1]]) {
+            throw new InvalidConfigError('配置存在未定义的规则集。');
+        }
+        visit(parts[0] === 'MATCH' ? parts[1] : parts[2]);
+    }
+}
 
 function sourceUrl(value) {
     const url = new URL(value);
@@ -90,17 +123,31 @@ async function parseNodes(text) {
         if (object['proxy-providers'] && Object.keys(object['proxy-providers']).length) {
             throw new InvalidConfigError('不自动递归拉取嵌套 Provider；请改用直接包含节点的订阅。');
         }
-        if (Array.isArray(object.proxies)) return object.proxies;
+        if (Array.isArray(object.proxies)) {
+            const upstreamGroupNames = new Set(
+                (Array.isArray(object['proxy-groups']) ? object['proxy-groups'] : [])
+                    .map(g => (g && typeof g.name === 'string' ? g.name.trim() : ''))
+                    .filter(Boolean)
+            );
+            return { raw: object.proxies, upstreamGroupNames };
+        }
         const single = normalizeClashProxyCandidate(object);
-        if (single) return [single];
+        if (single) return { raw: [single], upstreamGroupNames: new Set() };
     }
     if (Array.isArray(object) && object.length > 0 && object.every(item => item && typeof item === 'object')) {
         const normalizedList = object.map(normalizeClashProxyCandidate).filter(Boolean);
-        if (normalizedList.length === object.length) return normalizedList;
+        if (normalizedList.length === object.length) {
+            return { raw: normalizedList, upstreamGroupNames: new Set() };
+        }
     }
 
     const parsed = parseSubscriptionContent(content);
-    if (parsed?.proxies) return parsed.proxies.map(proxy => converter.convertProxy(proxy)).filter(Boolean);
+    if (parsed?.proxies) {
+        return {
+            raw: parsed.proxies.map(proxy => converter.convertProxy(proxy)).filter(Boolean),
+            upstreamGroupNames: new Set()
+        };
+    }
     const lines = Array.isArray(parsed) ? parsed : content.split(/\r?\n/);
     const nodes = [];
     for (const line of lines) {
@@ -119,11 +166,11 @@ async function parseNodes(text) {
         if (!proxy) throw new InvalidConfigError('来源含不支持的节点格式。');
         nodes.push(converter.convertProxy(proxy));
     }
-    return nodes.filter(Boolean);
+    return { raw: nodes.filter(Boolean), upstreamGroupNames: new Set() };
 }
 
 async function normalizeSource(text) {
-    const raw = await parseNodes(text);
+    const { raw, upstreamGroupNames } = await parseNodes(text);
     if (!raw.length || raw.length > MAX_NODES) throw new InvalidConfigError('来源无节点或节点数量超限。');
     let fields = 0;
     const materialized = JSON.parse(JSON.stringify(raw, (_key, value) => {
@@ -150,14 +197,56 @@ async function normalizeSource(text) {
         proxies.push(proxy);
     }
     if (!proxies.length) throw new InvalidConfigError('来源无有效代理节点。');
+    let strippedGroupDialers = 0;
     for (const proxy of proxies) {
-        if (proxy['dialer-proxy']) {
-            const target = names.get(proxy['dialer-proxy']);
-            if (!target) throw new InvalidConfigError('节点依赖未展开的前置组，不能安全转换为纯节点配置。');
+        const dp = proxy['dialer-proxy'];
+        if (!dp) continue;
+        const target = names.get(dp);
+        if (target) {
             proxy['dialer-proxy'] = target;
+        } else if (upstreamGroupNames.has(dp)) {
+            // Upstream airport proxy-groups are stripped in pure-node mode; clear group-level
+            // dialer-proxy so client-side override scripts can attach their own relay group.
+            delete proxy['dialer-proxy'];
+            strippedGroupDialers++;
+        } else {
+            throw new InvalidConfigError('节点依赖未展开的前置组或不存在的节点，不能安全转换为纯节点配置。');
         }
     }
-    return proxies;
+    return { proxies, strippedGroupDialers };
+}
+
+/**
+ * Deduplicate identical proxy endpoints across sources while keeping any node
+ * that is explicitly targeted by an intra-source dialer-proxy chain.
+ */
+function deduplicateInlineBatches(sourceBatches) {
+    const seenFingerprints = new Set();
+    let dedupedCount = 0;
+    const batches = [];
+
+    for (const batch of sourceBatches) {
+        const referencedInBatch = new Set(
+            batch.map(p => p?.['dialer-proxy']).filter(Boolean)
+        );
+        const kept = [];
+        for (const proxy of batch) {
+            const fp = buildProxyFingerprint(proxy);
+            if (fp && !referencedInBatch.has(proxy.name)) {
+                if (seenFingerprints.has(fp)) {
+                    dedupedCount++;
+                    continue;
+                }
+                seenFingerprints.add(fp);
+            }
+            kept.push(proxy);
+        }
+        if (kept.length > 0) {
+            batches.push(kept);
+        }
+    }
+
+    return { batches, dedupedCount };
 }
 
 /**
@@ -257,7 +346,11 @@ export async function collectInlineProxies(input) {
             try {
                 const remote = /^https?:\/\//i.test(source);
                 const text = remote ? await readSource(source) : source;
-                return { proxies: await normalizeSource(text) };
+                const { proxies, strippedGroupDialers } = await normalizeSource(text);
+                const warning = strippedGroupDialers > 0
+                    ? `来源 ${index}：已剥离 ${strippedGroupDialers} 个节点对上游策略组的 dialer-proxy 引用`
+                    : undefined;
+                return { proxies, warning };
             } catch (error) {
                 // Do not expose fetch errors: they may include a full credential URL.
                 const reason = error instanceof ServiceError ? error.message : '拉取或解析失败';
@@ -268,10 +361,55 @@ export async function collectInlineProxies(input) {
             throw new InvalidConfigError('合并后的节点数量超过 4000。');
         }
     }
-    const batches = results.filter(result => Array.isArray(result.proxies)).map(result => result.proxies);
+    const rawBatches = results.filter(result => Array.isArray(result.proxies)).map(result => result.proxies);
+    const { batches, dedupedCount } = deduplicateInlineBatches(rawBatches);
     const proxies = disambiguateCrossSourceNames(batches);
     const warnings = results.flatMap(result => result.warning ? [result.warning] : []);
+    if (dedupedCount > 0) {
+        warnings.push(`已自动合并去重 ${dedupedCount} 个跨源重复节点。`);
+    }
     if (!proxies.length) throw new ServiceError('没有可用节点，未生成替代配置。请检查订阅或节点来源。', 422);
     if (proxies.length > MAX_NODES) throw new InvalidConfigError('合并后的节点数量超过 4000。');
-    return { proxies, warnings };
+    return { proxies, warnings, dedupedCount };
+}
+
+/**
+ * Build a pure, network-clean Clash/Mihomo node-pool document (`inline` mode).
+ * Why:
+ * - Strips upstream DNS, TUN, listeners, ports, and provider bloat.
+ * - Emits only a single static `select` group (`🚀 全部节点`) without background `url-test`
+ *   groups, so raw profiles load cleanly in Mihomo AND client-side override scripts
+ *   (even with `keepSubGroups: true`) replace it cleanly with zero leftover duplicate groups.
+ * - Accepts legacy `smart` query values as a backwards-compatible alias for `inline`
+ *   so previously published KV short links continue serving clean node pools.
+ */
+export async function buildClashProfile(input, mode = 'inline') {
+    if (!['inline', 'smart'].includes(mode)) {
+        throw new InvalidConfigError('未知的 Clash 生成模式。');
+    }
+    const { proxies, warnings, dedupedCount } = await collectInlineProxies(input);
+    const proxyNames = proxies.map(p => p.name);
+    const config = {
+        mode: 'rule',
+        proxies,
+        'proxy-groups': [
+            {
+                name: '🚀 全部节点',
+                type: 'select',
+                proxies: [...proxyNames, 'DIRECT']
+            }
+        ],
+        rules: ['MATCH,🚀 全部节点']
+    };
+    validateReferences(config);
+    const comment = '# Clean inline node pool; DNS/TUN/ports/rules are delegated to client local overrides.\n';
+    const notices = warnings.map(warning => `# Source notice: ${warning}\n`).join('');
+    return {
+        config,
+        warnings,
+        dedupedCount,
+        yaml: comment + notices + yaml.dump(config, { noRefs: true }),
+        mode: 'inline',
+        nodeCount: proxies.length
+    };
 }

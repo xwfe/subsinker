@@ -18,7 +18,7 @@ import { ServiceError, MissingDependencyError } from '../services/errors.js';
 import { buildMergedUriList, buildNodePreview } from '../services/nodePreviewService.js';
 import { normalizeRuntime } from '../runtime/runtimeConfig.js';
 import { withPrivateAccess } from './privateAccess.js';
-import { buildClashProfile } from '../profiles/smartClash.js';
+import { buildClashProfile } from '../profiles/inlineClash.js';
 import { PREDEFINED_RULE_SETS, SING_BOX_CONFIG, SING_BOX_CONFIG_V1_11, generateSubconverterConfig } from '../config/index.js';
 
 const DEFAULT_USER_AGENT = 'curl/7.74.0';
@@ -143,9 +143,9 @@ export function createApp(bindings = {}) {
             const result = await buildClashProfile(config, mode);
             return c.json({
                 nodeCount: result.nodeCount,
+                dedupedCount: result.dedupedCount || 0,
                 warnings: result.warnings,
-                mode: result.mode,
-                policyRevision: result.policyRevision
+                mode: result.mode
             });
         } catch (error) {
             if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);

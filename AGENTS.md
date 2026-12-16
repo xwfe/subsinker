@@ -44,7 +44,7 @@ Xuker 是多平台异构代理订阅聚合与转换引擎：支持将远程 HTTP
 - **混合分段解析**（`src/parsers/mixedInputParser.js`）支持同一输入流内混贴远程订阅、多协议 URI、Base64 订阅块、YAML 节点块、JSON 出站对象与 Surge 节点行。
 - **节点溯源命名**：合并时默认保持节点原有名称不变，仅在同名冲突时追加数字序号消歧。
 - **脱敏预览服务**（`src/services/nodePreviewService.js`）提供 `POST /api/preview` 节点统计诊断与 `/xray` 多格式统一 URI 序列化（`src/parsers/proxyToUri.js`）。
-- **Builder 模式**：`SingboxConfigBuilder` / `ClashConfigBuilder` / `SurgeConfigBuilder` 继承 `BaseConfigBuilder`；`src/profiles/{inlineClash,smartClash}.js` 提供纯净完整节点池与公共 Smart 分流配置构建。
+- **Builder 模式**：`SingboxConfigBuilder` / `ClashConfigBuilder` / `SurgeConfigBuilder` 继承 `BaseConfigBuilder`；`src/profiles/inlineClash.js` 提供剥离上游网络参数与冗余测速组的纯净完整节点池构建。
 
 ## 关键约定
 

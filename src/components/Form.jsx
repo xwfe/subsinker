@@ -97,13 +97,14 @@ export const Form = (props) => {
             name="input"
             label={t('shareUrls')}
             variant="mono"
+            highlightExpr="highlightInput(input)"
+            textareaClass="h-[260px] min-h-[260px]"
             labelPrefix={
               <span class="w-6 h-6 rounded-md bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 border border-primary-200/60 dark:border-primary-800/50 flex items-center justify-center">
                 <i class="fas fa-layer-group text-[11px]"></i>
               </span>
             }
             model="input"
-            rows={7}
             placeholder={t('urlPlaceholder')}
             required
             labelActionsWrapperClass="flex flex-wrap items-center gap-1.5"
@@ -194,13 +195,12 @@ export const Form = (props) => {
               <span>订阅聚合模式</span>
             </label>
             <select id="clash-mode" x-model="clashMode" class="sr-only" aria-label="Clash 配置模式">
-              <option value="standard">标准转换（保留原行为）</option>
-              <option value="inline">完整节点（配合本地 smart.js）</option>
-              <option value="smart">统一分流（电脑与手机共用）</option>
+              <option value="standard">标准转换（4 端通用）</option>
+              <option value="inline">完整节点（纯净节点池）</option>
             </select>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               type="button"
               x-on:click="clashMode = 'standard'"
@@ -227,37 +227,17 @@ export const Form = (props) => {
               class="text-left p-3 rounded-xl border transition-all duration-150 flex flex-col justify-between gap-1"
             >
               <div class="flex items-center justify-between w-full">
-                <span class="text-xs font-semibold text-slate-900 dark:text-white">完整节点（配合本地 smart.js）</span>
-                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">纯节点池</span>
+                <span class="text-xs font-semibold text-slate-900 dark:text-white">完整节点（纯净节点池）</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">本地覆写适用</span>
               </div>
               <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                全量展开多机场订阅与异构手工节点，剥离上游 DNS/TUN 污染
-              </p>
-            </button>
-
-            <button
-              type="button"
-              x-on:click="clashMode = 'smart'"
-              x-bind:class="clashMode === 'smart'
-                ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-950/30 ring-1 ring-primary-500/40'
-                : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/40 dark:bg-slate-900/30'"
-              class="text-left p-3 rounded-xl border transition-all duration-150 flex flex-col justify-between gap-1"
-            >
-              <div class="flex items-center justify-between w-full">
-                <span class="text-xs font-semibold text-slate-900 dark:text-white">统一分流（电脑与手机共用）</span>
-                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Smart 策略</span>
-              </div>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                多源节点合并 + 固定版本公共分流策略，桌面与移动端开箱即用
+                全量展开多源订阅与异构手工节点，剥离上游 DNS/TUN/冗余组污染
               </p>
             </button>
           </div>
 
           <p x-cloak x-show="clashMode === 'inline'" class="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
-            完整展开节点并保持原有节点名称以便溯源（仅同名冲突时追加序号）；路由规则继续由客户端本地 smart.js 接管。
-          </p>
-          <p x-cloak x-show="clashMode === 'smart'" class="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
-            无需再叠加 smart.js；DNS、TUN 与端口由客户端管理，未本地注入私人住宅出口前严格 AI/账号组默认阻断。
+            完整展开并去重节点、保持原有节点名称以便溯源（仅跨源重名追加序号）；分流策略与网络参数交由客户端本地覆写接管。
           </p>
           <div
             x-cloak

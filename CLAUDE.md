@@ -25,7 +25,7 @@ Xuker 是多平台异构代理订阅聚合与转换引擎：支持将远程 HTTP
 
 - 多运行时入口：`src/worker.jsx`（Cloudflare）、`src/platforms/node-server.js`（Node/Docker）、`api/index.js`（Vercel），统一调用 `src/app/createApp.jsx`。
 - 混合异构解析：`src/parsers/ProxyParser.js` + `src/parsers/mixedInputParser.js` + `src/parsers/proxyToUri.js`。
-- 配置构建与聚合：`src/builders/{Base,Clash,Singbox,Surge}ConfigBuilder.js` 及 `src/profiles/{inlineClash,smartClash}.js`（保持节点原始名称，仅在跨源重名冲突时加序号消歧）。
+- 配置构建与聚合：`src/builders/{Base,Clash,Singbox,Surge}ConfigBuilder.js` 及 `src/profiles/inlineClash.js`（保持节点原始名称，跨源同端点去重，仅在跨源重名冲突时加序号消歧）。
 - 脱敏预览与鉴权：`src/services/nodePreviewService.js`（`POST /api/preview`）与 `src/app/privateAccess.js`（`PRIVATE_MODE=true` Basic 认证 + 同源 JSON POST 保护）。
 
 ## 关键约定

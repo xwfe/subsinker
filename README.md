@@ -20,13 +20,12 @@
 | **输入配置与订阅** | `https://` 远程订阅、Base64 订阅块、Clash / Mihomo YAML、Sing-Box JSON、Surge INI / 单行节点（含 `snell`） |
 | **输出客户端格式** | Clash / Mihomo (`YAML`)、Sing-Box (`JSON`，自动适配 1.11 / 1.12+ / 1.14+)、Surge (`CONF`)、Xray / V2Ray (`Base64 URI`) |
 
-## 三种聚合模式选型
+## 两种聚合模式选型
 
 | 模式 | 适用场景 | 输出特点 |
 | --- | --- | --- |
-| **标准多端转换** | 需要同时导出 Clash / Sing-Box / Surge / Xray 订阅，或使用自定义分流规则集 | 四端通用；可选「合并展开远程订阅节点」将远程 YAML 展开为内联节点 |
-| **完整节点池** | 客户端本地已维护 `smart.js` 等覆写脚本，仅需服务端聚合干净节点 | 全量展开远程订阅与手工异构节点，剥离上游 DNS / TUN / 端口配置 |
-| **统一分流 (Smart)** | 桌面端与手机端共用同一套分流策略，开箱即用 | 完整展开多源节点 + 内置固定版本公共分流规则，严格隔离未配置的住宅出口 |
+| **标准多端转换** (`standard`) | 需要同时导出 Clash / Sing-Box / Surge / Xray 订阅，或使用内置分流规则集 | 四端通用；可选「合并展开远程订阅节点」将远程 YAML 展开为内联节点 |
+| **完整节点池** (`inline`) | 客户端本地已维护独立覆写脚本，仅需服务端聚合干净节点池 | 全量展开并去重远程订阅与异构手工节点，剥离上游 DNS / TUN / 端口与冗余测速组 |
 
 ## 快速开始
 
@@ -89,7 +88,7 @@ npm run build:node && PORT=8787 node dist/node-server.cjs
 ## 进阶文档
 
 - [私有部署与安全边界说明](docs/private-deployment.md)
-- [多机场聚合与 Smart 分流模式指南](docs/smart-subscription.md)
+- [多源聚合与完整节点池模式指南](docs/smart-subscription.md)
 
 ## 致谢
 

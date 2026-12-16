@@ -35,7 +35,7 @@ assert.equal((await request('/clash/validate', { method: 'POST',
     headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
 const homepage = await request('/', { headers });
 assert.equal(homepage.status, 200);
-assert.ok((await homepage.text()).includes('完整节点（配合本地 smart.js）'));
+assert.ok((await homepage.text()).includes('完整节点（纯净节点池）'));
 pass('Authenticated mode selector and protected validation');
 
 const fixture = await create([node('日本 JP', 'a.example.com'), node('香港 HK', 'b.example.com')].join('\n'), 'standard');
@@ -45,34 +45,27 @@ assert.equal(yaml.load(original).proxies.length, 2);
 pass('Legacy short link remains usable');
 
 const input = `${base}${fixturePath}\n${node('日本 JP', 'manual.example.com')}`;
-for (const mode of ['inline', 'smart']) {
-    const code = await create(input, mode);
-    const configs = [];
-    for (const agent of ['ClashParty', 'FlClash']) {
-        const response = await request(`/c/${code}`, { headers: { 'user-agent': agent } });
-        assert.equal(response.status, 200);
-        assert.equal(response.headers.get('cache-control'), 'no-store');
-        const config = yaml.load(await response.text());
-        assert.equal(config.proxies.length, 3, 'Remote airport nodes were omitted');
-        assert.equal(Object.keys(config['proxy-providers'] || {}).length, 0);
-        for (const key of ['dns', 'tun', 'listeners', 'external-controller']) assert.equal(config[key], undefined);
-        if (mode === 'smart') {
-            const group = name => config['proxy-groups'].find(item => item.name === name);
-            assert.equal(group('JP').proxies.length, 2);
-            assert.deepEqual(group('住宅出口').proxies, ['REJECT']);
-            assert.ok(!group('AUTO').proxies.includes('DIRECT'));
-        }
-        configs.push(config);
-    }
-    assert.deepEqual(configs[0], configs[1]);
-    pass(`${mode}: real HTTPS subscription + manual node, identical two-client output`);
-    assert.equal((await save('proxies: []', mode, code)).status, 422);
-    const retained = await request(`/c/${code}`);
-    assert.equal(retained.status, 200);
-    assert.deepEqual(yaml.load(await retained.text()), configs[0]);
-    pass(`${mode}: invalid replacement does not overwrite the saved input`);
+const code = await create(input, 'inline');
+const configs = [];
+for (const agent of ['ClashParty', 'FlClash']) {
+    const response = await request(`/c/${code}`, { headers: { 'user-agent': agent } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const config = yaml.load(await response.text());
+    assert.equal(config.proxies.length, 3, 'Remote airport nodes were omitted');
+    assert.equal(Object.keys(config['proxy-providers'] || {}).length, 0);
+    for (const key of ['dns', 'tun', 'listeners', 'external-controller']) assert.equal(config[key], undefined);
+    configs.push(config);
 }
+assert.deepEqual(configs[0], configs[1]);
+pass('inline: real HTTPS subscription + manual node, identical two-client output');
+assert.equal((await save('proxies: []', 'inline', code)).status, 422);
+const retained = await request(`/c/${code}`);
+assert.equal(retained.status, 200);
+assert.deepEqual(yaml.load(await retained.text()), configs[0]);
+pass('inline: invalid replacement does not overwrite the saved input');
+
 assert.equal(await (await request(fixturePath)).text(), original);
-pass('Legacy fixture unchanged after new-mode publication');
+pass('Legacy fixture unchanged after inline publication');
 console.log(JSON.stringify({ ok: true, checks: checks.length, cleanupRecord: record,
     note: 'Synthetic nodes only. No real proxy connection or client UI was tested.' }));

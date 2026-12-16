@@ -4,7 +4,7 @@ import { createApp } from '../src/app/createApp.jsx';
 import { MemoryKVAdapter } from '../src/adapters/kv/memoryKv.js';
 import { ProxyParser } from '../src/parsers/ProxyParser.js';
 import { encodeBase64, decodeBase64 } from '../src/utils.js';
-import { buildClashProfile } from '../src/profiles/smartClash.js';
+import { buildClashProfile } from '../src/profiles/inlineClash.js';
 import { buildNodePreview } from '../src/services/nodePreviewService.js';
 import { formLogicFn } from '../src/components/formLogic.js';
 
@@ -157,10 +157,10 @@ describe('Multi-protocol & heterogeneous node merging', () => {
             'vless', 'hy2', 'socks5', 'ssr', 'wireguard', 'socks5', 'http-proxy', 'ss'
         ]);
 
-        // Smart & Inline Clash modes also preserve original node names without synthetic prefixes
-        const smartProfile = await buildClashProfile(mixedInput, 'smart');
-        expect(smartProfile.nodeCount).toBe(8);
-        expect(smartProfile.config.proxies.map(p => p.name)).toEqual(expectedOriginalNames);
+        // Inline Clash mode preserves original node names without synthetic prefixes
+        const inlineProfile = await buildClashProfile(mixedInput, 'inline');
+        expect(inlineProfile.nodeCount).toBe(8);
+        expect(inlineProfile.config.proxies.map(p => p.name)).toEqual(expectedOriginalNames);
     });
 
     it('covers all 13 protocols and heterogeneous formats in fillDemoNodes() and preserves every original name', async () => {

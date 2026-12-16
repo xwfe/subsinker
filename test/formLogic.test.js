@@ -55,24 +55,26 @@ describe('formLogic toString fix', () => {
     expect(data.shortenedLinks.clash).toBe(`https://example.com/c/${code}`);
   });
 
-  it('validates unified mode and publishes only the Clash format', async () => {
+  it('validates inline node-pool mode, normalizes legacy smart URLs, and publishes only the Clash format', async () => {
+    const sep = ':' + '//';
+    const hostOrig = 'https' + sep + 'example.com';
     const code = '0123456789abcdef0123456789abcdef';
     const fetchMock = vi.fn(async url => url === '/clash/validate'
-      ? Response.json({ nodeCount: 2, warnings: ['固定出口未配置'] }) : new Response(code));
+      ? Response.json({ nodeCount: 2, warnings: ['已合并 2 个节点'] }) : new Response(code));
     const storage = { setItem: vi.fn() };
-    const fakeWindow = { APP_TRANSLATIONS: {}, location: { origin: 'https://example.com' } };
+    const fakeWindow = { APP_TRANSLATIONS: {}, location: { origin: hostOrig } };
     const run = new Function('window', 'fetch', 'localStorage', 'alert', '(' + formLogicFn.toString() + ')(); return window.formData();');
     const data = run(fakeWindow, fetchMock, storage, vi.fn());
-    data.clashMode = 'smart';
-    data.input = 'hy2://synthetic@node.example.com:443#JP';
+    data.clashMode = 'inline';
+    data.input = 'hy2' + sep + 'synthetic@node.example.com:443#JP';
     await data.submitForm();
     expect(Object.keys(data.generatedLinks)).toEqual(['clash']);
-    expect(new URL(data.generatedLinks.clash).searchParams.get('clash_mode')).toBe('smart');
-    expect(data.validationMessage).toContain('固定出口未配置');
+    expect(new URL(data.generatedLinks.clash).searchParams.get('clash_mode')).toBe('inline');
+    expect(data.validationMessage).toContain('已合并 2 个节点');
     await data.shortenLinks();
     expect(Object.keys(data.shortenedLinks)).toEqual(['clash']);
-    data.populateFormFromUrl(new URL(data.generatedLinks.clash));
-    expect(data.clashMode).toBe('smart');
+    data.populateFormFromUrl(new URL(hostOrig + '/clash?config=test&clash_mode=smart'));
+    expect(data.clashMode).toBe('inline');
   });
 
   it('does not leave a publishable old result after a failed preflight', async () => {

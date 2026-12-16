@@ -208,7 +208,8 @@ export const formLogicFn = (t) => {
                 }
 
                 this.input = localStorage.getItem('inputTextarea') || '';
-                this.clashMode = localStorage.getItem('clashMode') || 'standard';
+                const savedMode = localStorage.getItem('clashMode') || 'standard';
+                this.clashMode = savedMode === 'smart' ? 'inline' : savedMode;
                 this.showAdvanced = localStorage.getItem('advancedToggle') === 'true';
                 this.groupByCountry = localStorage.getItem('groupByCountry') === 'true';
                 this.includeAutoSelect = localStorage.getItem('includeAutoSelect') !== 'false';
@@ -279,6 +280,52 @@ export const formLogicFn = (t) => {
 
             getDetectedBadges() {
                 return detectSourcesLocal(this.input);
+            },
+
+            highlightInput(rawInput) {
+                const text = rawInput || '';
+                if (!text) return '';
+                const esc = (s) => s
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;');
+                const schemeRe = new RegExp('^(\\s*)([a-z][a-z0-9+.-]*:' + '//)(.*)$', 'i');
+                const lines = text.split('\n');
+                const highlighted = lines.map((rawLine) => {
+                    const trimmed = rawLine.trim();
+                    if (!trimmed) return esc(rawLine);
+                    if (trimmed.startsWith('#') || trimmed.startsWith('//') || trimmed.startsWith(';')) {
+                        return `<span class="text-slate-400 dark:text-slate-500 italic">${esc(rawLine)}</span>`;
+                    }
+                    const schemeMatch = rawLine.match(schemeRe);
+                    if (schemeMatch) {
+                        const [, lead, scheme, rest] = schemeMatch;
+                        const s = scheme.toLowerCase();
+                        if (s === ('http:' + '//') || s === ('https:' + '//')) {
+                            return `${esc(lead)}<span class="text-sky-600 dark:text-sky-400 font-semibold">${esc(scheme)}</span><span class="text-sky-700 dark:text-sky-300">${esc(rest)}</span>`;
+                        }
+                        const hashIdx = rest.lastIndexOf('#');
+                        if (hashIdx >= 0) {
+                            const body = rest.slice(0, hashIdx);
+                            const frag = rest.slice(hashIdx);
+                            return `${esc(lead)}<span class="text-emerald-600 dark:text-emerald-400 font-semibold">${esc(scheme)}</span><span class="text-slate-700 dark:text-slate-200">${esc(body)}</span><span class="text-amber-600 dark:text-amber-400 font-medium">${esc(frag)}</span>`;
+                        }
+                        return `${esc(lead)}<span class="text-emerald-600 dark:text-emerald-400 font-semibold">${esc(scheme)}</span><span class="text-slate-700 dark:text-slate-200">${esc(rest)}</span>`;
+                    }
+                    const surgeMatch = rawLine.match(/^(\s*[^=#;{\[\r\n]+)(=)(\s*(?:ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,.*)$/i);
+                    if (surgeMatch) {
+                        const [, namePart, eq, restPart] = surgeMatch;
+                        return `<span class="text-amber-600 dark:text-amber-400 font-medium">${esc(namePart)}</span><span class="text-slate-400">${eq}</span><span class="text-indigo-600 dark:text-indigo-400">${esc(restPart)}</span>`;
+                    }
+                    if (/^(\s*)(?:-\s*\{.*\}|\{.*\}),?\s*$/.test(rawLine) || /^(proxies\s*:|-\s+(?:name|type|server)\s*:)/i.test(trimmed)) {
+                        return `<span class="text-violet-600 dark:text-violet-400">${esc(rawLine)}</span>`;
+                    }
+                    if (/^[A-Za-z0-9+/_-]{20,}={0,2}$/.test(trimmed)) {
+                        return `<span class="text-cyan-700 dark:text-cyan-400">${esc(rawLine)}</span>`;
+                    }
+                    return `<span class="text-slate-800 dark:text-slate-200">${esc(rawLine)}</span>`;
+                }).join('\n');
+                return text.endsWith('\n') ? `${highlighted}\n` : highlighted;
             },
 
             fillDemoNodes() {
@@ -790,7 +837,8 @@ export const formLogicFn = (t) => {
 
             populateFormFromUrl(url) {
                 const params = new URLSearchParams(url.search);
-                this.clashMode = params.get('clash_mode') || 'standard';
+                const rawMode = params.get('clash_mode') || 'standard';
+                this.clashMode = rawMode === 'smart' ? 'inline' : rawMode;
 
                 const config = params.get('config');
                 if (config) {
