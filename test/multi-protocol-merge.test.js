@@ -287,4 +287,54 @@ describe('Multi-protocol & heterogeneous node merging', () => {
         const xrayLines = decodeBase64(await xrayRes.text()).split('\n').filter(Boolean);
         expect(xrayLines).toHaveLength(2);
     });
+
+    it('diagnoses dead/expired remote subscriptions and broken manual nodes with exact line ranges for precision removal', async () => {
+        const deadSub = `${remoteA}-dead?token=secret-dead`;
+        const expiredSub = `${remoteA}-expired?token=secret-exp`;
+        const healthySub = `${remoteA}-ok?token=secret-ok`;
+
+        vi.stubGlobal('fetch', vi.fn(async (reqOrUrl) => {
+            const urlStr = typeof reqOrUrl === 'string' ? reqOrUrl : reqOrUrl.url;
+            if (urlStr.includes('-dead')) {
+                return new Response('Not Found', { status: 404 });
+            }
+            if (urlStr.includes('-expired')) {
+                return new Response(yaml.dump({
+                    proxies: [
+                        { name: '套餐已到期请续费', type: 'ss', server: hostDemo, port: 443, cipher: 'aes-256-gcm', password: 'p' }
+                    ]
+                }));
+            }
+            return new Response(yaml.dump({
+                proxies: [
+                    { name: '🇯🇵 东京主力', type: 'hysteria2', server: hostDemo, port: 8443, password: 'ok' }
+                ]
+            }));
+        }));
+
+        const goodManual = makeUri('socks5', `u1:p1@${hostDemo}:1080#🇺🇸 手工家宽`);
+        const badManual = `- { name: "损坏手工节点", type: vless, server: ${hostDemo}, port: 443 }`;
+        const input = [deadSub, expiredSub, healthySub, goodManual, badManual].join('\n');
+
+        const inlinePreview = await buildNodePreview(input, { mode: 'inline' });
+        expect(inlinePreview.sources.map(s => ({ index: s.index, status: s.status, startLine: s.startLine }))).toEqual([
+            { index: 1, status: 'failed', startLine: 1 },
+            { index: 2, status: 'info_only', startLine: 2 },
+            { index: 3, status: 'ok', startLine: 3 },
+            { index: 4, status: 'ok', startLine: 4 },
+            { index: 5, status: 'failed', startLine: 5 }
+        ]);
+        expect(JSON.stringify(inlinePreview)).not.toContain('secret-');
+        expect(JSON.stringify(inlinePreview)).not.toContain(hostDemo);
+
+        const fakeWindow = { APP_TRANSLATIONS: {}, PREDEFINED_RULE_SETS: {} };
+        const run = new Function('window', '(' + formLogicFn.toString() + ')(); return window.formData();');
+        const form = run(fakeWindow);
+        form.input = input;
+        form.previewData = inlinePreview;
+
+        expect(form.getRemovableProblemSources(true)).toHaveLength(3);
+        form.removeProblemSources(true);
+        expect(form.input).toBe([healthySub, goodManual].join('\n'));
+    });
 });

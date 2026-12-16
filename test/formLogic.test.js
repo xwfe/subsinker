@@ -104,4 +104,75 @@ describe('formLogic toString fix', () => {
     await pending;
     expect(data.generatedLinks).toBeNull();
   });
+
+  it('auto-shortens before client deep-link import, generates offline multi-mode QR SVG, and probes/removes dead nodes via local Clash API', async () => {
+    const sep = ':' + '//';
+    const hostOrig = 'https' + sep + 'example.com';
+    const localApi = 'http' + sep + '127.0.0.1:9090';
+    const code = 'myfixedcode';
+
+    const fetchMock = vi.fn(async (url, opts) => {
+      const u = String(url);
+      if (u.endsWith('/shorten-v2')) return new Response(code);
+      if (u === `${localApi}/version`) return Response.json({ meta: true, version: 'v1.19.32' });
+      if (u === `${localApi}/configs` && (!opts || !opts.method)) return Response.json({ mode: 'rule', 'mixed-port': 7890 });
+      if (u === `${localApi}/configs?force=true` && opts?.method === 'PUT') return new Response(null, { status: 204 });
+      if (u === `${localApi}/proxies`) {
+        return Response.json({
+          proxies: {
+            'JP-Alive': { name: 'JP-Alive', type: 'Hysteria2' },
+            'US-Dead': { name: 'US-Dead', type: 'Shadowsocks' }
+          }
+        });
+      }
+      if (u.includes('/proxies/JP-Alive/delay')) return Response.json({ delay: 88 });
+      if (u.includes('/proxies/US-Dead/delay')) return new Response('timeout', { status: 504 });
+      if (u.startsWith(`${hostOrig}/clash?`)) return new Response('proxies: []');
+      return new Response('not found', { status: 404 });
+    });
+
+    const storage = { setItem: vi.fn(), getItem: vi.fn(() => '') };
+    const fakeWindow = { APP_TRANSLATIONS: {}, location: { origin: hostOrig, href: hostOrig } };
+    const run = new Function('window', 'fetch', 'localStorage', 'alert', '(' + formLogicFn.toString() + ')(); return window.formData();');
+    const data = run(fakeWindow, fetchMock, storage, vi.fn());
+
+    data.customShortCode = code;
+    data.generatedLinks = { clash: `${hostOrig}/clash?config=long-payload` };
+
+    await data.importToClient('clash');
+    expect(data.shortenedLinks.clash).toBe(`${hostOrig}/c/${code}`);
+    expect(fakeWindow.location.href).toContain(encodeURIComponent(`${hostOrig}/c/${code}`));
+    expect(fakeWindow.location.href.startsWith('clash' + sep + 'install-config?url=')).toBe(true);
+
+    await data.importToClient('clash', 'flclash');
+    expect(fakeWindow.location.href.startsWith('flclash' + sep + 'install-config?url=')).toBe(true);
+
+    await data.openQrModal('Clash 订阅', 'clash');
+    expect(data.qrModalOpen).toBe(true);
+    expect(data.qrModalUrl).toBe(`${hostOrig}/c/${code}`);
+    expect(data.qrSvgHtml).toContain('<svg');
+    data.updateQrModalMode('flclash');
+    expect(data.qrModalUrl.startsWith('flclash' + sep + 'install-config?url=')).toBe(true);
+    expect(data.qrSvgHtml).toContain('<svg');
+
+    data.localClashApiUrl = localApi;
+    data.input = ['hy2' + sep + 'a@node.example.com:443#JP-Alive', 'ss' + sep + 'b@node.example.com:443#US-Dead'].join('\n');
+    await data.pushConfigToLocalClash();
+    expect(data.localClashConnected).toBe(true);
+
+    data.previewData = {
+      nodeCount: 2,
+      nodes: [
+        { name: 'JP-Alive', removableSingle: true, startLine: 1, endLine: 1, isInfoHint: false },
+        { name: 'US-Dead', removableSingle: true, startLine: 2, endLine: 2, isInfoHint: false }
+      ]
+    };
+    await data.probeNodesViaLocalClash();
+    expect(data.nodeDelayMap['JP-Alive']).toBe(88);
+    expect(data.nodeDelayMap['US-Dead']).toBe(-1);
+    expect(data.getDeadRemovableNodes()).toHaveLength(1);
+
+    data.removeDeadProbedNodes();
+    expect(data.input).toBe('hy2' + sep + 'a@node.example.com:443#JP-Alive');
+  });
 });

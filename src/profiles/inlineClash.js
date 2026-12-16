@@ -287,16 +287,26 @@ function disambiguateCrossSourceNames(sourceBatches) {
     return merged;
 }
 
-function resolveInlineSources(trimmed) {
+function resolveInlineSourceSegments(rawInput) {
+    const trimmed = (rawInput || '').trim();
     if (!trimmed) return [];
+    const rawLines = rawInput.split(/\r?\n/);
+    let firstLine = 1;
+    let lastLine = rawLines.length;
+    while (firstLine <= lastLine && !rawLines[firstLine - 1].trim()) firstLine++;
+    while (lastLine >= firstLine && !rawLines[lastLine - 1].trim()) lastLine--;
 
     if (/^[A-Za-z0-9+/_=\s-]+$/.test(trimmed) && !trimmed.includes('://')) {
         const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-        if (lines.length <= 1) return [trimmed];
+        if (lines.length <= 1) {
+            return [{ raw: trimmed, kind: 'raw', startLine: firstLine, endLine: lastLine }];
+        }
         const compact = lines.join('').replace(/-/g, '+').replace(/_/g, '/');
         try {
             const decoded = decodeBase64(compact + '='.repeat((4 - compact.length % 4) % 4));
-            if (decoded.includes('://') || decoded.includes('proxies:')) return [trimmed];
+            if (decoded.includes('://') || decoded.includes('proxies:')) {
+                return [{ raw: trimmed, kind: 'raw', startLine: firstLine, endLine: lastLine }];
+            }
         } catch {
             // Treat multi-line separate Base64 entries individually below.
         }
@@ -306,15 +316,15 @@ function resolveInlineSources(trimmed) {
         const yamlObj = yaml.load(trimmed);
         if (yamlObj && typeof yamlObj === 'object' && !Array.isArray(yamlObj)
             && (Array.isArray(yamlObj.proxies) || yamlObj['proxy-providers'])) {
-            return [trimmed];
+            return [{ raw: trimmed, kind: 'configDoc', startLine: firstLine, endLine: lastLine }];
         }
     } catch {
         // Mixed multi-source input is not a single YAML document.
     }
 
-    const segments = splitMixedInput(trimmed);
+    const segments = splitMixedInput(rawInput);
     if (segments.length === 1 && segments[0].kind === 'configDoc') {
-        return [trimmed];
+        return [{ raw: trimmed, kind: 'configDoc', startLine: segments[0].startLine, endLine: segments[0].endLine }];
     }
 
     const deduplicated = [];
@@ -322,39 +332,70 @@ function resolveInlineSources(trimmed) {
     for (const seg of segments) {
         if (!seen.has(seg.raw)) {
             seen.add(seg.raw);
-            deduplicated.push(seg.raw);
+            deduplicated.push({
+                raw: seg.raw,
+                kind: seg.kind,
+                startLine: seg.startLine,
+                endLine: seg.endLine
+            });
         }
     }
     return deduplicated;
 }
 
-export async function collectInlineProxies(input) {
+async function runInlineCollection(input, { allowEmpty = false } = {}) {
     if (typeof input !== 'string' || new TextEncoder().encode(input).byteLength > MAX_BYTES) {
         throw new InvalidConfigError('输入为空或超过 2 MiB。');
     }
     const trimmed = input.trim();
-    const sources = resolveInlineSources(trimmed);
-    if (!trimmed || !sources.length || sources.length > MAX_NODES
-        || sources.filter(source => /^https?:\/\//i.test(source)).length > MAX_SOURCES) {
+    const sourceSegments = resolveInlineSourceSegments(input);
+    if (!trimmed || !sourceSegments.length || sourceSegments.length > MAX_NODES
+        || sourceSegments.filter(seg => /^https?:\/\//i.test(seg.raw)).length > MAX_SOURCES) {
         throw new InvalidConfigError('最多支持 24 个远程订阅、4000 个节点。');
     }
     const results = [];
+    const originMap = new WeakMap();
     // Bound network fan-out and preserve source ordering for reproducible output.
-    for (let start = 0; start < sources.length; start += 4) {
-        results.push(...await Promise.all(sources.slice(start, start + 4).map(async (source, offset) => {
+    for (let start = 0; start < sourceSegments.length; start += 4) {
+        results.push(...await Promise.all(sourceSegments.slice(start, start + 4).map(async (seg, offset) => {
             const index = start + offset + 1;
+            const remote = /^https?:\/\//i.test(seg.raw);
             try {
-                const remote = /^https?:\/\//i.test(source);
-                const text = remote ? await readSource(source) : source;
+                const text = remote ? await readSource(seg.raw) : seg.raw;
                 const { proxies, strippedGroupDialers } = await normalizeSource(text);
+                for (const p of proxies) {
+                    originMap.set(p, {
+                        sourceIndex: index,
+                        sourceKind: remote ? 'remote' : seg.kind,
+                        startLine: seg.startLine,
+                        endLine: seg.endLine,
+                        singleNode: !remote && proxies.length === 1
+                    });
+                }
                 const warning = strippedGroupDialers > 0
                     ? `来源 ${index}：已剥离 ${strippedGroupDialers} 个节点对上游策略组的 dialer-proxy 引用`
                     : undefined;
-                return { proxies, warning };
+                return {
+                    index,
+                    kind: remote ? 'remote' : seg.kind,
+                    startLine: seg.startLine,
+                    endLine: seg.endLine,
+                    status: 'ok',
+                    proxies,
+                    warning
+                };
             } catch (error) {
                 // Do not expose fetch errors: they may include a full credential URL.
                 const reason = error instanceof ServiceError ? error.message : '拉取或解析失败';
-                return { warning: `来源 ${index}：${reason}` };
+                return {
+                    index,
+                    kind: remote ? 'remote' : seg.kind,
+                    startLine: seg.startLine,
+                    endLine: seg.endLine,
+                    status: 'failed',
+                    reason,
+                    warning: `来源 ${index}：${reason}`
+                };
             }
         })));
         if (results.reduce((count, result) => count + (result.proxies?.length || 0), 0) > MAX_NODES) {
@@ -368,9 +409,20 @@ export async function collectInlineProxies(input) {
     if (dedupedCount > 0) {
         warnings.push(`已自动合并去重 ${dedupedCount} 个跨源重复节点。`);
     }
-    if (!proxies.length) throw new ServiceError('没有可用节点，未生成替代配置。请检查订阅或节点来源。', 422);
+    if (!allowEmpty && !proxies.length) {
+        throw new ServiceError('没有可用节点，未生成替代配置。请检查订阅或节点来源。', 422);
+    }
     if (proxies.length > MAX_NODES) throw new InvalidConfigError('合并后的节点数量超过 4000。');
+    return { proxies, warnings, dedupedCount, results, originMap };
+}
+
+export async function collectInlineProxies(input) {
+    const { proxies, warnings, dedupedCount } = await runInlineCollection(input, { allowEmpty: false });
     return { proxies, warnings, dedupedCount };
+}
+
+export async function inspectInlineSources(input) {
+    return runInlineCollection(input, { allowEmpty: true });
 }
 
 /**

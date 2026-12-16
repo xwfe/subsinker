@@ -4,7 +4,7 @@ import { fetchSubscriptionWithFormat } from '../parsers/subscription/httpSubscri
 import { parseSubscriptionContent } from '../parsers/subscription/subscriptionContentParser.js';
 import { proxyToUri } from '../parsers/proxyToUri.js';
 import { decodeBase64, parseCountryFromNodeName } from '../utils.js';
-import { buildClashProfile } from '../profiles/inlineClash.js';
+import { inspectInlineSources } from '../profiles/inlineClash.js';
 import { buildProxyFingerprint, deduplicateProxies, isValidProxyNode } from '../builders/helpers/proxyHelpers.js';
 
 const PROTOCOL_DISPLAY = {
@@ -25,26 +25,75 @@ const PROTOCOL_DISPLAY = {
     snell: 'Snell'
 };
 
+const SOURCE_KIND_LABELS = {
+    remote: '远程订阅',
+    uri: '手工节点',
+    surgeLine: 'Surge 节点',
+    inlineObject: '内联节点',
+    yamlBlock: 'YAML 节点块',
+    configDoc: '完整配置文档',
+    raw: '订阅数据块'
+};
+
+const INFO_HINT_RE = /套餐|剩余|到期|已用|重置|流量|官网|续费|地址|更新订阅|过期|有效|试用|公告|维护|客服|网址|禁止|订阅托管|激活订阅|超时请/;
+
 function normalizeProtocolLabel(type) {
     const key = String(type || 'unknown').toLowerCase();
     return PROTOCOL_DISPLAY[key] || key.toUpperCase();
 }
 
-function summarizeNodeSafe(proxy) {
+function summarizeNodeSafe(proxy, originMeta = null) {
     const name = String(proxy.tag || proxy.name || proxy.type || 'Unnamed').trim();
     const protocol = normalizeProtocolLabel(proxy.type);
     const country = parseCountryFromNodeName(name);
     const transport = proxy.transport?.type || proxy.network || (['hysteria2', 'hysteria', 'tuic', 'wireguard'].includes(proxy.type) ? 'udp' : 'tcp');
     const hasReality = Boolean(proxy.tls?.reality?.enabled || proxy['reality-opts']);
     const hasTls = hasReality || Boolean(proxy.tls?.enabled || proxy.tls === true || ['trojan', 'hysteria2', 'hysteria', 'tuic', 'anytls'].includes(proxy.type));
+    const isInfoHint = INFO_HINT_RE.test(name);
 
     // Never expose server host/IP, port, passwords, UUIDs, or subscription tokens.
-    return {
+    const summary = {
         name,
         protocol,
         region: country ? `${country.emoji} ${country.code}` : '🌐 OTHER',
         transport: String(transport).toUpperCase(),
-        security: hasReality ? 'REALITY' : (hasTls ? 'TLS' : 'NONE')
+        security: hasReality ? 'REALITY' : (hasTls ? 'TLS' : 'NONE'),
+        isInfoHint
+    };
+
+    if (originMeta) {
+        summary.sourceIndex = originMeta.sourceIndex;
+        summary.sourceKind = originMeta.sourceKind;
+        summary.startLine = originMeta.startLine;
+        summary.endLine = originMeta.endLine;
+        summary.removableSingle = Boolean(originMeta.singleNode);
+    }
+    return summary;
+}
+
+function finalizeSourceReport({ index, kind, startLine, endLine, status, reason, proxies }) {
+    const validList = Array.isArray(proxies) ? proxies : [];
+    const nodeCount = validList.length;
+    const infoNodeCount = validList.filter(p => INFO_HINT_RE.test(String(p?.tag || p?.name || ''))).length;
+    let finalStatus = status;
+    let finalReason = reason || '';
+    if (finalStatus === 'ok' && nodeCount === 0) {
+        finalStatus = 'failed';
+        finalReason = finalReason || '未解析出有效节点';
+    } else if (finalStatus === 'ok' && nodeCount > 0 && infoNodeCount === nodeCount) {
+        finalStatus = 'info_only';
+        finalReason = '仅返回套餐到期/流量提示占位节点';
+    }
+    return {
+        index,
+        kind,
+        kindLabel: SOURCE_KIND_LABELS[kind] || '输入源',
+        status: finalStatus,
+        nodeCount,
+        infoNodeCount,
+        reason: finalReason,
+        startLine,
+        endLine
     };
 }
 
@@ -178,6 +227,7 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
             dedupedCount: 0,
             protocolCounts: {},
             regionCounts: {},
+            sources: [],
             nodes: [],
             warnings: ['输入内容为空'],
             mode
@@ -185,9 +235,18 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
     }
 
     if (mode === 'inline' || mode === 'smart') {
-        const result = await buildClashProfile(trimmed, mode);
-        const rawProxies = result.config?.proxies || [];
-        const nodes = rawProxies.slice(0, 120).map(summarizeNodeSafe);
+        const result = await inspectInlineSources(inputString);
+        const rawProxies = result.proxies || [];
+        const sources = (result.results || []).map(r => finalizeSourceReport({
+            index: r.index,
+            kind: r.kind,
+            startLine: r.startLine,
+            endLine: r.endLine,
+            status: r.status,
+            reason: r.reason,
+            proxies: r.proxies
+        }));
+        const nodes = rawProxies.slice(0, 250).map(p => summarizeNodeSafe(p, result.originMap?.get(p)));
         const protocolCounts = {};
         const regionCounts = {};
         for (const p of rawProxies) {
@@ -196,62 +255,137 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
             regionCounts[summary.region] = (regionCounts[summary.region] || 0) + 1;
         }
         return {
-            nodeCount: result.nodeCount,
+            nodeCount: rawProxies.length,
             dedupedCount: result.dedupedCount || 0,
             protocolCounts,
             regionCounts,
+            sources,
             nodes,
             warnings: result.warnings || [],
-            mode: result.mode
+            mode: 'inline'
         };
     }
 
     // Standard multi-client mode preview
     const rawCandidates = [];
     const warnings = [];
-    const segments = splitMixedInput(trimmed);
+    const sources = [];
+    const originMap = new WeakMap();
+    const segments = splitMixedInput(inputString);
+    let skippedInvalidTotal = 0;
 
     for (let i = 0; i < segments.length; i++) {
         const seg = segments[i];
+        const index = i + 1;
         if (seg.kind === 'remote') {
             const fetched = await fetchSubscriptionWithFormat(seg.raw, userAgent);
             if (!fetched) {
-                warnings.push(`来源 ${i + 1}（远程订阅）：拉取失败或响应超时`);
+                const reason = '拉取失败或响应超时';
+                warnings.push(`来源 ${index}（远程订阅）：${reason}`);
+                sources.push(finalizeSourceReport({
+                    index,
+                    kind: 'remote',
+                    startLine: seg.startLine,
+                    endLine: seg.endLine,
+                    status: 'failed',
+                    reason,
+                    proxies: []
+                }));
                 continue;
             }
+            const segCandidates = [];
             const parsed = parseSubscriptionContent(fetched.content);
             if (parsed && typeof parsed === 'object' && Array.isArray(parsed.proxies)) {
-                rawCandidates.push(...parsed.proxies);
+                segCandidates.push(...parsed.proxies);
             } else {
-                let count = 0;
                 for (const rSeg of splitMixedInput(fetched.content)) {
                     if (rSeg.kind === 'remote') continue;
                     const localRes = await parseLocalSegment(rSeg, userAgent);
-                    count += localRes.proxies.length;
-                    rawCandidates.push(...localRes.proxies);
+                    segCandidates.push(...localRes.proxies);
                 }
-                if (count === 0) {
-                    warnings.push(`来源 ${i + 1}（远程订阅）：未解析出有效节点`);
+            }
+            const validSegProxies = segCandidates.filter(isValidProxyNode);
+            skippedInvalidTotal += segCandidates.length - validSegProxies.length;
+            if (validSegProxies.length === 0) {
+                const reason = '未解析出有效节点';
+                warnings.push(`来源 ${index}（远程订阅）：${reason}`);
+                sources.push(finalizeSourceReport({
+                    index,
+                    kind: 'remote',
+                    startLine: seg.startLine,
+                    endLine: seg.endLine,
+                    status: 'failed',
+                    reason,
+                    proxies: []
+                }));
+            } else {
+                for (const p of validSegProxies) {
+                    originMap.set(p, {
+                        sourceIndex: index,
+                        sourceKind: 'remote',
+                        startLine: seg.startLine,
+                        endLine: seg.endLine,
+                        singleNode: false
+                    });
                 }
+                rawCandidates.push(...validSegProxies);
+                sources.push(finalizeSourceReport({
+                    index,
+                    kind: 'remote',
+                    startLine: seg.startLine,
+                    endLine: seg.endLine,
+                    status: 'ok',
+                    proxies: validSegProxies
+                }));
             }
             continue;
         }
 
         const { proxies } = await parseLocalSegment(seg, userAgent);
-        if (proxies.length === 0) {
-            warnings.push(`第 ${i + 1} 项输入未能识别为支持的代理节点或订阅`);
+        const validLocalProxies = proxies.filter(isValidProxyNode);
+        skippedInvalidTotal += proxies.length - validLocalProxies.length;
+        if (validLocalProxies.length === 0) {
+            const reason = proxies.length > 0 ? '节点字段缺失或端口无效' : '未能识别为支持的代理节点或订阅';
+            if (proxies.length === 0) {
+                warnings.push(`第 ${index} 项输入${reason}`);
+            }
+            sources.push(finalizeSourceReport({
+                index,
+                kind: seg.kind,
+                startLine: seg.startLine,
+                endLine: seg.endLine,
+                status: 'failed',
+                reason,
+                proxies: []
+            }));
         } else {
-            rawCandidates.push(...proxies);
+            const singleNode = validLocalProxies.length === 1 && seg.startLine === seg.endLine && seg.kind !== 'configDoc';
+            for (const p of validLocalProxies) {
+                originMap.set(p, {
+                    sourceIndex: index,
+                    sourceKind: seg.kind,
+                    startLine: seg.startLine,
+                    endLine: seg.endLine,
+                    singleNode
+                });
+            }
+            rawCandidates.push(...validLocalProxies);
+            sources.push(finalizeSourceReport({
+                index,
+                kind: seg.kind,
+                startLine: seg.startLine,
+                endLine: seg.endLine,
+                status: 'ok',
+                proxies: validLocalProxies
+            }));
         }
     }
 
-    const validProxies = rawCandidates.filter(isValidProxyNode);
-    const skippedInvalidCount = rawCandidates.length - validProxies.length;
-    if (skippedInvalidCount > 0) {
-        warnings.push(`已自动跳过 ${skippedInvalidCount} 个字段缺失或端口无效的损坏节点。`);
+    if (skippedInvalidTotal > 0) {
+        warnings.push(`已自动跳过 ${skippedInvalidTotal} 个字段缺失或端口无效的损坏节点。`);
     }
 
-    const { proxies: allProxies, dedupedCount } = deduplicateProxies(validProxies);
+    const { proxies: allProxies, dedupedCount } = deduplicateProxies(rawCandidates);
     if (dedupedCount > 0) {
         warnings.push(`已自动合并去重 ${dedupedCount} 个跨源重复节点。`);
     }
@@ -281,7 +415,8 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
         dedupedCount,
         protocolCounts,
         regionCounts,
-        nodes: allProxies.slice(0, 120).map(summarizeNodeSafe),
+        sources,
+        nodes: allProxies.slice(0, 250).map(p => summarizeNodeSafe(p, originMap.get(p))),
         warnings,
         mode: 'standard'
     };

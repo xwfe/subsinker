@@ -69,6 +69,219 @@ export const formLogicFn = (t) => {
             }
         };
 
+        const buildOfflineQrSvg = (text) => {
+            const utf8 = Array.from(new TextEncoder().encode(String(text || '')));
+            const V_EC_L = [
+                null,
+                [26,7,1,19,0,0],[44,10,1,34,0,0],[70,15,1,55,0,0],[100,20,1,80,0,0],[134,26,1,108,0,0],
+                [172,18,2,68,0,0],[196,20,2,78,0,0],[242,24,2,97,0,0],[292,30,2,116,0,0],[346,18,2,68,2,69],
+                [404,20,4,81,0,0],[466,24,2,92,2,93],[532,26,4,107,0,0],[581,30,3,115,1,116],[655,22,5,87,1,88],
+                [733,24,5,98,1,99],[815,28,1,107,5,108],[901,30,5,120,1,121],[991,28,3,113,4,114],[1085,28,3,107,5,108],
+                [1156,28,4,116,4,117],[1258,28,2,111,7,112],[1364,30,4,121,5,122],[1474,30,6,117,4,118],[1588,26,8,106,4,107],
+                [1706,28,10,114,2,115],[1828,30,8,122,4,123],[1921,30,3,117,10,118],[2051,30,7,116,7,117],[2185,30,5,115,10,116],
+                [2323,30,13,115,3,116],[2465,30,17,115,0,0],[2611,30,17,115,1,116],[2761,30,13,115,6,116],[2876,30,12,121,7,122],
+                [3034,30,6,121,14,122],[3196,30,17,122,4,123],[3362,30,4,122,18,123],[3532,30,20,117,4,118],[3706,30,19,118,6,119]
+            ];
+            let ver = 0;
+            let spec = null;
+            for (let v = 1; v <= 40; v++) {
+                const sp = V_EC_L[v];
+                const dataCap = sp[2] * sp[3] + sp[4] * sp[5];
+                const lenBits = v <= 9 ? 8 : 16;
+                if (4 + lenBits + utf8.length * 8 <= dataCap * 8) {
+                    ver = v;
+                    spec = sp;
+                    break;
+                }
+            }
+            if (!ver) return '';
+            const totalDataCw = spec[2] * spec[3] + spec[4] * spec[5];
+            const bits = [];
+            const pushBits = (val, len) => {
+                for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1);
+            };
+            pushBits(0x4, 4);
+            pushBits(utf8.length, ver <= 9 ? 8 : 16);
+            for (let i = 0; i < utf8.length; i++) pushBits(utf8[i], 8);
+            pushBits(0, Math.min(4, totalDataCw * 8 - bits.length));
+            while (bits.length % 8 !== 0) bits.push(0);
+            const dataBytes = [];
+            for (let i = 0; i < bits.length; i += 8) {
+                let byteVal = 0;
+                for (let j = 0; j < 8; j++) byteVal = (byteVal << 1) | bits[i + j];
+                dataBytes.push(byteVal);
+            }
+            let padToggle = 0;
+            while (dataBytes.length < totalDataCw) {
+                dataBytes.push(padToggle ? 0x11 : 0xec);
+                padToggle ^= 1;
+            }
+            const gfExp = new Array(512);
+            const gfLog = new Array(256);
+            let x = 1;
+            for (let i = 0; i < 255; i++) {
+                gfExp[i] = x;
+                gfLog[x] = i;
+                x <<= 1;
+                if (x & 0x100) x ^= 0x11d;
+            }
+            for (let i = 255; i < 512; i++) gfExp[i] = gfExp[i - 255];
+            const gfMul = (a, b) => (a === 0 || b === 0) ? 0 : gfExp[gfLog[a] + gfLog[b]];
+            const rsGenPoly = (deg) => {
+                let p = [1];
+                for (let i = 0; i < deg; i++) {
+                    const next = new Array(p.length + 1).fill(0);
+                    const factor = gfExp[i];
+                    for (let j = 0; j < p.length; j++) {
+                        next[j] ^= p[j];
+                        next[j + 1] ^= gfMul(p[j], factor);
+                    }
+                    p = next;
+                }
+                return p;
+            };
+            const rsEncode = (data, ecLen) => {
+                const gen = rsGenPoly(ecLen);
+                const rem = new Array(ecLen).fill(0);
+                for (let i = 0; i < data.length; i++) {
+                    const factor = data[i] ^ rem[0];
+                    rem.shift();
+                    rem.push(0);
+                    for (let j = 0; j < ecLen; j++) rem[j] ^= gfMul(gen[j + 1], factor);
+                }
+                return rem;
+            };
+            const ecLen = spec[1];
+            const dataBlocks = [];
+            const ecBlocks = [];
+            let offset = 0;
+            for (let g = 0; g < 2; g++) {
+                const count = g === 0 ? spec[2] : spec[4];
+                const dLen = g === 0 ? spec[3] : spec[5];
+                for (let b = 0; b < count; b++) {
+                    const blk = dataBytes.slice(offset, offset + dLen);
+                    offset += dLen;
+                    dataBlocks.push(blk);
+                    ecBlocks.push(rsEncode(blk, ecLen));
+                }
+            }
+            const finalCw = [];
+            const maxDLen = Math.max(spec[3], spec[5]);
+            for (let i = 0; i < maxDLen; i++) {
+                for (let b = 0; b < dataBlocks.length; b++) if (i < dataBlocks[b].length) finalCw.push(dataBlocks[b][i]);
+            }
+            for (let i = 0; i < ecLen; i++) {
+                for (let b = 0; b < ecBlocks.length; b++) finalCw.push(ecBlocks[b][i]);
+            }
+            const size = ver * 4 + 17;
+            const modules = [];
+            const isFunc = [];
+            for (let r = 0; r < size; r++) {
+                modules.push(new Array(size).fill(false));
+                isFunc.push(new Array(size).fill(false));
+            }
+            const setFunc = (r, c, dark) => {
+                if (r >= 0 && r < size && c >= 0 && c < size) {
+                    modules[r][c] = !!dark;
+                    isFunc[r][c] = true;
+                }
+            };
+            const drawFinder = (r, c) => {
+                for (let dy = -1; dy <= 7; dy++) {
+                    for (let dx = -1; dx <= 7; dx++) {
+                        const dist = Math.max(Math.abs(dx - 3), Math.abs(dy - 3));
+                        setFunc(r + dy, c + dx, dist !== 2 && dist !== 4);
+                    }
+                }
+            };
+            drawFinder(0, 0);
+            drawFinder(0, size - 7);
+            drawFinder(size - 7, 0);
+            for (let i = 0; i < size; i++) {
+                if (!isFunc[6][i]) setFunc(6, i, i % 2 === 0);
+                if (!isFunc[i][6]) setFunc(i, 6, i % 2 === 0);
+            }
+            if (ver >= 2) {
+                const numAlign = Math.floor(ver / 7) + 2;
+                const step = ver === 32 ? 26 : Math.ceil((ver * 4 + 4) / (numAlign * 2 - 2)) * 2;
+                const coords = [6];
+                for (let pos = size - 7; coords.length < numAlign; pos -= step) coords.splice(1, 0, pos);
+                for (let i = 0; i < coords.length; i++) {
+                    for (let j = 0; j < coords.length; j++) {
+                        if ((i === 0 && j === 0) || (i === 0 && j === coords.length - 1) || (i === coords.length - 1 && j === 0)) continue;
+                        for (let dy = -2; dy <= 2; dy++) {
+                            for (let dx = -2; dx <= 2; dx++) setFunc(coords[i] + dy, coords[j] + dx, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+                        }
+                    }
+                }
+            }
+            for (let i = 0; i <= 8; i++) {
+                if (i !== 6) {
+                    if (!isFunc[8][i]) setFunc(8, i, false);
+                    if (!isFunc[i][8]) setFunc(i, 8, false);
+                }
+            }
+            for (let i = 0; i < 8; i++) {
+                setFunc(8, size - 1 - i, false);
+                if (i < 7) setFunc(size - 1 - i, 8, false);
+            }
+            setFunc(size - 8, 8, true);
+            if (ver >= 7) {
+                let rem = ver;
+                for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+                const vBits = (ver << 12) | rem;
+                for (let i = 0; i < 18; i++) {
+                    const bit = ((vBits >>> i) & 1) !== 0;
+                    const a = size - 11 + (i % 3);
+                    const b = Math.floor(i / 3);
+                    setFunc(b, a, bit);
+                    setFunc(a, b, bit);
+                }
+            }
+            let bitIdx = 0;
+            const totalBits = finalCw.length * 8;
+            for (let right = size - 1; right >= 1; right -= 2) {
+                if (right === 6) right = 5;
+                for (let vert = 0; vert < size; vert++) {
+                    for (let j = 0; j < 2; j++) {
+                        const col = right - j;
+                        const upward = ((right + 1) & 2) === 0;
+                        const row = upward ? (size - 1 - vert) : vert;
+                        if (!isFunc[row][col] && bitIdx < totalBits) {
+                            modules[row][col] = ((finalCw[bitIdx >>> 3] >>> (7 - (bitIdx & 7))) & 1) !== 0;
+                            bitIdx++;
+                        }
+                    }
+                }
+            }
+            for (let r = 0; r < size; r++) {
+                for (let c = 0; c < size; c++) {
+                    if (!isFunc[r][c] && ((r + c) % 2 === 0)) modules[r][c] = !modules[r][c];
+                }
+            }
+            const fmtData = 8;
+            let fRem = fmtData;
+            for (let i = 0; i < 10; i++) fRem = (fRem << 1) ^ ((fRem >>> 9) * 0x537);
+            const fmtBits = ((fmtData << 10) | fRem) ^ 0x5412;
+            for (let i = 0; i <= 5; i++) setFunc(8, i, ((fmtBits >>> i) & 1) !== 0);
+            setFunc(8, 7, ((fmtBits >>> 6) & 1) !== 0);
+            setFunc(8, 8, ((fmtBits >>> 7) & 1) !== 0);
+            setFunc(7, 8, ((fmtBits >>> 8) & 1) !== 0);
+            for (let i = 9; i < 15; i++) setFunc(14 - i, 8, ((fmtBits >>> i) & 1) !== 0);
+            for (let i = 0; i < 8; i++) setFunc(8, size - 1 - i, ((fmtBits >>> i) & 1) !== 0);
+            for (let i = 8; i < 15; i++) setFunc(size - 15 + i, 8, ((fmtBits >>> i) & 1) !== 0);
+            setFunc(size - 8, 8, true);
+            const margin = 2;
+            const total = size + margin * 2;
+            const paths = [];
+            for (let r = 0; r < size; r++) {
+                for (let c = 0; c < size; c++) {
+                    if (modules[r][c]) paths.push(`M${c + margin},${r + margin}h1v1h-1z`);
+                }
+            }
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" class="w-full h-full" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#ffffff"/><path d="${paths.join('')}" fill="#0f172a"/></svg>`;
+        };
+
         const detectSourcesLocal = (rawInput) => {
             const text = (rawInput || '').trim();
             if (!text) return [];
@@ -175,6 +388,8 @@ export const formLogicFn = (t) => {
             previewLoading: false,
             previewData: null,
             showPreviewNodesTable: false,
+            nodeSearchQuery: '',
+            selectedSourceFilter: 0,
             generatedLinks: null,
             shortenedLinks: null,
             shortening: false,
@@ -186,8 +401,21 @@ export const formLogicFn = (t) => {
             toastTimer: null,
             qrModalOpen: false,
             qrModalTitle: '',
+            qrModalFieldKey: 'clash',
+            qrModalBaseUrl: '',
+            qrModalMode: 'raw',
             qrModalUrl: '',
             qrSvgHtml: '',
+            localClashModalOpen: false,
+            localClashApiUrl: 'http://127.0.0.1:9090',
+            localClashSecret: '',
+            localClashConnected: false,
+            localClashConnecting: false,
+            localClashPushing: false,
+            localClashProbing: false,
+            localClashStatusText: '',
+            localClashMode: '',
+            nodeDelayMap: {},
             processingText: '',
             convertText: '',
             shortenLinksText: '',
@@ -221,6 +449,8 @@ export const formLogicFn = (t) => {
                 this.configEditor = localStorage.getItem('configEditor') || '';
                 this.configType = localStorage.getItem('configType') || 'singbox';
                 this.customShortCode = localStorage.getItem('customShortCode') || '';
+                this.localClashApiUrl = localStorage.getItem('xukerLocalClashApi') || 'http://127.0.0.1:9090';
+                this.localClashSecret = localStorage.getItem('xukerLocalClashSecret') || '';
                 const initialUrlParams = new URLSearchParams(window.location.search);
                 this.currentConfigId = initialUrlParams.get('configId') || '';
 
@@ -237,6 +467,7 @@ export const formLogicFn = (t) => {
                     this.generatedLinks = null;
                     this.shortenedLinks = null;
                     this.previewData = null;
+                    this.nodeDelayMap = {};
                     this.validationMessage = '';
                     localStorage.setItem('inputTextarea', val);
                     this.handleInputChange(val);
@@ -247,6 +478,7 @@ export const formLogicFn = (t) => {
                     this.generatedLinks = null;
                     this.shortenedLinks = null;
                     this.previewData = null;
+                    this.nodeDelayMap = {};
                     this.validationMessage = '';
                 });
                 this.$watch('groupByCountry', val => localStorage.setItem('groupByCountry', val));
@@ -403,7 +635,7 @@ export const formLogicFn = (t) => {
                 this.notify(removed > 0 ? `已清理并去重 ${removed} 行冗余内容` : '输入格式已整洁，无重复链接', 'success');
             },
 
-            async previewNodes() {
+            async previewNodes(preserveTableState = false) {
                 if (!this.input || !this.input.trim()) return;
                 this.previewLoading = true;
                 try {
@@ -420,7 +652,11 @@ export const formLogicFn = (t) => {
                         throw new Error(await response.text());
                     }
                     this.previewData = await response.json();
-                    this.showPreviewNodesTable = false;
+                    if (!preserveTableState) {
+                        this.showPreviewNodesTable = false;
+                        this.nodeSearchQuery = '';
+                        this.selectedSourceFilter = 0;
+                    }
                 } catch (error) {
                     this.validationMessage = error?.message || '预览失败';
                     this.notify(this.validationMessage, 'error');
@@ -429,21 +665,353 @@ export const formLogicFn = (t) => {
                 }
             },
 
-            openQrModal(title, url) {
-                if (!url) return;
-                this.qrModalTitle = title;
-                this.qrModalUrl = url;
-                if (typeof window.qrcode === 'function') {
+            getSourceSnippet(src) {
+                if (!src || !this.input) return '';
+                const lines = this.input.split(/\r?\n/);
+                const rawLine = (lines[(src.startLine || 1) - 1] || '').trim();
+                if (!rawLine) return `第 ${src.startLine} 行`;
+                if (src.kind === 'remote') {
                     try {
-                        const qr = window.qrcode(0, 'M');
-                        qr.addData(url);
-                        qr.make();
-                        this.qrSvgHtml = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
-                    } catch (e) {
-                        this.qrSvgHtml = '';
+                        const u = new URL(rawLine);
+                        const shortPath = u.pathname.length > 20 ? `${u.pathname.slice(0, 20)}…` : u.pathname;
+                        return `${u.hostname}${shortPath}`;
+                    } catch {
+                        return rawLine.slice(0, 36);
                     }
                 }
+                const hashIdx = rawLine.lastIndexOf('#');
+                if (hashIdx > 0 && hashIdx < rawLine.length - 1) {
+                    try {
+                        return decodeURIComponent(rawLine.slice(hashIdx + 1).trim());
+                    } catch {
+                        return rawLine.slice(hashIdx + 1).trim();
+                    }
+                }
+                const eqIdx = rawLine.indexOf('=');
+                if (src.kind === 'surgeLine' && eqIdx > 0) {
+                    return rawLine.slice(0, eqIdx).trim();
+                }
+                return rawLine.length > 36 ? `${rawLine.slice(0, 36)}…` : rawLine;
+            },
+
+            getRemovableProblemSources(includeInfoOnly = true) {
+                const list = this.previewData?.sources || [];
+                return list.filter(s => s.status === 'failed' || (includeInfoOnly && s.status === 'info_only'));
+            },
+
+            getFilteredPreviewNodes() {
+                const list = this.previewData?.nodes || [];
+                const q = (this.nodeSearchQuery || '').trim().toLowerCase();
+                const srcFilter = Number(this.selectedSourceFilter) || 0;
+                return list.filter(node => {
+                    if (srcFilter > 0 && node.sourceIndex !== srcFilter) return false;
+                    if (!q) return true;
+                    return (
+                        (node.name || '').toLowerCase().includes(q) ||
+                        (node.protocol || '').toLowerCase().includes(q) ||
+                        (node.region || '').toLowerCase().includes(q)
+                    );
+                });
+            },
+
+            removeLineRanges(ranges, successMessage, preserveTableState = false) {
+                if (!Array.isArray(ranges) || ranges.length === 0 || !this.input) return;
+                const lines = this.input.split(/\r?\n/);
+                const dropSet = new Set();
+                for (const r of ranges) {
+                    const start = Math.max(1, Number(r.startLine) || 0);
+                    const end = Math.min(lines.length, Number(r.endLine) || start);
+                    if (!start || end < start) continue;
+                    for (let ln = start; ln <= end; ln++) dropSet.add(ln);
+                }
+                if (dropSet.size === 0) return;
+                const nextLines = lines.filter((_, idx) => !dropSet.has(idx + 1));
+                this.input = nextLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+                this.selectedSourceFilter = 0;
+                this.notify(successMessage || `已精准移除 ${dropSet.size} 行失效配置`, 'success');
+                if (this.input.trim() && typeof fetch === 'function') {
+                    Promise.resolve().then(() => this.previewNodes(preserveTableState));
+                }
+            },
+
+            removeProblemSources(includeInfoOnly = true) {
+                const targets = this.getRemovableProblemSources(includeInfoOnly);
+                if (!targets.length) return;
+                this.removeLineRanges(
+                    targets.map(s => ({ startLine: s.startLine, endLine: s.endLine })),
+                    `已一键剔除 ${targets.length} 个失效/到期输入源，可重新转换并更新固定短链`
+                );
+            },
+
+            removeSingleSource(src) {
+                if (!src || !src.startLine) return;
+                const label = this.getSourceSnippet(src) || `来源 #${src.index}`;
+                this.removeLineRanges(
+                    [{ startLine: src.startLine, endLine: src.endLine }],
+                    `已从输入源移除「${label}」`
+                );
+            },
+
+            removeSingleNode(node) {
+                if (!node) return;
+                if (node.removableSingle && node.startLine) {
+                    this.removeLineRanges(
+                        [{ startLine: node.startLine, endLine: node.endLine }],
+                        `已移除手工节点「${node.name}」`,
+                        true
+                    );
+                } else if (node.sourceIndex) {
+                    this.selectedSourceFilter = node.sourceIndex;
+                    this.notify(`该节点来自输入源 #${node.sourceIndex}（远程订阅/节点块），可在上方按源整条移除，或由客户端测速自动剔除`, 'info');
+                }
+            },
+
+            getClientSchemePrefix(fieldKey, variant = '') {
+                if (fieldKey === 'clash') {
+                    if (variant === 'mihomo') return 'mihomo://install-config?url=';
+                    if (variant === 'flclash') return 'flclash://install-config?url=';
+                    return 'clash://install-config?url=';
+                }
+                if (fieldKey === 'singbox') return 'sing-box://import-remote-profile?url=';
+                if (fieldKey === 'surge') return 'surge:///install-config?url=';
+                return '';
+            },
+
+            async ensureBestLinkForField(fieldKey) {
+                if (this.shortenedLinks && this.shortenedLinks[fieldKey]) {
+                    return this.shortenedLinks[fieldKey];
+                }
+                const rawUrl = this.generatedLinks ? this.generatedLinks[fieldKey] : '';
+                if (!rawUrl) return '';
+                if (!this.shortenedLinks && !this.shortening) {
+                    try {
+                        await this.shortenLinks(true);
+                    } catch {
+                        // Fall back to rawUrl when KV shortener is unavailable.
+                    }
+                }
+                return (this.shortenedLinks && this.shortenedLinks[fieldKey]) || rawUrl;
+            },
+
+            async importToClient(fieldKey, variant = '') {
+                const targetUrl = await this.ensureBestLinkForField(fieldKey);
+                if (!targetUrl) return;
+                const schemePrefix = this.getClientSchemePrefix(fieldKey, variant);
+                if (!schemePrefix) return;
+                const profileName = (this.customShortCode || 'Xuker').trim();
+                const nameParam = fieldKey === 'clash' ? `&name=${encodeURIComponent(profileName)}` : '';
+                const deepLink = `${schemePrefix}${encodeURIComponent(targetUrl)}${nameParam}`;
+                if (typeof window !== 'undefined' && window.location) {
+                    window.location.href = deepLink;
+                }
+                this.notify('正在唤起本地客户端导入订阅…', 'success');
+            },
+
+            renderQrPayloadSvg(payload) {
+                if (!payload) return '';
+                if (typeof window !== 'undefined' && typeof window.qrcode === 'function' && payload.length <= 900) {
+                    try {
+                        const qr = window.qrcode(0, payload.length > 220 ? 'L' : 'M');
+                        qr.addData(payload);
+                        qr.make();
+                        return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+                    } catch {
+                        // Fall through to full V1-V40 offline SVG encoder.
+                    }
+                }
+                return buildOfflineQrSvg(payload);
+            },
+
+            updateQrModalMode(mode) {
+                this.qrModalMode = mode;
+                const baseUrl = this.qrModalBaseUrl;
+                if (!baseUrl) return;
+                let finalPayload = baseUrl;
+                if (mode !== 'raw') {
+                    const prefix = this.getClientSchemePrefix(this.qrModalFieldKey, mode === 'scheme' ? '' : mode);
+                    if (prefix) {
+                        const profileName = (this.customShortCode || 'Xuker').trim();
+                        const nameParam = this.qrModalFieldKey === 'clash' ? `&name=${encodeURIComponent(profileName)}` : '';
+                        finalPayload = `${prefix}${encodeURIComponent(baseUrl)}${nameParam}`;
+                    }
+                }
+                this.qrModalUrl = finalPayload;
+                this.qrSvgHtml = this.renderQrPayloadSvg(finalPayload);
+            },
+
+            async openQrModal(title, urlOrFieldKey, explicitFieldKey = '') {
+                const isKey = Boolean(this.generatedLinks && this.generatedLinks[urlOrFieldKey]);
+                const fieldKey = explicitFieldKey || (isKey ? urlOrFieldKey : 'clash');
+                const baseUrl = isKey ? await this.ensureBestLinkForField(fieldKey) : urlOrFieldKey;
+                if (!baseUrl) return;
+                this.qrModalTitle = title;
+                this.qrModalFieldKey = fieldKey;
+                this.qrModalBaseUrl = baseUrl;
                 this.qrModalOpen = true;
+                this.updateQrModalMode('raw');
+            },
+
+            downloadQrSvg() {
+                if (!this.qrSvgHtml) return;
+                const blob = new Blob([this.qrSvgHtml], { type: 'image/svg+xml;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `xuker-${this.qrModalFieldKey || 'sub'}-qr.svg`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 500);
+                this.notify('已下载二维码 SVG', 'success');
+            },
+
+            getLocalClashHeaders() {
+                const headers = { 'Content-Type': 'application/json' };
+                const secret = (this.localClashSecret || '').trim();
+                if (secret) headers.Authorization = `Bearer ${secret}`;
+                return headers;
+            },
+
+            getNormalizedClashApiBase() {
+                let raw = (this.localClashApiUrl || 'http://127.0.0.1:9090').trim().replace(/\/+$/, '');
+                if (!/^https?:\/\//i.test(raw)) raw = `http://${raw}`;
+                this.localClashApiUrl = raw;
+                if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+                    localStorage.setItem('xukerLocalClashApi', raw);
+                    localStorage.setItem('xukerLocalClashSecret', this.localClashSecret || '');
+                }
+                return raw;
+            },
+
+            async connectLocalClash() {
+                this.localClashConnecting = true;
+                const base = this.getNormalizedClashApiBase();
+                const headers = this.getLocalClashHeaders();
+                try {
+                    const verRes = await fetch(`${base}/version`, { headers });
+                    if (!verRes.ok) {
+                        throw new Error(`HTTP ${verRes.status}${verRes.status === 401 ? '（Secret 密钥不匹配）' : ''}`);
+                    }
+                    const verData = await verRes.json();
+                    const cfgRes = await fetch(`${base}/configs`, { headers });
+                    const cfgData = cfgRes.ok ? await cfgRes.json() : {};
+                    this.localClashConnected = true;
+                    this.localClashMode = String(cfgData.mode || 'rule');
+                    this.localClashStatusText = `${verData.meta ? 'Mihomo' : 'Clash'} ${verData.version || ''} · 模式: ${this.localClashMode} · 端口: ${cfgData['mixed-port'] || '-'}`;
+                    this.notify('已成功连接本地 Clash 控制接口', 'success');
+                } catch (error) {
+                    this.localClashConnected = false;
+                    this.localClashStatusText = `连接失败：${error?.message || '请确认客户端已开启外部控制端口 (如 127.0.0.1:9090)'}`;
+                    this.notify(this.localClashStatusText, 'error');
+                } finally {
+                    this.localClashConnecting = false;
+                }
+            },
+
+            async pushConfigToLocalClash() {
+                if (!this.input || !this.input.trim()) {
+                    this.notify('请先输入订阅或节点', 'error');
+                    return;
+                }
+                this.localClashPushing = true;
+                try {
+                    if (!this.generatedLinks) {
+                        await this.submitForm();
+                    }
+                    const clashUrl = this.generatedLinks?.clash;
+                    if (!clashUrl) throw new Error('未能生成 Clash 订阅地址');
+                    const yamlRes = await fetch(clashUrl);
+                    if (!yamlRes.ok) throw new Error(`拉取聚合 YAML 失败 (HTTP ${yamlRes.status})`);
+                    const yamlPayload = await yamlRes.text();
+                    const base = this.getNormalizedClashApiBase();
+                    const pushRes = await fetch(`${base}/configs?force=true`, {
+                        method: 'PUT',
+                        headers: this.getLocalClashHeaders(),
+                        body: JSON.stringify({ payload: yamlPayload })
+                    });
+                    if (!pushRes.ok) throw new Error(`内核拒绝加载 (HTTP ${pushRes.status})`);
+                    this.localClashConnected = true;
+                    this.notify('已将聚合配置直接推送至本地 Clash 内核热加载生效！', 'success');
+                    await this.connectLocalClash();
+                } catch (error) {
+                    this.notify(`推送失败：${error?.message || '请检查本地 Clash 外部控制设置'}`, 'error');
+                } finally {
+                    this.localClashPushing = false;
+                }
+            },
+
+            async probeNodesViaLocalClash() {
+                if (!this.previewData?.nodes?.length) {
+                    await this.previewNodes(true);
+                }
+                const nodes = this.previewData?.nodes || [];
+                if (!nodes.length) return;
+                this.localClashProbing = true;
+                this.showPreviewNodesTable = true;
+                const base = this.getNormalizedClashApiBase();
+                const headers = this.getLocalClashHeaders();
+                try {
+                    const prxRes = await fetch(`${base}/proxies`, { headers });
+                    if (!prxRes.ok) throw new Error(`无法读取本地 Clash 节点池 (HTTP ${prxRes.status})`);
+                    const prxData = await prxRes.json();
+                    const loadedMap = prxData?.proxies || {};
+                    const nextDelays = { ...this.nodeDelayMap };
+                    let missingInClient = 0;
+                    const targets = nodes.filter(n => {
+                        if (!n.isInfoHint && loadedMap[n.name]) return true;
+                        if (!n.isInfoHint) missingInClient++;
+                        return false;
+                    });
+                    if (targets.length === 0) {
+                        this.localClashModalOpen = true;
+                        throw new Error('本地 Clash 尚未加载当前节点池，请先在弹窗中导入订阅或点击「直推热加载」后再测活');
+                    }
+                    const testUrl = encodeURIComponent('https://www.gstatic.com/generate_204');
+                    for (let i = 0; i < targets.length; i += 5) {
+                        const batch = targets.slice(i, i + 5);
+                        await Promise.all(batch.map(async (nd) => {
+                            nextDelays[nd.name] = 'testing';
+                            this.nodeDelayMap = { ...nextDelays };
+                            try {
+                                const r = await fetch(`${base}/proxies/${encodeURIComponent(nd.name)}/delay?url=${testUrl}&timeout=4000`, { headers });
+                                if (!r.ok) {
+                                    nextDelays[nd.name] = -1;
+                                } else {
+                                    const d = await r.json();
+                                    nextDelays[nd.name] = typeof d.delay === 'number' && d.delay > 0 ? d.delay : -1;
+                                }
+                            } catch {
+                                nextDelays[nd.name] = -1;
+                            }
+                            this.nodeDelayMap = { ...nextDelays };
+                        }));
+                    }
+                    this.localClashConnected = true;
+                    const deadCount = Object.values(nextDelays).filter(v => v === -1).length;
+                    const msg = `本机 Clash 实测完成：${targets.length - deadCount} 个连通，${deadCount} 个超时不通` +
+                        (missingInClient > 0 ? `（另有 ${missingInClient} 个新节点尚未导入客户端）` : '');
+                    this.notify(msg, deadCount > 0 ? 'info' : 'success');
+                } catch (error) {
+                    this.notify(error?.message || '连接本地 Clash 测活失败', 'error');
+                } finally {
+                    this.localClashProbing = false;
+                }
+            },
+
+            getDeadRemovableNodes() {
+                const nodes = this.previewData?.nodes || [];
+                return nodes.filter(n => n.removableSingle && n.startLine && this.nodeDelayMap[n.name] === -1);
+            },
+
+            removeDeadProbedNodes() {
+                const deadNodes = this.getDeadRemovableNodes();
+                if (!deadNodes.length) return;
+                this.removeLineRanges(
+                    deadNodes.map(n => ({ startLine: n.startLine, endLine: n.endLine })),
+                    `已一键剔除 ${deadNodes.length} 个本机实测超时的手工死节点`,
+                    true
+                );
+                this.nodeDelayMap = {};
             },
 
             toggleAccordion(section) {
@@ -704,11 +1272,13 @@ export const formLogicFn = (t) => {
                 }
             },
 
-            async shortenLinks() {
+            async shortenLinks(silent = false) {
                 if (this.shortenedLinks) {
-                    this.notify(window.APP_TRANSLATIONS.alreadyShortened, 'info');
-                    if (typeof window.document === 'undefined' && typeof alert === 'function') {
-                        alert(window.APP_TRANSLATIONS.alreadyShortened);
+                    if (!silent) {
+                        this.notify(window.APP_TRANSLATIONS.alreadyShortened, 'info');
+                        if (typeof window.document === 'undefined' && typeof alert === 'function') {
+                            alert(window.APP_TRANSLATIONS.alreadyShortened);
+                        }
                     }
                     return;
                 }

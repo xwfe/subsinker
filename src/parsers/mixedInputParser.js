@@ -23,27 +23,40 @@ export function splitMixedInput(input) {
     const trimmed = input.trim();
     if (!trimmed) return [];
 
+    const rawLines = input.split(/\r?\n/);
+
     // Fast path: the entire input is already a valid single config document.
     const direct = parseSubscriptionContent(trimmed);
     if (direct && typeof direct === 'object' && direct.type) {
-        return [{ kind: 'configDoc', raw: trimmed, parsed: direct }];
+        let firstLine = 1;
+        let lastLine = rawLines.length;
+        while (firstLine <= lastLine && !rawLines[firstLine - 1].trim()) firstLine++;
+        while (lastLine >= firstLine && !rawLines[lastLine - 1].trim()) lastLine--;
+        return [{ kind: 'configDoc', raw: trimmed, parsed: direct, startLine: firstLine, endLine: lastLine }];
     }
 
-    const lines = trimmed.split(/\r?\n/);
     const segments = [];
     let yamlBuffer = [];
+    let yamlStartLine = 0;
+    let yamlEndLine = 0;
 
     const flushYamlBuffer = () => {
         if (yamlBuffer.length === 0) return;
         const rawBlock = yamlBuffer.join('\n');
+        const startLine = yamlStartLine;
+        const endLine = yamlEndLine;
         yamlBuffer = [];
+        yamlStartLine = 0;
+        yamlEndLine = 0;
         const normalizedYaml = /^\s*proxies\s*:/i.test(rawBlock)
             ? rawBlock
             : `proxies:\n${rawBlock.split('\n').map(line => `  ${line}`).join('\n')}`;
-        segments.push({ kind: 'yamlBlock', raw: normalizedYaml });
+        segments.push({ kind: 'yamlBlock', raw: normalizedYaml, startLine, endLine });
     };
 
-    for (const rawLine of lines) {
+    for (let idx = 0; idx < rawLines.length; idx++) {
+        const rawLine = rawLines[idx];
+        const lineNo = idx + 1;
         const line = rawLine.trim();
         if (!line) continue;
         if (line.startsWith('#') || line.startsWith('//') || line.startsWith(';')) {
@@ -54,35 +67,45 @@ export function splitMixedInput(input) {
             flushYamlBuffer();
             segments.push({
                 kind: REMOTE_URL_RE.test(line) ? 'remote' : 'uri',
-                raw: line
+                raw: line,
+                startLine: lineNo,
+                endLine: lineNo
             });
             continue;
         }
 
         if (SURGE_PROXY_LINE_RE.test(line)) {
             flushYamlBuffer();
-            segments.push({ kind: 'surgeLine', raw: line });
+            segments.push({ kind: 'surgeLine', raw: line, startLine: lineNo, endLine: lineNo });
             continue;
         }
 
         if (/^(-\s*)?\{.*\}\s*,?\s*$/.test(line)) {
             flushYamlBuffer();
-            segments.push({ kind: 'inlineObject', raw: line.replace(/,\s*$/, '') });
+            segments.push({
+                kind: 'inlineObject',
+                raw: line.replace(/,\s*$/, ''),
+                startLine: lineNo,
+                endLine: lineNo
+            });
             continue;
         }
 
         if (YAML_BLOCK_START_RE.test(line)) {
+            if (yamlBuffer.length === 0) yamlStartLine = lineNo;
+            yamlEndLine = lineNo;
             yamlBuffer.push(rawLine);
             continue;
         }
 
         if (yamlBuffer.length > 0 && (/^\s+\S/.test(rawLine) || /^-\s+/.test(line))) {
+            yamlEndLine = lineNo;
             yamlBuffer.push(rawLine);
             continue;
         }
 
         flushYamlBuffer();
-        segments.push({ kind: 'raw', raw: line });
+        segments.push({ kind: 'raw', raw: line, startLine: lineNo, endLine: lineNo });
     }
 
     flushYamlBuffer();
