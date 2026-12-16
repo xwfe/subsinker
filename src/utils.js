@@ -382,13 +382,18 @@ export const COUNTRY_DATA = {
 };
 
 export function parseCountryFromNodeName(nodeName) {
+	if (!nodeName || typeof nodeName !== 'string') return null;
 	// Build patterns sorted by length descending so longer aliases match first
 	// (e.g. "Indonesia" before "India", "United States" before "US").
-	// Short aliases (<=3 chars, all ASCII, e.g. US, UK, HK) get \b word boundaries
-	// to prevent false positives like "plus" matching "US".
-	const allEntries = Object.values(COUNTRY_DATA).flatMap(c =>
-		c.aliases.map(alias => ({ alias, escaped: alias.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&') }))
-	);
+	// Include each country's flag emoji so names like "🇯🇵 东京 01" classify as JP.
+	const allEntries = Object.entries(COUNTRY_DATA).flatMap(([code, c]) => {
+		const tokens = c.emoji ? [...c.aliases, c.emoji] : c.aliases;
+		return tokens.map(alias => ({
+			code,
+			alias,
+			escaped: alias.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')
+		}));
+	});
 	allEntries.sort((a, b) => b.alias.length - a.alias.length);
 
 	const patterns = allEntries.map(({ alias, escaped }) => {
@@ -402,11 +407,10 @@ export function parseCountryFromNodeName(nodeName) {
 	const match = nodeName.match(regex);
 
 	if (match) {
-		const matchedAlias = match[0];
-		for (const code in COUNTRY_DATA) {
-			if (COUNTRY_DATA[code].aliases.some(alias => alias.toLowerCase() === matchedAlias.toLowerCase())) {
-				return { code, ...COUNTRY_DATA[code] };
-			}
+		const matchedAlias = match[0].toLowerCase();
+		const hit = allEntries.find(entry => entry.alias.toLowerCase() === matchedAlias);
+		if (hit) {
+			return { code: hit.code, ...COUNTRY_DATA[hit.code] };
 		}
 	}
 

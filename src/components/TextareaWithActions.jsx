@@ -45,11 +45,14 @@ export const TextareaWithActions = (props) => {
     .join(' ');
 
   const highlightTextareaClass = [
-    'relative z-10 w-full px-3.5 py-3 bg-transparent border-0 focus:outline-none focus:ring-0 resize-y font-mono text-[13px] leading-relaxed text-transparent caret-slate-900 dark:caret-slate-100 placeholder-slate-400 dark:placeholder-slate-500 selection:bg-primary-500/25',
+    'block relative z-10 w-full px-3.5 py-3 bg-transparent border-0 focus:outline-none focus:ring-0 resize-y font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-words text-transparent caret-slate-900 dark:caret-slate-100 placeholder-slate-400 dark:placeholder-slate-500 selection:bg-primary-500/25',
     textareaClass
   ]
     .filter(Boolean)
     .join(' ');
+
+  const syncScrollExpr =
+    'const pre = $el.previousElementSibling; if (pre) { pre.scrollTop = $el.scrollTop; pre.scrollLeft = $el.scrollLeft; }';
 
   const renderActions = (actionsArray) =>
     actionsArray?.length
@@ -113,7 +116,6 @@ export const TextareaWithActions = (props) => {
         <div class="relative rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-[#0b101b] focus-within:bg-white dark:focus-within:bg-[#0d1320] focus-within:ring-2 focus-within:ring-primary-500/25 focus-within:border-primary-500 transition-all duration-150 overflow-hidden">
           <pre
             aria-hidden="true"
-            x-ref="highlightBackdrop"
             x-html={highlightExpr}
             class="pointer-events-none absolute inset-0 m-0 px-3.5 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-words overflow-hidden text-slate-800 dark:text-slate-200"
           ></pre>
@@ -121,10 +123,15 @@ export const TextareaWithActions = (props) => {
             id={id}
             name={name}
             placeholder={placeholder}
+            spellcheck="false"
+            autocapitalize="off"
+            autocomplete="off"
+            autocorrect="off"
             class={highlightTextareaClass}
             {...{
-              'x-on:scroll':
-                '$refs.highlightBackdrop && ($refs.highlightBackdrop.scrollTop = $el.scrollTop, $refs.highlightBackdrop.scrollLeft = $el.scrollLeft)'
+              'x-on:scroll': syncScrollExpr,
+              'x-on:input': syncScrollExpr,
+              'x-on:keyup': syncScrollExpr
             }}
             {...textareaBindings}
           ></textarea>

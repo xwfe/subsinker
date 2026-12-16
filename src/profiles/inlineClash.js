@@ -3,9 +3,15 @@ import { ProxyParser } from '../parsers/ProxyParser.js';
 import { convertSurgeProxyToObject } from '../parsers/convertSurgeProxyToObject.js';
 import { parseInlineProxyObject, splitMixedInput } from '../parsers/mixedInputParser.js';
 import { parseSubscriptionContent } from '../parsers/subscription/subscriptionContentParser.js';
-import { decodeBase64 } from '../utils.js';
+import { decodeBase64, parseCountryFromNodeName } from '../utils.js';
+import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
 import { ClashConfigBuilder } from '../builders/ClashConfigBuilder.js';
-import { buildProxyFingerprint, isValidProxyNode } from '../builders/helpers/proxyHelpers.js';
+import {
+    buildProxyFingerprint,
+    filterProxiesByOptions,
+    isInfoHintNodeName,
+    isValidProxyNode
+} from '../builders/helpers/proxyHelpers.js';
 import { InvalidConfigError, ServiceError } from '../services/errors.js';
 
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -108,13 +114,15 @@ function normalizeClashProxyCandidate(candidate) {
 }
 
 async function parseNodes(text) {
-    let content = text.trim();
+    let content = stripCommentsPreservingLines(text).trim();
     // Decode the envelope, never percent-decode an entire URI (passwords may
     // intentionally contain encoded @, ?, or # characters).
     if (/^[A-Za-z0-9+/_=\s-]+$/.test(content) && !content.includes('://')) {
         const compact = content.replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/');
         if (compact.length % 4 !== 1) {
-            content = decodeBase64(compact + '='.repeat((4 - compact.length % 4) % 4));
+            content = stripCommentsPreservingLines(
+                decodeBase64(compact + '='.repeat((4 - compact.length % 4) % 4))
+            ).trim();
         }
     }
     let object;
@@ -189,10 +197,19 @@ async function normalizeSource(text) {
         if (/[\r\n,]/.test(original)) {
             continue;
         }
-        if (names.has(original)) throw new InvalidConfigError('同一来源存在重名节点，请先在来源中消除歧义。');
-        // Keep original node names intact so users can trace nodes directly back to their origin.
-        names.set(original, original);
-        proxy.name = original;
+        if (names.has(original)) {
+            let suffix = 2;
+            let candidateName = `${original} ${suffix}`;
+            while (names.has(candidateName)) {
+                suffix++;
+                candidateName = `${original} ${suffix}`;
+            }
+            names.set(candidateName, candidateName);
+            proxy.name = candidateName;
+        } else {
+            names.set(original, original);
+            proxy.name = original;
+        }
         proxy.port = Number(proxy.port);
         proxies.push(proxy);
     }
@@ -205,8 +222,6 @@ async function normalizeSource(text) {
         if (target) {
             proxy['dialer-proxy'] = target;
         } else if (upstreamGroupNames.has(dp)) {
-            // Upstream airport proxy-groups are stripped in pure-node mode; clear group-level
-            // dialer-proxy so client-side override scripts can attach their own relay group.
             delete proxy['dialer-proxy'];
             strippedGroupDialers++;
         } else {
@@ -216,30 +231,80 @@ async function normalizeSource(text) {
     return { proxies, strippedGroupDialers };
 }
 
-/**
- * Deduplicate identical proxy endpoints across sources while keeping any node
- * that is explicitly targeted by an intra-source dialer-proxy chain.
- */
-function deduplicateInlineBatches(sourceBatches) {
-    const seenFingerprints = new Set();
+function filterBatchPreservingDialerTargets(batch, filterOptions) {
+    const { proxies: filtered, filteredInfoCount, excludedCount } = filterProxiesByOptions(batch, filterOptions);
+    if (filtered.length === batch.length) {
+        return { proxies: batch, filteredInfoCount: 0, excludedCount: 0 };
+    }
+    const neededDialers = new Set(filtered.map(p => p?.['dialer-proxy']).filter(Boolean));
+    if (neededDialers.size === 0) {
+        return { proxies: filtered, filteredInfoCount, excludedCount };
+    }
+    const survivedSet = new Set(filtered);
+    const rescued = batch.filter(p => survivedSet.has(p) || neededDialers.has(p.name));
+    return { proxies: rescued, filteredInfoCount, excludedCount };
+}
+
+function deduplicateInlineBatches(sourceBatches, { enabled = true } = {}) {
+    if (!enabled) {
+        return {
+            batches: sourceBatches.filter(b => Array.isArray(b) && b.length > 0),
+            dedupedCount: 0
+        };
+    }
+
+    const seenByFp = new Map();
     let dedupedCount = 0;
     const batches = [];
 
-    for (const batch of sourceBatches) {
+    for (let bIdx = 0; bIdx < sourceBatches.length; bIdx++) {
+        const batch = sourceBatches[bIdx];
         const referencedInBatch = new Set(
             batch.map(p => p?.['dialer-proxy']).filter(Boolean)
         );
         const kept = [];
         for (const proxy of batch) {
             const fp = buildProxyFingerprint(proxy);
-            if (fp && !referencedInBatch.has(proxy.name)) {
-                if (seenFingerprints.has(fp)) {
-                    dedupedCount++;
-                    continue;
-                }
-                seenFingerprints.add(fp);
+            if (!fp || referencedInBatch.has(proxy.name)) {
+                kept.push(proxy);
+                continue;
             }
+            const isInfo = isInfoHintNodeName(proxy.name);
+            const regionCode = isInfo ? '' : (parseCountryFromNodeName(proxy.name)?.code || '');
+            const bucket = seenByFp.get(fp);
+
+            if (!bucket) {
+                const slot = { batchRef: kept, idx: kept.length, isInfo, regionCode };
+                kept.push(proxy);
+                seenByFp.set(fp, [slot]);
+                continue;
+            }
+
+            const infoSlot = !isInfo ? bucket.find(entry => entry.isInfo) : null;
+            if (infoSlot) {
+                infoSlot.batchRef[infoSlot.idx] = proxy;
+                infoSlot.isInfo = false;
+                infoSlot.regionCode = regionCode;
+                dedupedCount++;
+                continue;
+            }
+
+            if (isInfo) {
+                dedupedCount++;
+                continue;
+            }
+
+            const sameOrUnlabeledRegion = bucket.some(entry =>
+                !entry.isInfo && (!entry.regionCode || !regionCode || entry.regionCode === regionCode)
+            );
+            if (sameOrUnlabeledRegion) {
+                dedupedCount++;
+                continue;
+            }
+
+            const slot = { batchRef: kept, idx: kept.length, isInfo: false, regionCode };
             kept.push(proxy);
+            bucket.push(slot);
         }
         if (kept.length > 0) {
             batches.push(kept);
@@ -249,11 +314,6 @@ function deduplicateInlineBatches(sourceBatches) {
     return { batches, dedupedCount };
 }
 
-/**
- * Preserve every node's original name by default; only append a numeric suffix
- * when two separate sources define colliding node names, updating intra-source
- * dialer-proxy references in lockstep.
- */
 function disambiguateCrossSourceNames(sourceBatches) {
     const usedNames = new Set();
     const merged = [];
@@ -288,9 +348,10 @@ function disambiguateCrossSourceNames(sourceBatches) {
 }
 
 function resolveInlineSourceSegments(rawInput) {
-    const trimmed = (rawInput || '').trim();
+    const cleanedInput = stripCommentsPreservingLines(rawInput || '');
+    const trimmed = cleanedInput.trim();
     if (!trimmed) return [];
-    const rawLines = rawInput.split(/\r?\n/);
+    const rawLines = cleanedInput.split(/\r?\n/);
     let firstLine = 1;
     let lastLine = rawLines.length;
     while (firstLine <= lastLine && !rawLines[firstLine - 1].trim()) firstLine++;
@@ -322,7 +383,7 @@ function resolveInlineSourceSegments(rawInput) {
         // Mixed multi-source input is not a single YAML document.
     }
 
-    const segments = splitMixedInput(rawInput);
+    const segments = splitMixedInput(cleanedInput);
     if (segments.length === 1 && segments[0].kind === 'configDoc') {
         return [{ raw: trimmed, kind: 'configDoc', startLine: segments[0].startLine, endLine: segments[0].endLine }];
     }
@@ -343,19 +404,38 @@ function resolveInlineSourceSegments(rawInput) {
     return deduplicated;
 }
 
-async function runInlineCollection(input, { allowEmpty = false } = {}) {
+async function runInlineCollection(input, {
+    allowEmpty = false,
+    dedupe = true,
+    filterInfoNodes = false,
+    exclude = ''
+} = {}) {
     if (typeof input !== 'string' || new TextEncoder().encode(input).byteLength > MAX_BYTES) {
         throw new InvalidConfigError('输入为空或超过 2 MiB。');
     }
-    const trimmed = input.trim();
+    const rawTrimmed = input.trim();
+    const activeTrimmed = stripCommentsPreservingLines(input).trim();
+    if (rawTrimmed && !activeTrimmed) {
+        if (allowEmpty) {
+            return {
+                proxies: [],
+                warnings: ['当前输入仅包含注释内容，尚未启用有效订阅或节点。'],
+                dedupedCount: 0,
+                filteredInfoCount: 0,
+                excludedCount: 0,
+                results: [],
+                originMap: new WeakMap()
+            };
+        }
+        throw new InvalidConfigError('输入内容仅包含注释，请至少保留一条有效订阅或节点。');
+    }
     const sourceSegments = resolveInlineSourceSegments(input);
-    if (!trimmed || !sourceSegments.length || sourceSegments.length > MAX_NODES
+    if (!activeTrimmed || !sourceSegments.length || sourceSegments.length > MAX_NODES
         || sourceSegments.filter(seg => /^https?:\/\//i.test(seg.raw)).length > MAX_SOURCES) {
         throw new InvalidConfigError('最多支持 24 个远程订阅、4000 个节点。');
     }
     const results = [];
     const originMap = new WeakMap();
-    // Bound network fan-out and preserve source ordering for reproducible output.
     for (let start = 0; start < sourceSegments.length; start += 4) {
         results.push(...await Promise.all(sourceSegments.slice(start, start + 4).map(async (seg, offset) => {
             const index = start + offset + 1;
@@ -385,7 +465,6 @@ async function runInlineCollection(input, { allowEmpty = false } = {}) {
                     warning
                 };
             } catch (error) {
-                // Do not expose fetch errors: they may include a full credential URL.
                 const reason = error instanceof ServiceError ? error.message : '拉取或解析失败';
                 return {
                     index,
@@ -402,44 +481,56 @@ async function runInlineCollection(input, { allowEmpty = false } = {}) {
             throw new InvalidConfigError('合并后的节点数量超过 4000。');
         }
     }
-    const rawBatches = results.filter(result => Array.isArray(result.proxies)).map(result => result.proxies);
-    const { batches, dedupedCount } = deduplicateInlineBatches(rawBatches);
+
+    let filteredInfoCount = 0;
+    let excludedCount = 0;
+    const filteredBatches = [];
+    for (const result of results) {
+        if (!Array.isArray(result.proxies)) continue;
+        const { proxies: keptInBatch, filteredInfoCount: fi, excludedCount: ex } =
+            filterBatchPreservingDialerTargets(result.proxies, { filterInfoNodes, exclude });
+        filteredInfoCount += fi;
+        excludedCount += ex;
+        if (keptInBatch.length > 0) {
+            filteredBatches.push(keptInBatch);
+        }
+    }
+
+    const { batches, dedupedCount } = deduplicateInlineBatches(filteredBatches, { enabled: dedupe !== false });
     const proxies = disambiguateCrossSourceNames(batches);
     const warnings = results.flatMap(result => result.warning ? [result.warning] : []);
+    if (filteredInfoCount > 0) {
+        warnings.push(`已动态过滤 ${filteredInfoCount} 个套餐到期/流量提示占位节点。`);
+    }
+    if (excludedCount > 0) {
+        warnings.push(`已按排除规则屏蔽 ${excludedCount} 个指定节点。`);
+    }
     if (dedupedCount > 0) {
-        warnings.push(`已自动合并去重 ${dedupedCount} 个跨源重复节点。`);
+        warnings.push(`已自动合并去重 ${dedupedCount} 个连接参数完全相同的重复节点。`);
     }
     if (!allowEmpty && !proxies.length) {
         throw new ServiceError('没有可用节点，未生成替代配置。请检查订阅或节点来源。', 422);
     }
     if (proxies.length > MAX_NODES) throw new InvalidConfigError('合并后的节点数量超过 4000。');
-    return { proxies, warnings, dedupedCount, results, originMap };
+    return { proxies, warnings, dedupedCount, filteredInfoCount, excludedCount, results, originMap };
 }
 
-export async function collectInlineProxies(input) {
-    const { proxies, warnings, dedupedCount } = await runInlineCollection(input, { allowEmpty: false });
-    return { proxies, warnings, dedupedCount };
+export async function collectInlineProxies(input, options = {}) {
+    const { proxies, warnings, dedupedCount, filteredInfoCount, excludedCount } =
+        await runInlineCollection(input, { allowEmpty: false, ...options });
+    return { proxies, warnings, dedupedCount, filteredInfoCount, excludedCount };
 }
 
-export async function inspectInlineSources(input) {
-    return runInlineCollection(input, { allowEmpty: true });
+export async function inspectInlineSources(input, options = {}) {
+    return runInlineCollection(input, { allowEmpty: true, ...options });
 }
 
-/**
- * Build a pure, network-clean Clash/Mihomo node-pool document (`inline` mode).
- * Why:
- * - Strips upstream DNS, TUN, listeners, ports, and provider bloat.
- * - Emits only a single static `select` group (`🚀 全部节点`) without background `url-test`
- *   groups, so raw profiles load cleanly in Mihomo AND client-side override scripts
- *   (even with `keepSubGroups: true`) replace it cleanly with zero leftover duplicate groups.
- * - Accepts legacy `smart` query values as a backwards-compatible alias for `inline`
- *   so previously published KV short links continue serving clean node pools.
- */
-export async function buildClashProfile(input, mode = 'inline') {
+export async function buildClashProfile(input, mode = 'inline', options = {}) {
     if (!['inline', 'smart'].includes(mode)) {
         throw new InvalidConfigError('未知的 Clash 生成模式。');
     }
-    const { proxies, warnings, dedupedCount } = await collectInlineProxies(input);
+    const { proxies, warnings, dedupedCount, filteredInfoCount, excludedCount } =
+        await collectInlineProxies(input, options);
     const proxyNames = proxies.map(p => p.name);
     const config = {
         mode: 'rule',
@@ -454,12 +545,14 @@ export async function buildClashProfile(input, mode = 'inline') {
         rules: ['MATCH,🚀 全部节点']
     };
     validateReferences(config);
-    const comment = '# Clean inline node pool; DNS/TUN/ports/rules are delegated to client local overrides.\n';
-    const notices = warnings.map(warning => `# Source notice: ${warning}\n`).join('');
+    const comment = '# 纯净内联节点池；DNS / TUN / 端口 / 分流规则均交由客户端本地覆写脚本接管。\n';
+    const notices = warnings.map(warning => `# 来源提示：${warning}\n`).join('');
     return {
         config,
         warnings,
         dedupedCount,
+        filteredInfoCount,
+        excludedCount,
         yaml: comment + notices + yaml.dump(config, { noRefs: true }),
         mode: 'inline',
         nodeCount: proxies.length

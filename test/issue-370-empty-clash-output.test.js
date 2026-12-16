@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import yaml from 'js-yaml';
 import { ClashConfigBuilder } from '../src/builders/ClashConfigBuilder.js';
-import { fetchSubscriptionWithFormat } from '../src/parsers/subscription/httpSubscriptionFetcher.js';
+import { fetchSubscriptionWithFormat, isSafeRemoteSubscriptionUrl } from '../src/parsers/subscription/httpSubscriptionFetcher.js';
 import { encodeBase64 } from '../src/utils.js';
 
 const plainClashYaml = `proxies:
@@ -57,6 +57,22 @@ describe('Issues #370/#373/#277 - remote subscription decode and empty Clash out
         expect(result.format).toBe('clash');
         expect(result.content).toBe(plainClashYaml.trim());
         expect(result.content).toContain('HK-Plain');
+    });
+
+    it('blocks SSRF loopback, private LAN, and URL-embedded credential targets before fetching', async () => {
+        const spy = vi.fn();
+        vi.stubGlobal('fetch', spy);
+
+        expect(isSafeRemoteSubscriptionUrl('http://127.0.0.1:9090/configs')).toBe(false);
+        expect(isSafeRemoteSubscriptionUrl('https://192.168.1.1/sub')).toBe(false);
+        expect(isSafeRemoteSubscriptionUrl('https://169.254.169.254/latest/meta-data')).toBe(false);
+        expect(isSafeRemoteSubscriptionUrl('https://localhost/sub')).toBe(false);
+        expect(isSafeRemoteSubscriptionUrl('https://user:pass@example.com/sub')).toBe(false);
+        expect(isSafeRemoteSubscriptionUrl('https://sub.example.com/api/v1/client/subscribe?token=abc')).toBe(true);
+
+        expect(await fetchSubscriptionWithFormat('http://127.0.0.1:9090/configs')).toBeNull();
+        expect(await fetchSubscriptionWithFormat('https://10.0.0.8/sub')).toBeNull();
+        expect(spy).not.toHaveBeenCalled();
     });
 
     it('uses a plain Clash subscription URL as provider instead of emitting empty url-test groups', async () => {

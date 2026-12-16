@@ -1,31 +1,35 @@
 # Xuker
 
-多协议异构代理订阅聚合与转换引擎。支持将多个远程机场订阅、单节点分享链接与不同客户端的配置片段自由混贴，合并为一份干净的订阅地址，并**默认保留原始节点名称以便溯源**。
+多协议异构代理订阅聚合与转换引擎（默认全中文界面与策略组）。支持将多个远程机场订阅、单节点分享链接与不同客户端的配置片段自由混贴，合并为一份干净的订阅地址，并**默认保留原始节点名称以便溯源**。
 
-同一套代码可运行在 Cloudflare Workers、Node.js、Docker 与 Vercel 上，内置私有管理鉴权与固定短链原址更新能力。
+同一套代码可运行在 Cloudflare Workers、Node.js、Docker 与 Vercel 上，内置多重防爆破安全登录页、无损深层指纹去重、动态失效过滤、本地 Clash 直连测活与固定短链原址更新能力。
 
 ## 核心能力
 
-- **异构多源自由混贴**：同一个输入框内可同时粘贴多条 `https://` 远程订阅、单节点 URI、独立 Base64 订阅块、Clash YAML 节点片段、Sing-Box JSON 出站对象与 Surge 节点行。
-- **保留原始节点名好溯源**：合并后维持节点原有名称不变，方便直接识别来源机场或自建机器；仅当不同来源出现同名节点冲突时自动追加 ` 2`、` 3` 消歧。
-- **固定短链原址更新**：四种客户端格式共享一次 KV 写入，生成固定短链导入客户端后，后续增删节点沿用同一短链代码重新发布即可，客户端无需重新绑订阅。
-- **脱敏预览与兼容诊断**：内置合并节点概览面板，实时统计有效节点数、协议分布、地区分布与跨端兼容提示，不回显服务器 IP、密码或订阅 Token。
-- **私有安全边界**：开启 `PRIVATE_MODE=true` 后，管理页与转换/预览/写入接口强制 Basic 认证与同源校验；只读短链 `/c/:code` 等供客户端免密拉取，不暴露上游原始订阅凭据。
+- **异构多源语法高亮与传统单行/多行注释（默认中文）**：全站编辑区域（主输入源工作台、动态屏蔽节点规则框、基础配置模板与自定义 JSON 规则框）内置实时词法级语法高亮，原生支持 `#`、`//`、`;` 单行/行尾注释与 `/* ... */` 多行块注释（快捷键 `⌘/` 或 `Ctrl+/` 切换单行注释，`Shift+Alt+A` 或 `⌘⇧/` 切换多行块注释），可随时将停用订阅或备用节点注释归档且不偏移行号定位。
+- **无损深层指纹去重与原始名称溯源**：完整比对全协议握手与路由参数（含 Reality `public-key`/`short-id`、SSR `protocol-param`/`obfs-param`、Hysteria2 `obfs`/`ports`、HTTP 自定义 `headers`、WireGuard 隧道 IP/`reserved` 等），自动防止「流量/到期提示假节点」吞噬真节点并保留跨地区 Anycast 标签；也可随时关闭去重开关保留 100% 原始条目。
+- **动态与交互式双层失效清理**：
+  - **短链拉取动态清理**：客户端每次刷新固定短链时自动跳过失联/超时的单个坏订阅源，并按短链保存的开关**实时剥离套餐到期/流量提示假节点**（`filter_info_nodes=true`）及**屏蔽名单内的失效节点**（`exclude`）；
+  - **工作台实测精准剔除**：预览面板支持一键剔除失联或已到期的输入源；直连本地 Clash / Mihomo 控制接口（`127.0.0.1:9090` / `:9097`）并发实测真实握手延迟后，支持一键删除手工死节点并将远程订阅内部的死节点自动加入动态屏蔽名单。
+- **自动短链唤起与纯离线多模式二维码**：点击客户端导入或二维码时自动生成固定短链防长 URL 截断；内置零外部请求的纯离线矢量二维码生成器，支持「App 内扫订阅直链」与「系统相机扫码唤起 `clash://` / `flclash://` / `mihomo://`」双模式切换及 SVG 下载。
+- **多重防爆破私有工作台**：开启 `PRIVATE_MODE=true` 后提供专属中文 Web 登录页（本机 30 天免输密码 `HttpOnly` 签名会话，零浏览器原生弹窗、零 KV 额度消耗），内置纯矢量图形算术验证码、浏览器 WebCrypto SHA-256 算力证明（PoW）、单次防重放、蜜罐防爬与 IP 5 次失败自动锁定冷却（可选叠加 Cloudflare Turnstile）；客户端只读短链 `/c/:code` 免密直出且不暴露上游订阅 URL。
 
 ## 支持矩阵
 
 | 维度 | 支持范围 |
 | --- | --- |
 | **输入协议 URI** | `vless`、`vmess`、`hy2` / `hysteria2`、`hysteria` (v1)、`trojan`、`ss`、`ssr`、`tuic`、`anytls`、`socks5` / `socks`、`http-proxy` / `https-proxy`、`wireguard` / `wg` |
-| **输入配置与订阅** | `https://` 远程订阅、Base64 订阅块、Clash / Mihomo YAML、Sing-Box JSON、Surge INI / 单行节点（含 `snell`） |
+| **输入配置与订阅** | `https://` 远程订阅、Base64 订阅块、Clash / Mihomo YAML、Sing-Box JSON / JSONC、Surge INI / 单行节点（含 `snell`） |
+| **注释与语法高亮** | `#`、`//`、`;` 单行/行尾注释与 `/* ... */` 多行块注释（`⌘/` 切换单行注释，`Shift+Alt+A` 切换块注释，1:1 保行号剥离） |
 | **输出客户端格式** | Clash / Mihomo (`YAML`)、Sing-Box (`JSON`，自动适配 1.11 / 1.12+ / 1.14+)、Surge (`CONF`)、Xray / V2Ray (`Base64 URI`) |
+| **客户端一键唤起** | Clash Party / Clash Verge (`clash://`)、Mihomo Party (`mihomo://`)、FlClash (`flclash://`)、Sing-Box (`sing-box://`)、Surge (`surge:///`) |
 
 ## 两种聚合模式选型
 
 | 模式 | 适用场景 | 输出特点 |
 | --- | --- | --- |
-| **标准多端转换** (`standard`) | 需要同时导出 Clash / Sing-Box / Surge / Xray 订阅，或使用内置分流规则集 | 四端通用；可选「合并展开远程订阅节点」将远程 YAML 展开为内联节点 |
-| **完整节点池** (`inline`) | 客户端本地已维护独立覆写脚本，仅需服务端聚合干净节点池 | 全量展开并去重远程订阅与异构手工节点，剥离上游 DNS / TUN / 端口与冗余测速组 |
+| **标准多端转换** (`standard`) | 需要同时导出 Clash / Sing-Box / Surge / Xray 订阅，或使用内置分流规则集 | 四端通用；支持内联展开远程订阅及动态过滤到期/屏蔽节点 |
+| **完整节点池** (`inline`) | 客户端本地已维护独立覆写脚本（如 `smart.js`），仅需服务端聚合干净节点池 | 全量展开并无损去重远程订阅与异构手工节点，剥离上游 DNS / TUN / 端口与冗余后台测速组 |
 
 ## 快速开始
 
@@ -51,18 +55,18 @@ npm run dev:node
    ```bash
    cp wrangler.private.example.toml wrangler.private.toml
    ```
-3. 创建 `.dev.vars`（已被 Git 忽略）设置至少 32 位随机管理员密码：
+3. 创建 `.dev.vars`（已被 Git 忽略）设置高强度管理员密码：
    ```dotenv
    ADMIN_PASSWORD="替换为高强度随机密码"
    ```
 4. 运行测试并部署上线：
    ```bash
    npm test
-   npx wrangler deploy --config wrangler.private.toml --secrets-file .dev.vars
+   npx wrangler deploy --config wrangler.private.toml --name sub --secrets-file .dev.vars
    ```
    后续仅更新代码时保留线上 Secret 即可：
    ```bash
-   npx wrangler deploy --config wrangler.private.toml --keep-vars
+   npm run deploy:private
    ```
 
 ### 3. Docker / Node.js 部署
@@ -79,16 +83,18 @@ npm run build:node && PORT=8787 node dist/node-server.cjs
 
 | 路径 | 方法 | 说明 |
 | --- | --- | --- |
-| `/clash`、`/singbox`、`/surge`、`/xray` | `GET` | 按 `config` 查询参数实时生成对应客户端订阅 |
-| `/api/preview` | `POST` | 解析混合输入并返回脱敏的节点总数、协议/地区统计与兼容诊断 |
-| `/shorten-v2` | `POST` | 生成或按 `shortCode` 原址更新固定短链 |
+| `/clash`、`/singbox`、`/surge`、`/xray` | `GET` | 按 `config`（及可选 `filter_info_nodes`、`exclude`、`dedupe`）实时生成对应客户端订阅 |
+| `/clash/validate` | `POST` | 校验完整节点池（`inline`）输入并返回有效节点数与过滤/去重统计 |
+| `/api/preview` | `POST` | 解析混合输入并返回脱敏节点总数、逐源健康诊断（含行号定位）、协议/地区统计与兼容提示 |
+| `/shorten-v2` | `POST` | 生成或按 `shortCode` 原址更新固定短链（一并持久化过滤与去重选项） |
 | `/c/:code`、`/b/:code`、`/s/:code`、`/x/:code` | `GET` | 客户端只读固定短链（分别对应 Clash、Sing-Box、Surge、Xray） |
-| `/resolve` | `GET` | 反解析短链，供网页端自动回填历史配置 |
+| `/resolve` | `GET` | 反解析同源短链，供网页端自动回填历史配置与过滤规则 |
+| `/auth/challenge`、`/auth/login`、`/auth/logout` | `GET` / `POST` | 私有模式下签发矢量验证码 + PoW 挑战、校验登录并管理 `HttpOnly` 签名会话 |
 
 ## 进阶文档
 
-- [私有部署与安全边界说明](docs/private-deployment.md)
-- [多源聚合与完整节点池模式指南](docs/smart-subscription.md)
+- [私有订阅聚合部署与安全防护指南](docs/private-deployment.md)
+- [多源聚合、无损去重与失效订阅/节点动态清理指南](docs/smart-subscription.md)
 
 ## 致谢
 

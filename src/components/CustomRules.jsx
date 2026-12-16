@@ -77,7 +77,7 @@ export const CustomRules = (props) => {
                                         type="text"
                                         x-model="rule.name"
                                         class="w-full px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
-                                        placeholder="e.g., MyRule"
+                                        placeholder="例如：MyRule"
                                     />
                                 </div>
 
@@ -185,18 +185,42 @@ export const CustomRules = (props) => {
                 </div>
             </div>
 
-            {/* JSON Mode */}
+            {/* JSON Mode with Single/Multi-line Comment & Syntax Highlighting */}
             <div x-show="mode === 'json'">
                 <ValidatedTextarea
                     id="customRulesJson"
                     name="customRulesJson"
                     model="jsonContent"
-                    placeholder='[{"name": "MyRule", "src_ip_cidr": "192.168.1.13/32", "domain_suffix": "example.com", "outbound": "Proxy"}]'
+                    placeholder={'// 支持 // 与 /* ... */ 注释\n[{"name": "MyRule", "src_ip_cidr": "192.168.1.13/32", "domain_suffix": "example.com", "outbound": "Proxy"}]'}
                     variant="mono"
-                    textareaClass="min-h-[12rem]"
+                    highlightExpr="highlightConfigEditor(jsonContent, 'singbox')"
+                    textareaClass="h-[192px] min-h-[12rem]"
+                    textareaAttrs={{
+                        'x-on:keydown': 'handleJsonKeydown($event)'
+                    }}
                     labelWrapperClass="flex items-center justify-end mb-2"
-                    labelActionsWrapperClass="flex gap-1.5"
-                    inlineActionsWrapperClass="absolute bottom-3 right-3 flex gap-1.5"
+                    labelActionsWrapperClass="flex flex-wrap gap-1.5"
+                    labelActions={[
+                        {
+                            key: 'json-line-comment',
+                            icon: 'fas fa-hashtag text-[10px]',
+                            label: '单行注释',
+                            hideLabelOnMobile: true,
+                            title: '切换 // 单行注释 (⌘/ 或 Ctrl+/)',
+                            className: 'px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors flex items-center gap-1',
+                            attrs: { 'x-on:click': 'toggleJsonLineComment()' }
+                        },
+                        {
+                            key: 'json-block-comment',
+                            icon: 'fas fa-code text-[10px]',
+                            label: '多行注释',
+                            hideLabelOnMobile: true,
+                            title: '切换 /* ... */ 多行注释 (Shift+Alt+A)',
+                            className: 'px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors flex items-center gap-1',
+                            attrs: { 'x-on:click': 'toggleJsonBlockComment()' }
+                        }
+                    ]}
+                    inlineActionsWrapperClass="absolute bottom-3 right-3 z-20 flex gap-1.5"
                     preserveLabelSpace={false}
                     pasteLabel={t('paste')}
                     clearLabel={t('clear')}
@@ -223,13 +247,68 @@ export const CustomRules = (props) => {
             <script dangerouslySetInnerHTML={{
                 __html: `
         function customRulesData() {
+          const stripRuleJsonComments = (raw) => {
+            if (!raw || typeof raw !== 'string') return '';
+            let out = '';
+            let inStr = false;
+            let inBlock = false;
+            let i = 0;
+            while (i < raw.length) {
+              const ch = raw[i];
+              const next = i + 1 < raw.length ? raw[i + 1] : '';
+              if (inBlock) {
+                if (ch === '*' && next === '/') { inBlock = false; i += 2; continue; }
+                if (ch === '\\n') out += '\\n';
+                i += 1;
+                continue;
+              }
+              if (inStr) {
+                if (ch === '\\\\' && i + 1 < raw.length) { out += raw.slice(i, i + 2); i += 2; continue; }
+                if (ch === '"') inStr = false;
+                out += ch;
+                i += 1;
+                continue;
+              }
+              if (ch === '"') { inStr = true; out += ch; i += 1; continue; }
+              if (ch === '/' && next === '*') { inBlock = true; i += 2; continue; }
+              if ((ch === '/' && next === '/') || ch === '#') {
+                while (i < raw.length && raw[i] !== '\\n') i += 1;
+                continue;
+              }
+              out += ch;
+              i += 1;
+            }
+            let clean = '';
+            inStr = false;
+            i = 0;
+            while (i < out.length) {
+              const ch = out[i];
+              if (inStr) {
+                if (ch === '\\\\' && i + 1 < out.length) { clean += out.slice(i, i + 2); i += 2; continue; }
+                if (ch === '"') inStr = false;
+                clean += ch;
+                i += 1;
+                continue;
+              }
+              if (ch === '"') { inStr = true; clean += ch; i += 1; continue; }
+              if (ch === ',') {
+                let k = i + 1;
+                while (k < out.length && /\\s/.test(out[k])) k++;
+                if (k < out.length && (out[k] === '}' || out[k] === ']')) { i += 1; continue; }
+              }
+              clean += ch;
+              i += 1;
+            }
+            return clean;
+          };
+
           return {
             mode: 'form',
             rules: [],
             jsonContent: '[]',
             jsonError: null,
             jsonValid: false,
-            
+
             init() {
               this.$watch('rules', (value) => {
                 if (this.mode === 'form') {
@@ -240,7 +319,8 @@ export const CustomRules = (props) => {
               this.$watch('jsonContent', (value) => {
                 if (this.mode === 'json') {
                   try {
-                    const parsed = JSON.parse(value);
+                    const cleaned = stripRuleJsonComments(value).trim();
+                    const parsed = JSON.parse(cleaned || '[]');
                     if (Array.isArray(parsed)) {
                       this.rules = parsed;
                       this.jsonError = null;
@@ -263,7 +343,60 @@ export const CustomRules = (props) => {
                 }
               });
             },
-            
+
+            toggleJsonLineComment() {
+              const el = document.getElementById('customRulesJson');
+              const text = String(this.jsonContent || '');
+              const selStart = el ? el.selectionStart : 0;
+              const selEnd = el ? el.selectionEnd : text.length;
+              const lineStart = text.lastIndexOf('\\n', Math.max(0, selStart - 1)) + 1;
+              const effEnd = (selEnd > selStart && text[selEnd - 1] === '\\n') ? selEnd - 1 : selEnd;
+              const nextNl = text.indexOf('\\n', effEnd);
+              const lineEnd = nextNl === -1 ? text.length : nextNl;
+              const lines = text.slice(lineStart, lineEnd).split('\\n');
+              const nonEmpty = lines.filter(l => l.trim().length > 0);
+              const allCommented = nonEmpty.length > 0 && nonEmpty.every(l => /^\\s*(?:\\/\\/|#)/.test(l) && !/^\\s*\\/\\*/.test(l));
+              const updated = (allCommented
+                ? lines.map(l => l.replace(/^(\\s*)(?:\\/\\/\\s?|#\\s?)/, '$1'))
+                : lines.map(l => l.trim() ? ('// ' + l) : l)
+              ).join('\\n');
+              this.jsonContent = text.slice(0, lineStart) + updated + text.slice(lineEnd);
+              this.$nextTick(() => { if (el) { el.focus(); el.setSelectionRange(lineStart, lineStart + updated.length); } });
+            },
+
+            toggleJsonBlockComment() {
+              const el = document.getElementById('customRulesJson');
+              const text = String(this.jsonContent || '');
+              const selStart = el ? el.selectionStart : 0;
+              const selEnd = el ? el.selectionEnd : text.length;
+              const lineStart = text.lastIndexOf('\\n', Math.max(0, selStart - 1)) + 1;
+              const effEnd = (selEnd > selStart && text[selEnd - 1] === '\\n') ? selEnd - 1 : selEnd;
+              const nextNl = text.indexOf('\\n', effEnd);
+              const lineEnd = nextNl === -1 ? text.length : nextNl;
+              const block = text.slice(lineStart, lineEnd);
+              const trimmed = block.trim();
+              const updated = (trimmed.startsWith('/*') && trimmed.endsWith('*/') && trimmed.length >= 4)
+                ? block.replace(/^(\\s*)\\/\\*\\s?\\r?\\n?/, '$1').replace(/\\r?\\n?\\s?\\*\\/(\\s*)$/, '$1')
+                : ('/*\\n' + block + '\\n*/');
+              this.jsonContent = text.slice(0, lineStart) + updated + text.slice(lineEnd);
+              this.$nextTick(() => { if (el) { el.focus(); el.setSelectionRange(lineStart, lineStart + updated.length); } });
+            },
+
+            handleJsonKeydown(event) {
+              const hasMod = Boolean(event.metaKey || event.ctrlKey);
+              if (hasMod && !event.shiftKey && !event.altKey && (event.key === '/' || event.code === 'Slash')) {
+                event.preventDefault();
+                this.toggleJsonLineComment();
+                return;
+              }
+              const isBlock = (event.shiftKey && event.altKey && !hasMod && (event.code === 'KeyA' || event.key === 'A' || event.key === 'a'))
+                || (hasMod && event.shiftKey && !event.altKey && (event.key === '/' || event.key === '?' || event.code === 'Slash'));
+              if (isBlock) {
+                event.preventDefault();
+                this.toggleJsonBlockComment();
+              }
+            },
+
             addRule() {
               this.rules.push({
                 name: '',
@@ -277,11 +410,11 @@ export const CustomRules = (props) => {
                 outbound: ''
               });
             },
-            
+
             removeRule(index) {
               this.rules.splice(index, 1);
             },
-            
+
             clearAll() {
               if (!confirm('${t('confirmClearAllRules')}')) {
                 return;
@@ -292,10 +425,11 @@ export const CustomRules = (props) => {
                 this.jsonContent = '[]';
               }, 150);
             },
-            
+
             validateJson() {
               try {
-                const parsed = JSON.parse(this.jsonContent);
+                const cleaned = stripRuleJsonComments(this.jsonContent).trim();
+                const parsed = JSON.parse(cleaned || '[]');
                 if (Array.isArray(parsed)) {
                   this.rules = parsed;
                   this.jsonError = null;

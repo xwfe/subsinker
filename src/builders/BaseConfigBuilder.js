@@ -1,8 +1,8 @@
-import { ProxyParser } from '../parsers/index.js';
-import { createStableProviderName, deepCopy, tryDecodeSubscriptionLines, decodeBase64 } from '../utils.js';
+import { createStableProviderName, deepCopy, decodeBase64 } from '../utils.js';
+import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
 import { createTranslator } from '../i18n/index.js';
 import { generateRules, getOutbounds, PREDEFINED_RULE_SETS } from '../config/index.js';
-import { deduplicateProxies, isValidProxyNode } from './helpers/proxyHelpers.js';
+import { deduplicateProxies, filterProxiesByOptions, isValidProxyNode } from './helpers/proxyHelpers.js';
 
 export class BaseConfigBuilder {
     constructor(inputString, baseConfig, lang, userAgent, groupByCountry = false, includeAutoSelect = true, expandProviders = false) {
@@ -10,16 +10,34 @@ export class BaseConfigBuilder {
         this.config = deepCopy(baseConfig);
         this.customRules = [];
         this.selectedRules = [];
-        this.t = createTranslator(lang);
+        this.t = createTranslator(lang || 'zh-CN');
         this.userAgent = userAgent;
         this.appliedOverrideKeys = new Set();
         this.groupByCountry = groupByCountry;
         this.includeAutoSelect = includeAutoSelect;
         this.expandProviders = expandProviders;
-        this.providerUrls = [];  // URLs to use as providers (auto-sync)
-        this.providerNodeNames = [];  // node names from provider subscriptions, for country enumeration only
+        this.filterOptions = {
+            dedupe: true,
+            filterInfoNodes: false,
+            exclude: ''
+        };
+        this.providerUrls = [];
+        this.providerNodeNames = [];
         this.autoProviderDescriptors = undefined;
         this.subscriptionUserinfo = undefined;
+    }
+
+    setFilterOptions({ dedupe = true, filterInfoNodes = false, exclude = '' } = {}) {
+        this.filterOptions = {
+            dedupe: dedupe !== false,
+            filterInfoNodes: Boolean(filterInfoNodes),
+            exclude: typeof exclude === 'string' ? exclude.trim() : ''
+        };
+        return this;
+    }
+
+    hasActiveNodeFilter() {
+        return Boolean(this.filterOptions?.filterInfoNodes || this.filterOptions?.exclude);
     }
 
     async build() {
@@ -43,7 +61,9 @@ export class BaseConfigBuilder {
                 this.subscriptionUserinfo = subscriptionUserinfo;
             }
 
-            if (!this.expandProviders && this.isCompatibleProviderFormat(format)) {
+            // When dynamic node filtering (info-node cleanup or exclusion blacklist) is active,
+            // expand remote Clash subscriptions inline so dead/expired nodes inside them are stripped.
+            if (!this.expandProviders && !this.hasActiveNodeFilter() && this.isCompatibleProviderFormat(format)) {
                 this.providerUrls.push(originalUrl);
                 await this.collectProviderNodeNames(content);
                 return;
@@ -72,24 +92,25 @@ export class BaseConfigBuilder {
                 parsedItems.push(...localRes.proxies);
             }
         } catch (error) {
-            console.error('Error processing HTTP subscription:', error);
+            console.error('处理远程订阅源时出错');
         }
     }
 
     sanitizeParsedProxies(items = []) {
         const valid = items.filter(item => item && item.tag && isValidProxyNode(item));
-        return deduplicateProxies(valid).proxies;
+        const { proxies: filtered } = filterProxiesByOptions(valid, this.filterOptions);
+        return deduplicateProxies(filtered, { enabled: this.filterOptions.dedupe }).proxies;
     }
 
     async parseCustomItems() {
         const input = this.inputString || '';
+        const strippedInput = stripCommentsPreservingLines(input);
         const parsedItems = [];
 
         const { parseSubscriptionContent } = await import('../parsers/subscription/subscriptionContentParser.js');
         const { splitMixedInput, parseLocalSegment } = await import('../parsers/mixedInputParser.js');
 
-        // Try to parse the entire input as a single config document first
-        const directResult = parseSubscriptionContent(input);
+        const directResult = parseSubscriptionContent(strippedInput);
         if (directResult && typeof directResult === 'object' && directResult.type) {
             if (directResult.config) {
                 this.applyConfigOverrides(directResult.config);
@@ -105,10 +126,9 @@ export class BaseConfigBuilder {
             }
         }
 
-        // Check whole-input Base64 encoded config document
-        const compactBase64 = input.replace(/[\r\n\s]/g, '');
+        const compactBase64 = strippedInput.replace(/[\r\n\s]/g, '');
         const isBase64Like = compactBase64.length > 0 && /^[A-Za-z0-9+/_-]+={0,2}$/.test(compactBase64) && compactBase64.length % 4 !== 1;
-        if (isBase64Like && !input.includes('://')) {
+        if (isBase64Like && !strippedInput.includes('://')) {
             try {
                 const normalizedB64 = compactBase64.replace(/-/g, '+').replace(/_/g, '/');
                 const paddedB64 = normalizedB64 + '='.repeat((4 - (normalizedB64.length % 4)) % 4);
@@ -133,7 +153,6 @@ export class BaseConfigBuilder {
             } catch (_) { }
         }
 
-        // Heterogeneous multi-source parsing across remote URLs, URIs, YAML/JSON snippets, Surge lines, and Base64 blocks
         const segments = splitMixedInput(input);
         for (const segment of segments) {
             if (segment.kind === 'remote') {
@@ -158,21 +177,10 @@ export class BaseConfigBuilder {
         return this.sanitizeParsedProxies(parsedItems);
     }
 
-    /**
-     * Check if subscription format is compatible for use as a provider
-     * Override in child classes to enable provider support
-     * @param {'clash'|'singbox'|'unknown'} format - Detected subscription format
-     * @returns {boolean} - True if format can be used as provider
-     */
-    isCompatibleProviderFormat(format) {
-        return false;  // Default: no provider support
+    isCompatibleProviderFormat(_format) {
+        return false;
     }
 
-    /**
-     * Extract node names from an already-fetched provider subscription.
-     * Names are only used to enumerate countries for group filters; the nodes
-     * themselves stay remote. Best-effort: provider mode must not fail here.
-     */
     async collectProviderNodeNames(content) {
         try {
             const { parseSubscriptionContent } = await import('../parsers/subscription/subscriptionContentParser.js');
@@ -229,10 +237,6 @@ export class BaseConfigBuilder {
             return;
         }
 
-        // Block keys that are handled specially:
-        // - 'proxies': handled by dedicated parser
-        // - 'rules', 'rule-providers': generated by our own logic
-        // - 'proxy-groups': stored for later intelligent merge (not direct override)
         const blacklistedKeys = new Set(['proxies', 'rules', 'rule-providers', 'proxy-groups']);
 
         Object.entries(overrides).forEach(([key, value]) => {
@@ -243,7 +247,6 @@ export class BaseConfigBuilder {
                 delete this.config[key];
                 this.appliedOverrideKeys.add(key);
             } else if (key === 'dns' && typeof value === 'object' && !Array.isArray(value)) {
-                // Special handling for dns object - merge array fields instead of overwriting
                 this.config[key] = this.mergeDnsConfig(this.config[key], value);
                 this.appliedOverrideKeys.add(key);
             } else {
@@ -252,39 +255,28 @@ export class BaseConfigBuilder {
             }
         });
 
-        // Store user proxy-groups for later merge (after system groups are created)
         if (Array.isArray(overrides['proxy-groups'])) {
             this.pendingUserProxyGroups = this.pendingUserProxyGroups || [];
             this.pendingUserProxyGroups.push(...overrides['proxy-groups']);
         }
     }
 
-    /**
-     * Merge DNS configuration with intelligent array merging
-     * Arrays like nameserver, fallback, fake-ip-filter are merged instead of overwritten
-     * @param {object} existing - Existing DNS config
-     * @param {object} incoming - Incoming DNS config to merge
-     * @returns {object} - Merged DNS config
-     */
     mergeDnsConfig(existing, incoming) {
         if (!existing || typeof existing !== 'object') {
             return deepCopy(incoming);
         }
 
         const result = deepCopy(existing);
-        // Array fields that should be merged instead of overwritten
         const mergeableArrayKeys = new Set(['nameserver', 'fallback', 'fake-ip-filter']);
 
         Object.entries(incoming).forEach(([key, value]) => {
             if (mergeableArrayKeys.has(key) && Array.isArray(value)) {
                 if (Array.isArray(result[key])) {
-                    // Merge arrays and deduplicate
                     result[key] = [...new Set([...result[key], ...value])];
                 } else {
                     result[key] = deepCopy(value);
                 }
             } else if (key === 'nameserver-policy' && typeof value === 'object' && !Array.isArray(value)) {
-                // Merge nameserver-policy object
                 result[key] = { ...(result[key] || {}), ...deepCopy(value) };
             } else {
                 result[key] = deepCopy(value);
@@ -359,9 +351,9 @@ export class BaseConfigBuilder {
     }
 
     addCustomItems(customItems) {
-        const validItems = deduplicateProxies(
-            (customItems || []).filter(item => item?.tag && isValidProxyNode(item))
-        ).proxies;
+        const valid = (customItems || []).filter(item => item?.tag && isValidProxyNode(item));
+        const { proxies: filtered } = filterProxiesByOptions(valid, this.filterOptions);
+        const validItems = deduplicateProxies(filtered, { enabled: this.filterOptions.dedupe }).proxies;
         validItems.forEach(item => {
             const convertedProxy = this.convertProxy(item);
             if (convertedProxy) {
@@ -383,19 +375,13 @@ export class BaseConfigBuilder {
         this.addCustomRuleGroups(proxyList);
         this.addFallBackGroup(proxyList);
 
-        // Merge user-defined proxy-groups after system groups are created
         if (this.pendingUserProxyGroups && this.pendingUserProxyGroups.length > 0) {
             this.mergeUserProxyGroups(this.pendingUserProxyGroups);
         }
     }
 
-    /**
-     * Merge user-defined proxy groups with system-generated ones
-     * Override in child classes to implement format-specific merge logic
-     * @param {Array} userGroups - User-defined proxy groups
-     */
-    mergeUserProxyGroups(userGroups) {
-        // Default: no-op. Child classes implement format-specific merge.
+    mergeUserProxyGroups(_userGroups) {
+        // Default: no-op.
     }
 
     generateRules() {

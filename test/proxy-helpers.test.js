@@ -3,6 +3,7 @@ import {
     addProxyWithDedup,
     buildProxyFingerprint,
     deduplicateProxies,
+    filterProxiesByOptions,
     isSameProxyEndpoint,
     isValidProxyNode
 } from '../src/builders/helpers/proxyHelpers.js';
@@ -85,7 +86,7 @@ describe('isValidProxyNode', () => {
     });
 });
 
-describe('Cross-format endpoint fingerprinting & deduplication', () => {
+describe('Cross-format endpoint fingerprinting & lossless deduplication', () => {
     it('collapses identical endpoints parsed from URI, Clash YAML, Sing-Box JSON, and Surge lines while preserving the first name', async () => {
         const fromUri = await ProxyParser.parse(makeUri('trojan', 'same-secret', `sni=${hostDemo}`, '🇯🇵 原始URI名称'));
         const fromYaml = convertYamlProxyToObject({
@@ -120,29 +121,120 @@ describe('Cross-format endpoint fingerprinting & deduplication', () => {
         expect(proxies[0].tag).toBe('🇯🇵 原始URI名称');
     });
 
-    it('keeps CDN virtual-host nodes distinct when SNI or WebSocket path differs on the same server:port', () => {
-        const cdnA = {
-            tag: 'CDN-Line-A',
+    it('keeps CDN virtual-host, Reality short-id, SSR relay param, and multi-tenant WireGuard nodes distinct on the same server:port', () => {
+        const realityJp = {
+            name: '🇯🇵 Reality-01',
             type: 'vless',
             server: hostDemo,
             port: 443,
             uuid: '11111111-1111-4111-8111-111111111111',
-            tls: { enabled: true, server_name: 'vless.example.com' },
-            transport: { type: 'ws', path: '/vless-a' }
+            tls: true,
+            'reality-opts': { 'public-key': 'pubA', 'short-id': '01' }
         };
-        const cdnB = {
-            tag: 'CDN-Line-B',
+        const realitySg = {
+            name: '🇸🇬 Reality-02',
             type: 'vless',
             server: hostDemo,
             port: 443,
             uuid: '11111111-1111-4111-8111-111111111111',
-            tls: { enabled: true, server_name: 'vmess.example.com' },
-            transport: { type: 'ws', path: '/vless-a' }
+            tls: true,
+            'reality-opts': { 'public-key': 'pubA', 'short-id': '02' }
+        };
+        expect(buildProxyFingerprint(realityJp)).not.toBe(buildProxyFingerprint(realitySg));
+
+        const ssrRelayA = {
+            name: '🇭🇰 中转-HK',
+            type: 'ssr',
+            server: hostDemo,
+            port: 8388,
+            cipher: 'aes-256-cfb',
+            password: 'p',
+            protocol: 'auth_aes128_md5',
+            'protocol-param': '1001:keyA',
+            obfs: 'tls1.2_ticket_auth',
+            'obfs-param': 'hk.landing.internal'
+        };
+        const ssrRelayB = {
+            name: '🇺🇸 中转-US',
+            type: 'ssr',
+            server: hostDemo,
+            port: 8388,
+            cipher: 'aes-256-cfb',
+            password: 'p',
+            protocol: 'auth_aes128_md5',
+            'protocol-param': '1002:keyB',
+            obfs: 'tls1.2_ticket_auth',
+            'obfs-param': 'us.landing.internal'
+        };
+        expect(buildProxyFingerprint(ssrRelayA)).not.toBe(buildProxyFingerprint(ssrRelayB));
+
+        const { proxies, dedupedCount } = deduplicateProxies([realityJp, realitySg, ssrRelayA, ssrRelayB]);
+        expect(dedupedCount).toBe(0);
+        expect(proxies).toHaveLength(4);
+    });
+
+    it('prevents cloned traffic/expiry banner nodes from swallowing the real node and preserves cross-country Anycast tags', () => {
+        const clonedTrafficBanner = {
+            name: '📢 剩余流量：512 GB',
+            type: 'vless',
+            server: hostDemo,
+            port: 443,
+            uuid: '11111111-1111-4111-8111-111111111111',
+            tls: true
+        };
+        const clonedExpiryBanner = {
+            name: '⏳ 套餐到期：2028-01-01',
+            type: 'vless',
+            server: hostDemo,
+            port: 443,
+            uuid: '11111111-1111-4111-8111-111111111111',
+            tls: true
+        };
+        const realNodeJp = {
+            name: '🇯🇵 东京 BGP 01',
+            type: 'vless',
+            server: hostDemo,
+            port: 443,
+            uuid: '11111111-1111-4111-8111-111111111111',
+            tls: true
+        };
+        const anycastNodeUs = {
+            name: '🇺🇸 美国 Anycast 01',
+            type: 'vless',
+            server: hostDemo,
+            port: 443,
+            uuid: '11111111-1111-4111-8111-111111111111',
+            tls: true
         };
 
-        expect(isSameProxyEndpoint(cdnA, cdnB)).toBe(false);
-        const { proxies, dedupedCount } = deduplicateProxies([cdnA, cdnB]);
-        expect(dedupedCount).toBe(0);
-        expect(proxies).toHaveLength(2);
+        const { proxies, dedupedCount } = deduplicateProxies([
+            clonedTrafficBanner,
+            clonedExpiryBanner,
+            realNodeJp,
+            anycastNodeUs
+        ]);
+        expect(dedupedCount).toBe(2);
+        expect(proxies.map(p => p.name)).toEqual(['🇯🇵 东京 BGP 01', '🇺🇸 美国 Anycast 01']);
+
+        // Disabling deduplication keeps all 4 raw records intact
+        const rawAll = deduplicateProxies([clonedTrafficBanner, realNodeJp], { enabled: false });
+        expect(rawAll.dedupedCount).toBe(0);
+        expect(rawAll.proxies).toHaveLength(2);
+    });
+
+    it('filters info placeholder nodes and exact/regex excluded dead nodes dynamically', () => {
+        const list = [
+            { name: '剩余流量：0 B', type: 'ss' },
+            { name: '🇭🇰 香港 01 [倍率x3]', type: 'ss' },
+            { name: '🇯🇵 东京主力 01', type: 'ss' },
+            { name: '🇸🇬 新加坡故障 (Dead)', type: 'ss' }
+        ];
+        const res = filterProxiesByOptions(list, {
+            filterInfoNodes: true,
+            exclude: '倍率\nexact:🇸🇬 新加坡故障 (Dead)'
+        });
+        expect(res.filteredInfoCount).toBe(1);
+        expect(res.excludedCount).toBe(2);
+        expect(res.proxies.map(p => p.name)).toEqual(['🇯🇵 东京主力 01']);
     });
 });

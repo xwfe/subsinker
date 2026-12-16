@@ -4,10 +4,11 @@ import { convertYamlProxyToObject } from './convertYamlProxyToObject.js';
 import { convertSurgeProxyToObject } from './convertSurgeProxyToObject.js';
 import { parseSubscriptionContent } from './subscription/subscriptionContentParser.js';
 import { decodeBase64, tryDecodeSubscriptionLines } from '../utils.js';
+import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
 
 const URI_LINE_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
 const REMOTE_URL_RE = /^https?:\/\//i;
-const SURGE_PROXY_LINE_RE = /^[^=#;{\[\r\n]+=\s*(ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i;
+const SURGE_PROXY_LINE_RE = /^[^=;{\[\r\n]+=\s*(ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i;
 const YAML_BLOCK_START_RE = /^(proxies\s*:|-\s+(name|type|server|tag)\s*:)/i;
 const SINGBOX_OUTBOUND_TYPES = new Set([
     'shadowsocks', 'vmess', 'vless', 'trojan', 'hysteria', 'hysteria2',
@@ -17,16 +18,18 @@ const SINGBOX_OUTBOUND_TYPES = new Set([
 /**
  * Split heterogeneous user input into discrete source segments while keeping
  * whole-document configs intact when no extra lines are mixed in.
+ * Preserves 1-based raw editor line numbers across single-line and multi-line comments.
  */
 export function splitMixedInput(input) {
     if (!input || typeof input !== 'string') return [];
-    const trimmed = input.trim();
+    const cleanedInput = stripCommentsPreservingLines(input);
+    const trimmed = cleanedInput.trim();
     if (!trimmed) return [];
 
-    const rawLines = input.split(/\r?\n/);
+    const rawLines = cleanedInput.split(/\r?\n/);
 
-    // Fast path: the entire input is already a valid single config document.
-    const direct = parseSubscriptionContent(trimmed);
+    // Fast path: the entire active input is already a valid single config document.
+    const direct = parseSubscriptionContent(cleanedInput);
     if (direct && typeof direct === 'object' && direct.type) {
         let firstLine = 1;
         let lastLine = rawLines.length;
@@ -59,9 +62,6 @@ export function splitMixedInput(input) {
         const lineNo = idx + 1;
         const line = rawLine.trim();
         if (!line) continue;
-        if (line.startsWith('#') || line.startsWith('//') || line.startsWith(';')) {
-            continue;
-        }
 
         if (URI_LINE_RE.test(line)) {
             flushYamlBuffer();
@@ -116,7 +116,7 @@ export function splitMixedInput(input) {
  * Parse an inline JSON outbound or YAML flow proxy object into internal proxy representation.
  */
 export function parseInlineProxyObject(raw) {
-    const cleaned = raw.trim().replace(/^-\s*/, '');
+    const cleaned = stripCommentsPreservingLines(raw).trim().replace(/^-\s*/, '');
     try {
         const jsonObj = JSON.parse(cleaned);
         if (jsonObj && typeof jsonObj === 'object') {
@@ -211,11 +211,14 @@ export async function parseLocalSegment(segment, userAgent) {
     if (!Array.isArray(decodedLines)) {
         decodedLines = [decodedLines];
     }
+    const strippedDecoded = stripCommentsPreservingLines(
+        decodedLines.filter(l => typeof l === 'string').join('\n')
+    ).split(/\r?\n/);
 
     const proxies = [];
     const nestedRemoteUrls = [];
-    for (const line of decodedLines) {
-        const trimmedLine = typeof line === 'string' ? line.trim() : '';
+    for (const line of strippedDecoded) {
+        const trimmedLine = line.trim();
         if (!trimmedLine) continue;
         if (REMOTE_URL_RE.test(trimmedLine)) {
             nestedRemoteUrls.push(trimmedLine);

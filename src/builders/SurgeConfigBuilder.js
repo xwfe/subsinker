@@ -186,7 +186,8 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
                 const existingSuffix = existing.substring(existing.indexOf('='));
                 const incomingSuffix = incoming.substring(incoming.indexOf('='));
                 return existingSuffix === incomingSuffix;
-            }
+            },
+            dedupe: this.filterOptions?.dedupe !== false
         });
     }
 

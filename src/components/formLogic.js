@@ -1,6 +1,397 @@
 export const formLogicFn = (t) => {
     window.formData = function () {
-        // Inline parseSurgeConfigInput as arrow functions so toString() remains browser-safe without esbuild __name helpers
+        // Keep all local helpers as arrow functions so toString() remains browser-safe without esbuild __name helpers
+        const URI_SCHEME_PREFIX_RE = new RegExp('^([a-z][a-z0-9+.-]*):' + '//', 'i');
+        const SURGE_ASSIGN_LOOKAHEAD_RE = /^[^=;{\[\r\n]+=\s*(?:ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i;
+
+        const scanLinesWithComments = (rawText, options = {}) => {
+            const mode = options.mode || 'mixed';
+            if (!rawText || typeof rawText !== 'string') {
+                return { lines: [], hasUnclosedBlock: false, hasComments: false };
+            }
+            const rawLines = rawText.split('\n');
+            const lines = [];
+            let inBlockComment = false;
+            let hasComments = false;
+
+            for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
+                const fullLine = rawLines[lineIdx];
+                const hasCr = fullLine.endsWith('\r');
+                const line = hasCr ? fullLine.slice(0, -1) : fullLine;
+                const tokens = [];
+
+                let codeBuf = '';
+                let inQuote = null;
+                let hasActiveCode = false;
+                let isUriLine = false;
+                let isHttpUriLine = false;
+                let isExactRuleLine = false;
+                let isSurgeLine = false;
+                let seenEqualsOnLine = false;
+
+                const flushCode = () => {
+                    if (codeBuf.length > 0) {
+                        tokens.push({ type: 'code', text: codeBuf });
+                        codeBuf = '';
+                    }
+                };
+
+                let i = 0;
+                while (i < line.length) {
+                    if (inBlockComment) {
+                        hasComments = true;
+                        const closeIdx = line.indexOf('*/', i);
+                        if (closeIdx === -1) {
+                            tokens.push({ type: 'comment', kind: 'block', text: line.slice(i) });
+                            i = line.length;
+                            break;
+                        }
+                        tokens.push({ type: 'comment', kind: 'block', text: line.slice(i, closeIdx + 2) });
+                        i = closeIdx + 2;
+                        inBlockComment = false;
+                        continue;
+                    }
+
+                    const ch = line[i];
+                    const next = i + 1 < line.length ? line[i + 1] : '';
+                    const prev = i > 0 ? line[i - 1] : '';
+
+                    if (inQuote) {
+                        if (ch === '\\' && i + 1 < line.length) {
+                            codeBuf += line.slice(i, i + 2);
+                            i += 2;
+                            continue;
+                        }
+                        codeBuf += ch;
+                        if (ch === inQuote) {
+                            inQuote = null;
+                        }
+                        i += 1;
+                        continue;
+                    }
+
+                    if (ch === '/' && next === '*') {
+                        const canStartBlock = !hasActiveCode
+                            || (isUriLine ? (prev === ' ' || prev === '\t') : true);
+                        if (canStartBlock) {
+                            flushCode();
+                            hasComments = true;
+                            const closeIdx = line.indexOf('*/', i + 2);
+                            if (closeIdx === -1) {
+                                tokens.push({ type: 'comment', kind: 'block', text: line.slice(i) });
+                                inBlockComment = true;
+                                i = line.length;
+                                break;
+                            }
+                            tokens.push({ type: 'comment', kind: 'block', text: line.slice(i, closeIdx + 2) });
+                            i = closeIdx + 2;
+                            continue;
+                        }
+                    }
+
+                    if (ch === '/' && next === '/') {
+                        const prevAllowsSlashComment = !hasActiveCode
+                            || prev === ' '
+                            || prev === '\t'
+                            || (!isUriLine && (prev === ',' || prev === '}' || prev === ']' || prev === '"' || prev === "'"));
+                        if (prevAllowsSlashComment) {
+                            flushCode();
+                            hasComments = true;
+                            tokens.push({ type: 'comment', kind: 'line', text: line.slice(i) });
+                            i = line.length;
+                            break;
+                        }
+                    }
+
+                    if (ch === '#') {
+                        let canStartHashComment = false;
+                        if (!hasActiveCode) {
+                            canStartHashComment = true;
+                        } else if (mode === 'json') {
+                            canStartHashComment = prev === ' ' || prev === '\t' || prev === ',' || prev === '}' || prev === ']';
+                        } else if (isExactRuleLine) {
+                            canStartHashComment = false;
+                        } else if (isUriLine) {
+                            canStartHashComment = isHttpUriLine && (prev === ' ' || prev === '\t');
+                        } else if (isSurgeLine && !seenEqualsOnLine) {
+                            canStartHashComment = false;
+                        } else {
+                            canStartHashComment = prev === ' ' || prev === '\t' || prev === ',' || prev === '}' || prev === ']';
+                        }
+
+                        if (canStartHashComment) {
+                            flushCode();
+                            hasComments = true;
+                            tokens.push({ type: 'comment', kind: 'line', text: line.slice(i) });
+                            i = line.length;
+                            break;
+                        }
+                    }
+
+                    if (ch === ';' && !hasActiveCode) {
+                        flushCode();
+                        hasComments = true;
+                        tokens.push({ type: 'comment', kind: 'line', text: line.slice(i) });
+                        i = line.length;
+                        break;
+                    }
+
+                    if (!hasActiveCode && ch !== ' ' && ch !== '\t') {
+                        hasActiveCode = true;
+                        const restFromHere = line.slice(i);
+                        const uriMatch = restFromHere.match(URI_SCHEME_PREFIX_RE);
+                        if (uriMatch) {
+                            isUriLine = true;
+                            const schemeLower = uriMatch[1].toLowerCase();
+                            isHttpUriLine = schemeLower === 'http' || schemeLower === 'https';
+                        } else if (restFromHere.toLowerCase().startsWith('exact:')) {
+                            isExactRuleLine = true;
+                        } else if (SURGE_ASSIGN_LOOKAHEAD_RE.test(restFromHere)) {
+                            isSurgeLine = true;
+                        }
+                    }
+
+                    if (ch === '=') {
+                        seenEqualsOnLine = true;
+                    }
+
+                    if (!isUriLine && !isExactRuleLine && (ch === '"' || ch === "'")) {
+                        const isMidWordApostrophe = ch === "'" && prev && /[A-Za-z0-9_]/.test(prev);
+                        if (!isMidWordApostrophe) {
+                            inQuote = ch;
+                        }
+                    }
+
+                    codeBuf += ch;
+                    i += 1;
+                }
+
+                flushCode();
+                lines.push({ tokens, hasCr });
+            }
+
+            return {
+                lines,
+                hasUnclosedBlock: inBlockComment,
+                hasComments
+            };
+        };
+
+        const stripCommentsPreservingLines = (rawText, options = {}) => {
+            if (!rawText || typeof rawText !== 'string') return '';
+            const { lines, hasComments } = scanLinesWithComments(rawText, options);
+            if (!hasComments) return rawText;
+
+            const strippedLines = lines.map(({ tokens, hasCr }) => {
+                let acc = '';
+                let removedComment = false;
+                for (const tok of tokens) {
+                    if (tok.type !== 'code') {
+                        removedComment = true;
+                        continue;
+                    }
+                    let chunk = tok.text;
+                    if ((acc.endsWith(' ') || (acc === '' && removedComment)) && chunk.startsWith(' ')) {
+                        chunk = chunk.slice(1);
+                    }
+                    acc += chunk;
+                }
+                const cleaned = acc.replace(/[ \t]+$/, '');
+                return hasCr ? `${cleaned}\r` : cleaned;
+            });
+
+            return strippedLines.join('\n');
+        };
+
+        const stripJsoncComments = (rawText) => {
+            const withoutComments = stripCommentsPreservingLines(rawText, { mode: 'json' });
+            if (!withoutComments) return '';
+            let out = '';
+            let inString = false;
+            let i = 0;
+            while (i < withoutComments.length) {
+                const ch = withoutComments[i];
+                if (inString) {
+                    if (ch === '\\' && i + 1 < withoutComments.length) {
+                        out += withoutComments.slice(i, i + 2);
+                        i += 2;
+                        continue;
+                    }
+                    if (ch === '"') inString = false;
+                    out += ch;
+                    i += 1;
+                    continue;
+                }
+                if (ch === '"') {
+                    inString = true;
+                    out += ch;
+                    i += 1;
+                    continue;
+                }
+                if (ch === ',') {
+                    let look = i + 1;
+                    while (look < withoutComments.length && /\s/.test(withoutComments[look])) look++;
+                    if (look < withoutComments.length && (withoutComments[look] === '}' || withoutComments[look] === ']')) {
+                        i += 1;
+                        continue;
+                    }
+                }
+                out += ch;
+                i += 1;
+            }
+            return out;
+        };
+
+        const escHtml = (s) => String(s || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+
+        const highlightStructuredSpan = (rawCode) => {
+            if (!rawCode) return '';
+            const sectionMatch = rawCode.match(/^(\s*)(\[[^\]\r\n]+\])(\s*)$/);
+            if (sectionMatch) {
+                const [, pre, sec, post] = sectionMatch;
+                return `${escHtml(pre)}<span class="text-indigo-600 dark:text-indigo-400">${escHtml(sec)}</span>${escHtml(post)}`;
+            }
+
+            let prefixHtml = '';
+            let rest = rawCode;
+            const yamlKeyMatch = rest.match(/^(\s*(?:-\s+)?)([A-Za-z_][A-Za-z0-9_.-]*)(\s*:)(.*)$/);
+            if (yamlKeyMatch) {
+                const [, lead, keyName, colon, after] = yamlKeyMatch;
+                prefixHtml = `${escHtml(lead)}<span class="text-violet-600 dark:text-violet-400">${escHtml(keyName)}</span><span class="text-slate-400 dark:text-slate-500">${escHtml(colon)}</span>`;
+                rest = after;
+            }
+
+            let html = prefixHtml;
+            let i = 0;
+            while (i < rest.length) {
+                const ch = rest[i];
+                if (ch === '"' || ch === "'") {
+                    const quote = ch;
+                    let end = i + 1;
+                    while (end < rest.length) {
+                        if (rest[end] === '\\' && end + 1 < rest.length) {
+                            end += 2;
+                            continue;
+                        }
+                        if (rest[end] === quote) {
+                            end += 1;
+                            break;
+                        }
+                        end += 1;
+                    }
+                    const literal = rest.slice(i, end);
+                    let look = end;
+                    while (look < rest.length && (rest[look] === ' ' || rest[look] === '\t')) look++;
+                    const isKey = look < rest.length && rest[look] === ':';
+                    const cls = isKey
+                        ? 'text-violet-600 dark:text-violet-400'
+                        : 'text-emerald-700 dark:text-emerald-300';
+                    html += `<span class="${cls}">${escHtml(literal)}</span>`;
+                    i = end;
+                    continue;
+                }
+
+                const primMatch = rest.slice(i).match(/^(?:true|false|null|-?\d+(?:\.\d+)?)(?=$|[\s,}\]:])/i);
+                const prevCh = i > 0 ? rest[i - 1] : '';
+                if (primMatch && (!prevCh || /[\s:\[{,=]/.test(prevCh))) {
+                    html += `<span class="text-amber-600 dark:text-amber-400">${escHtml(primMatch[0])}</span>`;
+                    i += primMatch[0].length;
+                    continue;
+                }
+
+                if ('{}[],:'.includes(ch)) {
+                    html += `<span class="text-slate-400 dark:text-slate-500">${escHtml(ch)}</span>`;
+                    i += 1;
+                    continue;
+                }
+
+                let plainEnd = i + 1;
+                while (plainEnd < rest.length && !'"\'{}[],:'.includes(rest[plainEnd])) {
+                    const sub = rest.slice(plainEnd);
+                    if (/^(?:true|false|null|-?\d+(?:\.\d+)?)(?=$|[\s,}\]:])/i.test(sub) && /[\s:\[{,=]/.test(rest[plainEnd - 1])) {
+                        break;
+                    }
+                    plainEnd += 1;
+                }
+                html += `<span class="text-slate-800 dark:text-slate-200">${escHtml(rest.slice(i, plainEnd))}</span>`;
+                i = plainEnd;
+            }
+            return html;
+        };
+
+        const highlightMixedCodeSpan = (rawCode) => {
+            const trimmed = rawCode.trim();
+            if (!trimmed) return escHtml(rawCode);
+
+            const schemeRe = new RegExp('^(\\s*)([a-z][a-z0-9+.-]*:' + '//)(.*)$', 'i');
+            const schemeMatch = rawCode.match(schemeRe);
+            if (schemeMatch) {
+                const [, lead, scheme, rest] = schemeMatch;
+                const s = scheme.toLowerCase();
+                if (s === ('http:' + '//') || s === ('https:' + '//')) {
+                    return `${escHtml(lead)}<span class="text-sky-600 dark:text-sky-400 font-semibold">${escHtml(scheme)}</span><span class="text-sky-700 dark:text-sky-300">${escHtml(rest)}</span>`;
+                }
+                const hashIdx = rest.indexOf('#');
+                if (hashIdx >= 0) {
+                    const body = rest.slice(0, hashIdx);
+                    const frag = rest.slice(hashIdx);
+                    return `${escHtml(lead)}<span class="text-emerald-600 dark:text-emerald-400 font-semibold">${escHtml(scheme)}</span><span class="text-slate-700 dark:text-slate-200">${escHtml(body)}</span><span class="text-amber-600 dark:text-amber-400">${escHtml(frag)}</span>`;
+                }
+                return `${escHtml(lead)}<span class="text-emerald-600 dark:text-emerald-400 font-semibold">${escHtml(scheme)}</span><span class="text-slate-700 dark:text-slate-200">${escHtml(rest)}</span>`;
+            }
+
+            const surgeMatch = rawCode.match(/^(\s*[^=;{\[\r\n]+)(=)(\s*(?:ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,.*)$/i);
+            if (surgeMatch) {
+                const [, namePart, eq, restPart] = surgeMatch;
+                return `${`<span class="text-amber-600 dark:text-amber-400">${escHtml(namePart)}</span>`}<span class="text-slate-400">${escHtml(eq)}</span><span class="text-indigo-600 dark:text-indigo-400">${escHtml(restPart)}</span>`;
+            }
+
+            if (/^[A-Za-z0-9+/_-]{20,}={0,2}$/.test(trimmed)) {
+                return `<span class="text-cyan-700 dark:text-cyan-400">${escHtml(rawCode)}</span>`;
+            }
+
+            return highlightStructuredSpan(rawCode);
+        };
+
+        const highlightExcludeCodeSpan = (rawCode) => {
+            const trimmed = rawCode.trim();
+            if (!trimmed) return escHtml(rawCode);
+            const exactMatch = rawCode.match(/^(\s*)(exact:)([\s\S]*)$/i);
+            if (exactMatch) {
+                const [, lead, prefix, target] = exactMatch;
+                return `${escHtml(lead)}<span class="text-rose-600 dark:text-rose-400 font-semibold">${escHtml(prefix)}</span><span class="text-amber-700 dark:text-amber-300">${escHtml(target)}</span>`;
+            }
+            let out = '';
+            for (let i = 0; i < rawCode.length; i++) {
+                const ch = rawCode[i];
+                if ('|()[]^$*+?\\'.includes(ch)) {
+                    out += `<span class="text-violet-600 dark:text-violet-400 font-semibold">${escHtml(ch)}</span>`;
+                } else {
+                    out += `<span class="text-slate-800 dark:text-slate-200">${escHtml(ch)}</span>`;
+                }
+            }
+            return out;
+        };
+
+        const renderHighlightedDocument = (rawInput, spanRenderer, scanOptions = {}) => {
+            const text = rawInput || '';
+            if (!text) return '';
+            const { lines } = scanLinesWithComments(text, scanOptions);
+            const renderedLines = lines.map(({ tokens }) => {
+                if (!tokens.length) return '';
+                return tokens.map((tok) => {
+                    if (tok.type === 'comment') {
+                        return `<span class="text-slate-400 dark:text-slate-500 italic">${escHtml(tok.text)}</span>`;
+                    }
+                    return spanRenderer(tok.text);
+                }).join('');
+            }).join('\n');
+            return text.endsWith('\n') ? `${renderedLines}\n ` : renderedLines;
+        };
+
         const parseSurgeValue = (rawValue = '') => {
             const trimmed = rawValue.trim();
             if (trimmed === '') return '';
@@ -13,7 +404,8 @@ export const formLogicFn = (t) => {
         };
 
         const convertSurgeIniToJson = (content) => {
-            const lines = content.split(/\r?\n/);
+            const cleaned = stripCommentsPreservingLines(content || '');
+            const lines = cleaned.split(/\r?\n/);
             const config = {};
             let currentSection = null;
             const ensureObject = (key) => {
@@ -59,10 +451,10 @@ export const formLogicFn = (t) => {
         };
 
         const parseSurgeConfigInput = (content) => {
-            const trimmed = content.trim();
+            const trimmed = (content || '').trim();
             if (!trimmed) throw new Error('Config content is empty');
             try {
-                return { configObject: JSON.parse(trimmed), convertedFromIni: false };
+                return { configObject: JSON.parse(stripJsoncComments(trimmed)), convertedFromIni: false };
             } catch {
                 const converted = convertSurgeIniToJson(content);
                 return { configObject: converted, convertedFromIni: true };
@@ -283,12 +675,15 @@ export const formLogicFn = (t) => {
         };
 
         const detectSourcesLocal = (rawInput) => {
-            const text = (rawInput || '').trim();
+            if (!rawInput || !rawInput.trim()) return [];
+            const stripped = stripCommentsPreservingLines(rawInput);
+            const text = stripped.trim();
             if (!text) return [];
             const counts = new Map();
             const bump = (label, count = 1) => counts.set(label, (counts.get(label) || 0) + count);
 
-            if (text.startsWith('{') && text.includes('"outbounds"')) {
+            const jsonCandidate = stripJsoncComments(rawInput).trim();
+            if (jsonCandidate.startsWith('{') && jsonCandidate.includes('"outbounds"')) {
                 bump('Sing-Box JSON');
                 return Array.from(counts, ([label, count]) => ({ label, count }));
             }
@@ -297,11 +692,11 @@ export const formLogicFn = (t) => {
                 return Array.from(counts, ([label, count]) => ({ label, count }));
             }
 
-            const lines = text.split(/\r?\n/);
+            const lines = stripped.split(/\r?\n/);
             let inYaml = false;
             for (const rawLine of lines) {
                 const line = rawLine.trim();
-                if (!line || line.startsWith('#') || line.startsWith('//') || line.startsWith(';')) continue;
+                if (!line) continue;
                 const schemeMatch = line.match(/^([a-z][a-z0-9+.-]*):\/\//i);
                 if (schemeMatch) {
                     inYaml = false;
@@ -322,7 +717,7 @@ export const formLogicFn = (t) => {
                     else bump(s.toUpperCase());
                     continue;
                 }
-                if (/^[^=#;{\[\r\n]+=\s*(ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i.test(line)) {
+                if (/^[^=;{\[\r\n]+=\s*(ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i.test(line)) {
                     inYaml = false;
                     bump('Surge 节点');
                     continue;
@@ -354,16 +749,13 @@ export const formLogicFn = (t) => {
         return {
             input: '',
             clashMode: 'standard',
+            dedupeNodes: true,
+            filterInfoNodes: true,
+            excludeNodes: '',
+            showExcludeEditor: false,
             validationMessage: '',
             showAdvanced: false,
             activeTab: 'rules',
-            accordionSections: {
-                rules: true,
-                customRules: false,
-                general: false,
-                baseConfig: false,
-                ua: false
-            },
             selectedRules: [],
             selectedPredefinedRule: 'balanced',
             subconverterCopied: false,
@@ -390,6 +782,7 @@ export const formLogicFn = (t) => {
             showPreviewNodesTable: false,
             nodeSearchQuery: '',
             selectedSourceFilter: 0,
+            _suppressPreviewClear: false,
             generatedLinks: null,
             shortenedLinks: null,
             shortening: false,
@@ -438,6 +831,10 @@ export const formLogicFn = (t) => {
                 this.input = localStorage.getItem('inputTextarea') || '';
                 const savedMode = localStorage.getItem('clashMode') || 'standard';
                 this.clashMode = savedMode === 'smart' ? 'inline' : savedMode;
+                this.dedupeNodes = localStorage.getItem('xukerDedupeNodes') !== 'false';
+                this.filterInfoNodes = localStorage.getItem('xukerFilterInfoNodes') !== 'false';
+                this.excludeNodes = localStorage.getItem('xukerExcludeNodes') || '';
+                this.showExcludeEditor = Boolean(this.excludeNodes.trim());
                 this.showAdvanced = localStorage.getItem('advancedToggle') === 'true';
                 this.groupByCountry = localStorage.getItem('groupByCountry') === 'true';
                 this.includeAutoSelect = localStorage.getItem('includeAutoSelect') !== 'false';
@@ -454,22 +851,23 @@ export const formLogicFn = (t) => {
                 const initialUrlParams = new URLSearchParams(window.location.search);
                 this.currentConfigId = initialUrlParams.get('configId') || '';
 
-                const savedAccordion = localStorage.getItem('accordionSections');
-                if (savedAccordion) {
-                    try {
-                        this.accordionSections = JSON.parse(savedAccordion);
-                    } catch (e) { }
-                }
-
                 this.applyPredefinedRule();
 
                 this.$watch('input', val => {
                     this.generatedLinks = null;
                     this.shortenedLinks = null;
-                    this.previewData = null;
-                    this.nodeDelayMap = {};
                     this.validationMessage = '';
                     localStorage.setItem('inputTextarea', val);
+                    if (this._suppressPreviewClear) {
+                        this._suppressPreviewClear = false;
+                        if (!val || !val.trim()) {
+                            this.previewData = null;
+                            this.nodeDelayMap = {};
+                        }
+                        return;
+                    }
+                    this.previewData = null;
+                    this.nodeDelayMap = {};
                     this.handleInputChange(val);
                 });
                 this.$watch('showAdvanced', val => localStorage.setItem('advancedToggle', val));
@@ -497,7 +895,21 @@ export const formLogicFn = (t) => {
                     this.resetConfigValidation();
                 });
                 this.$watch('customShortCode', val => localStorage.setItem('customShortCode', val));
-                this.$watch('accordionSections', val => localStorage.setItem('accordionSections', JSON.stringify(val)), { deep: true });
+                this.$watch('dedupeNodes', val => {
+                    localStorage.setItem('xukerDedupeNodes', val);
+                    this.generatedLinks = null;
+                    this.shortenedLinks = null;
+                });
+                this.$watch('filterInfoNodes', val => {
+                    localStorage.setItem('xukerFilterInfoNodes', val);
+                    this.generatedLinks = null;
+                    this.shortenedLinks = null;
+                });
+                this.$watch('excludeNodes', val => {
+                    localStorage.setItem('xukerExcludeNodes', val);
+                    this.generatedLinks = null;
+                    this.shortenedLinks = null;
+                });
             },
 
             notify(message, type = 'info') {
@@ -510,54 +922,231 @@ export const formLogicFn = (t) => {
                 }, 3200);
             },
 
+            generateRandomShortCode() {
+                let token = '';
+                if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+                    token = crypto.randomUUID().replace(/-/g, '');
+                } else {
+                    const hex = '0123456789abcdef';
+                    for (let i = 0; i < 32; i++) {
+                        token += hex[Math.floor(Math.random() * 16)];
+                    }
+                }
+                this.customShortCode = token;
+                this.shortenedLinks = null;
+                if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+                    localStorage.setItem('customShortCode', token);
+                }
+                this.notify('已生成全新 32 位随机安全短码，点击发布即可生效', 'success');
+                return token;
+            },
+
+            getReadableProfileName() {
+                const code = (this.customShortCode || '').trim();
+                if (!code || code.length >= 20) return 'Xuker';
+                return code;
+            },
+
             getDetectedBadges() {
                 return detectSourcesLocal(this.input);
             },
 
+            getInputCommentStatus() {
+                if (!this.input || !this.input.trim()) {
+                    return { hasComments: false, hasUnclosedBlock: false, onlyComments: false };
+                }
+                const { hasComments, hasUnclosedBlock } = scanLinesWithComments(this.input);
+                const onlyComments = hasComments && !stripCommentsPreservingLines(this.input).trim();
+                return { hasComments, hasUnclosedBlock, onlyComments };
+            },
+
             highlightInput(rawInput) {
-                const text = rawInput || '';
-                if (!text) return '';
-                const esc = (s) => s
-                    .replace(/&/g, '&amp;')
-                    .replace(/</g, '&lt;')
-                    .replace(/>/g, '&gt;');
-                const schemeRe = new RegExp('^(\\s*)([a-z][a-z0-9+.-]*:' + '//)(.*)$', 'i');
-                const lines = text.split('\n');
-                const highlighted = lines.map((rawLine) => {
-                    const trimmed = rawLine.trim();
-                    if (!trimmed) return esc(rawLine);
-                    if (trimmed.startsWith('#') || trimmed.startsWith('//') || trimmed.startsWith(';')) {
-                        return `<span class="text-slate-400 dark:text-slate-500 italic">${esc(rawLine)}</span>`;
+                return renderHighlightedDocument(rawInput, highlightMixedCodeSpan, { mode: 'mixed' });
+            },
+
+            highlightExclude(rawExclude) {
+                return renderHighlightedDocument(rawExclude, highlightExcludeCodeSpan, { mode: 'mixed' });
+            },
+
+            highlightConfigEditor(rawConfig, cfgType = 'singbox') {
+                const mode = cfgType === 'singbox' ? 'json' : 'mixed';
+                return renderHighlightedDocument(rawConfig, highlightStructuredSpan, { mode });
+            },
+
+            restoreEditorSelection(textareaId, start, end) {
+                const apply = () => {
+                    if (typeof document === 'undefined') return;
+                    const el = document.getElementById(textareaId);
+                    if (!el) return;
+                    el.focus();
+                    if (typeof el.setSelectionRange === 'function') {
+                        el.setSelectionRange(start, end);
                     }
-                    const schemeMatch = rawLine.match(schemeRe);
-                    if (schemeMatch) {
-                        const [, lead, scheme, rest] = schemeMatch;
-                        const s = scheme.toLowerCase();
-                        if (s === ('http:' + '//') || s === ('https:' + '//')) {
-                            return `${esc(lead)}<span class="text-sky-600 dark:text-sky-400 font-semibold">${esc(scheme)}</span><span class="text-sky-700 dark:text-sky-300">${esc(rest)}</span>`;
-                        }
-                        const hashIdx = rest.lastIndexOf('#');
-                        if (hashIdx >= 0) {
-                            const body = rest.slice(0, hashIdx);
-                            const frag = rest.slice(hashIdx);
-                            return `${esc(lead)}<span class="text-emerald-600 dark:text-emerald-400 font-semibold">${esc(scheme)}</span><span class="text-slate-700 dark:text-slate-200">${esc(body)}</span><span class="text-amber-600 dark:text-amber-400 font-medium">${esc(frag)}</span>`;
-                        }
-                        return `${esc(lead)}<span class="text-emerald-600 dark:text-emerald-400 font-semibold">${esc(scheme)}</span><span class="text-slate-700 dark:text-slate-200">${esc(rest)}</span>`;
+                    const pre = el.previousElementSibling;
+                    if (pre) {
+                        pre.scrollTop = el.scrollTop;
+                        pre.scrollLeft = el.scrollLeft;
                     }
-                    const surgeMatch = rawLine.match(/^(\s*[^=#;{\[\r\n]+)(=)(\s*(?:ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,.*)$/i);
-                    if (surgeMatch) {
-                        const [, namePart, eq, restPart] = surgeMatch;
-                        return `<span class="text-amber-600 dark:text-amber-400 font-medium">${esc(namePart)}</span><span class="text-slate-400">${eq}</span><span class="text-indigo-600 dark:text-indigo-400">${esc(restPart)}</span>`;
+                };
+                if (typeof this.$nextTick === 'function') {
+                    this.$nextTick(apply);
+                } else {
+                    setTimeout(apply, 0);
+                }
+            },
+
+            toggleLineComment(field = 'input', textareaId = 'input') {
+                const text = String(this[field] || '');
+                const el = typeof document !== 'undefined' ? document.getElementById(textareaId) : null;
+                if (!text) {
+                    const prefix = (field === 'configEditor' && this.configType === 'singbox') ? '// ' : '# ';
+                    this[field] = prefix;
+                    this.restoreEditorSelection(textareaId, prefix.length, prefix.length);
+                    return;
+                }
+
+                const selStart = el && typeof el.selectionStart === 'number' ? el.selectionStart : 0;
+                const selEnd = el && typeof el.selectionEnd === 'number' ? el.selectionEnd : text.length;
+                const lineStartIdx = text.lastIndexOf('\n', Math.max(0, selStart - 1)) + 1;
+                const effectiveEnd = (selEnd > selStart && text[selEnd - 1] === '\n') ? selEnd - 1 : selEnd;
+                const nextNl = text.indexOf('\n', effectiveEnd);
+                const lineEndIdx = nextNl === -1 ? text.length : nextNl;
+
+                const block = text.slice(lineStartIdx, lineEndIdx);
+                const blockLines = block.split('\n');
+                const nonEmptyLines = blockLines.filter(l => l.trim().length > 0);
+
+                if (nonEmptyLines.length === 0) {
+                    const prefix = (field === 'configEditor' && this.configType === 'singbox') ? '// ' : '# ';
+                    const updated = `${text.slice(0, lineStartIdx)}${prefix}${text.slice(lineEndIdx)}`;
+                    this[field] = updated;
+                    this.restoreEditorSelection(textareaId, lineStartIdx + prefix.length, lineStartIdx + prefix.length);
+                    return;
+                }
+
+                const isSingleCommentLine = (line) => /^\s*(?:\/\/|#|;)/.test(line) && !/^\s*\/\*/.test(line);
+                const allCommented = nonEmptyLines.every(isSingleCommentLine);
+
+                let updatedLines;
+                if (allCommented) {
+                    updatedLines = blockLines.map((line) => {
+                        if (!line.trim()) return line;
+                        return line.replace(/^(\s*)(?:\/\/\s?|#\s?|;\s?)/, '$1');
+                    });
+                } else {
+                    const preferDoubleSlash = (field === 'configEditor' && this.configType === 'singbox')
+                        || (nonEmptyLines.some(l => /^\s*\/\//.test(l)))
+                        || (/^\s*\/\//m.test(text) && !/^\s*#/m.test(text));
+                    const prefix = preferDoubleSlash ? '// ' : '# ';
+                    const minIndent = nonEmptyLines.reduce((min, line) => {
+                        const m = line.match(/^[ \t]*/);
+                        const len = m ? m[0].length : 0;
+                        return Math.min(min, len);
+                    }, Infinity);
+                    const indentPos = Number.isFinite(minIndent) ? minIndent : 0;
+                    updatedLines = blockLines.map((line) => {
+                        if (!line.trim()) return line;
+                        return `${line.slice(0, indentPos)}${prefix}${line.slice(indentPos)}`;
+                    });
+                }
+
+                const updatedBlock = updatedLines.join('\n');
+                this[field] = `${text.slice(0, lineStartIdx)}${updatedBlock}${text.slice(lineEndIdx)}`;
+                const collapsed = selStart === selEnd && blockLines.length === 1;
+                const delta = updatedBlock.length - block.length;
+                const nextStart = collapsed ? Math.max(lineStartIdx, selStart + delta) : lineStartIdx;
+                const nextEnd = collapsed ? nextStart : (lineStartIdx + updatedBlock.length);
+                this.restoreEditorSelection(textareaId, nextStart, nextEnd);
+            },
+
+            toggleBlockComment(field = 'input', textareaId = 'input') {
+                const text = String(this[field] || '');
+                const el = typeof document !== 'undefined' ? document.getElementById(textareaId) : null;
+                if (!text) {
+                    this[field] = '/*\n\n*/';
+                    this.restoreEditorSelection(textareaId, 3, 3);
+                    return;
+                }
+
+                const selStart = el && typeof el.selectionStart === 'number' ? el.selectionStart : 0;
+                const selEnd = el && typeof el.selectionEnd === 'number' ? el.selectionEnd : text.length;
+
+                let lineStartIdx = text.lastIndexOf('\n', Math.max(0, selStart - 1)) + 1;
+                const effectiveEnd = (selEnd > selStart && text[selEnd - 1] === '\n') ? selEnd - 1 : selEnd;
+                const nextNl = text.indexOf('\n', effectiveEnd);
+                let lineEndIdx = nextNl === -1 ? text.length : nextNl;
+
+                // Inline partial-line selection: wrap/unwrap `/* ... */` inline
+                const isInlinePartial = selStart !== selEnd
+                    && !text.slice(selStart, selEnd).includes('\n')
+                    && (selStart > lineStartIdx || selEnd < lineEndIdx);
+
+                if (isInlinePartial) {
+                    const selected = text.slice(selStart, selEnd);
+                    const trimmedSel = selected.trim();
+                    let replacement;
+                    if (trimmedSel.startsWith('/*') && trimmedSel.endsWith('*/') && trimmedSel.length >= 4) {
+                        replacement = selected
+                            .replace(/^(\s*)\/\*\s?/, '$1')
+                            .replace(/\s?\*\/(\s*)$/, '$1');
+                    } else {
+                        replacement = `/* ${selected} */`;
                     }
-                    if (/^(\s*)(?:-\s*\{.*\}|\{.*\}),?\s*$/.test(rawLine) || /^(proxies\s*:|-\s+(?:name|type|server)\s*:)/i.test(trimmed)) {
-                        return `<span class="text-violet-600 dark:text-violet-400">${esc(rawLine)}</span>`;
+                    this[field] = `${text.slice(0, selStart)}${replacement}${text.slice(selEnd)}`;
+                    this.restoreEditorSelection(textareaId, selStart, selStart + replacement.length);
+                    return;
+                }
+
+                // Expand by one line above/below if they are dedicated `/*` and `*/` wrapper lines
+                if (lineStartIdx > 0) {
+                    const prevLineEnd = lineStartIdx - 1;
+                    const prevLineStart = text.lastIndexOf('\n', Math.max(0, prevLineEnd - 1)) + 1;
+                    const prevLine = text.slice(prevLineStart, prevLineEnd).trim();
+                    const afterStart = lineEndIdx < text.length ? lineEndIdx + 1 : text.length;
+                    const afterNl = text.indexOf('\n', afterStart);
+                    const afterLineEnd = afterNl === -1 ? text.length : afterNl;
+                    const nextLine = lineEndIdx < text.length ? text.slice(afterStart, afterLineEnd).trim() : '';
+                    if (prevLine === '/*' && nextLine === '*/') {
+                        lineStartIdx = prevLineStart;
+                        lineEndIdx = afterLineEnd;
                     }
-                    if (/^[A-Za-z0-9+/_-]{20,}={0,2}$/.test(trimmed)) {
-                        return `<span class="text-cyan-700 dark:text-cyan-400">${esc(rawLine)}</span>`;
+                }
+
+                const block = text.slice(lineStartIdx, lineEndIdx);
+                const trimmedBlock = block.trim();
+                let updatedBlock;
+
+                if (trimmedBlock.startsWith('/*') && trimmedBlock.endsWith('*/') && trimmedBlock.length >= 4) {
+                    updatedBlock = block
+                        .replace(/^(\s*)\/\*[ \t]*\r?\n?/, '$1')
+                        .replace(/\r?\n?[ \t]*\*\/(\s*)$/, '$1');
+                    if (updatedBlock === block) {
+                        updatedBlock = block.replace(/\/\*\s?/, '').replace(/\s?\*\//, '');
                     }
-                    return `<span class="text-slate-800 dark:text-slate-200">${esc(rawLine)}</span>`;
-                }).join('\n');
-                return text.endsWith('\n') ? `${highlighted}\n` : highlighted;
+                } else {
+                    updatedBlock = `/*\n${block}\n*/`;
+                }
+
+                this[field] = `${text.slice(0, lineStartIdx)}${updatedBlock}${text.slice(lineEndIdx)}`;
+                this.restoreEditorSelection(textareaId, lineStartIdx, lineStartIdx + updatedBlock.length);
+            },
+
+            handleEditorKeydown(event, field = 'input', textareaId = 'input') {
+                if (!event) return;
+                const hasMod = Boolean(event.metaKey || event.ctrlKey);
+                if (hasMod && !event.shiftKey && !event.altKey && (event.key === '/' || event.code === 'Slash')) {
+                    event.preventDefault();
+                    this.toggleLineComment(field, textareaId);
+                    return;
+                }
+                const isShiftAltA = event.shiftKey && event.altKey && !hasMod
+                    && (event.code === 'KeyA' || event.key === 'A' || event.key === 'a');
+                const isModShiftSlash = hasMod && event.shiftKey && !event.altKey
+                    && (event.key === '/' || event.key === '?' || event.code === 'Slash');
+                if (isShiftAltA || isModShiftSlash) {
+                    event.preventDefault();
+                    this.toggleBlockComment(field, textareaId);
+                }
             },
 
             fillDemoNodes() {
@@ -586,8 +1175,12 @@ export const formLogicFn = (t) => {
                 ].join('\n'));
 
                 const samples = [
-                    '# 远程订阅：可直接每行粘贴真实 https:// 机场订阅链接，与下方全协议手工节点自由混贴',
-                    u('vless', `${uuid}@${host}:443?encryption=none&security=reality&pbk=demoPublicKey123&sid=01&fp=chrome&flow=xtls-rprx-vision&type=tcp&sni=${host}#${encodeURIComponent('🇯🇵 东京 DMIT-VLESS-Reality')}`),
+                    '# 支持传统单行注释（#、//、; 及行尾 // 备注）与 /* ... */ 多行块注释',
+                    '/*',
+                    ' * 暂存归档（被多行块注释包裹的订阅与节点将自动忽略，随时取消注释恢复启用）：',
+                    ` * ${u('https', 'expired-airport.example.com/api/v1/client/subscribe?token=archived')}`,
+                    ' */',
+                    `${u('vless', `${uuid}@${host}:443?encryption=none&security=reality&pbk=demoPublicKey123&sid=01&fp=chrome&flow=xtls-rprx-vision&type=tcp&sni=${host}#${encodeURIComponent('🇯🇵 东京 DMIT-VLESS-Reality')}`)} // 主力低延迟`,
                     u('vmess', vmessPayload),
                     u('hy2', `demo-hy2-pass@${host}:8443?sni=${host}&obfs=salamander&obfs-password=demo-obfs#${encodeURIComponent('🇸🇬 新加坡 BGP-Hysteria2')}`),
                     u('hysteria', `${host}:36712?protocol=udp&auth=demo-hy1&peer=${host}&upmbps=100&downmbps=300#${encodeURIComponent('🇰🇷 首尔 KT-Hysteria1')}`),
@@ -600,39 +1193,51 @@ export const formLogicFn = (t) => {
                     u('https-proxy', `isp_user:isp_pass@${host}:8443?sni=${host}#${encodeURIComponent('🇯🇵 品川 家宽-HTTPS')}`),
                     u('wireguard', `demoPrivKeyBase64@${host}:51820?publicKey=demoPubKeyBase64&address=10.0.0.2/32,fd00::2/128&mtu=1420&reserved=1,2,3#${encodeURIComponent('🇳🇱 阿姆斯特丹 WireGuard')}`),
                     embeddedBase64Block,
-                    `- { name: "🇭🇰 香港 内联YAML-Snell", type: snell, server: ${host}, port: 6160, psk: demo-snell-psk, version: 4 }`,
-                    `{"tag": "🇦🇺 悉尼 内联JSON-SOCKS5", "type": "socks", "server": "${host}", "server_port": 1085, "username": "demo", "password": "secret"}`,
+                    `- { name: "🇭🇰 香港 内联YAML-Snell", type: snell, server: ${host}, port: 6160, psk: demo-snell-psk, version: 4 } # 内联 YAML`,
+                    `{"tag": "🇦🇺 悉尼 内联JSON-SOCKS5", "type": "socks", "server": "${host}", "server_port": 1085, "username": "demo", "password": "secret"} // 内联 JSON`,
                     `🇮🇳 孟买 内联Surge-Trojan = trojan, ${host}, 443, password=demo-surge-pass, sni=${host}`
                 ];
                 this.input = samples.join('\n');
-                this.notify('已填入全协议与异构格式完整示例（17 个节点，均保持原始节点名称）', 'success');
+                this.notify('已填入全协议、单行/多行注释与异构格式完整示例（17 个有效节点）', 'success');
             },
 
             cleanAndDedupeInput() {
                 if (!this.input || !this.input.trim()) return;
-                const lines = this.input.split(/\r?\n/);
+                const rawLines = this.input.split(/\r?\n/);
+                const strippedLines = stripCommentsPreservingLines(this.input).split(/\r?\n/);
+                const { lines: scanned } = scanLinesWithComments(this.input);
                 const seenUris = new Set();
                 const cleaned = [];
                 let removed = 0;
-                for (const raw of lines) {
-                    const trimmed = raw.trim();
-                    if (!trimmed) {
+
+                for (let idx = 0; idx < rawLines.length; idx++) {
+                    const raw = rawLines[idx];
+                    const trimmedRaw = raw.trim();
+                    const tokens = scanned[idx]?.tokens || [];
+                    const hasCommentOnLine = tokens.some(tok => tok.type === 'comment');
+                    const activePart = (strippedLines[idx] || '').trim();
+
+                    if (!trimmedRaw) {
                         removed++;
                         continue;
                     }
-                    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
-                        if (seenUris.has(trimmed)) {
+                    if (!activePart && hasCommentOnLine) {
+                        cleaned.push(raw.replace(/[ \t]+$/, ''));
+                        continue;
+                    }
+                    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(activePart)) {
+                        if (seenUris.has(activePart)) {
                             removed++;
                             continue;
                         }
-                        seenUris.add(trimmed);
-                        cleaned.push(trimmed);
+                        seenUris.add(activePart);
+                        cleaned.push(hasCommentOnLine ? raw.trim() : activePart);
                     } else {
-                        cleaned.push(raw.replace(/\s+$/, ''));
+                        cleaned.push(raw.replace(/[ \t]+$/, ''));
                     }
                 }
                 this.input = cleaned.join('\n');
-                this.notify(removed > 0 ? `已清理并去重 ${removed} 行冗余内容` : '输入格式已整洁，无重复链接', 'success');
+                this.notify(removed > 0 ? `已清理并去重 ${removed} 行冗余内容（所有注释已完整保留）` : '输入格式已整洁，无重复链接', 'success');
             },
 
             async previewNodes(preserveTableState = false) {
@@ -645,9 +1250,19 @@ export const formLogicFn = (t) => {
                         body: JSON.stringify({
                             config: this.input,
                             mode: this.clashMode,
-                            ua: this.customUA
+                            ua: this.customUA,
+                            dedupe: this.dedupeNodes,
+                            filterInfoNodes: this.filterInfoNodes,
+                            exclude: this.excludeNodes
                         })
                     });
+                    if (response.status === 401) {
+                        this.notify('登录会话已过期，正在返回登录页…', 'error');
+                        if (typeof window !== 'undefined' && window.location?.reload) {
+                            setTimeout(() => window.location.reload(), 600);
+                        }
+                        return;
+                    }
                     if (!response.ok) {
                         throw new Error(await response.text());
                     }
@@ -667,8 +1282,10 @@ export const formLogicFn = (t) => {
 
             getSourceSnippet(src) {
                 if (!src || !this.input) return '';
-                const lines = this.input.split(/\r?\n/);
-                const rawLine = (lines[(src.startLine || 1) - 1] || '').trim();
+                const strippedLines = stripCommentsPreservingLines(this.input).split(/\r?\n/);
+                const rawLines = this.input.split(/\r?\n/);
+                const lineIdx = (src.startLine || 1) - 1;
+                const rawLine = (strippedLines[lineIdx] || rawLines[lineIdx] || '').trim();
                 if (!rawLine) return `第 ${src.startLine} 行`;
                 if (src.kind === 'remote') {
                     try {
@@ -679,8 +1296,8 @@ export const formLogicFn = (t) => {
                         return rawLine.slice(0, 36);
                     }
                 }
-                const hashIdx = rawLine.lastIndexOf('#');
-                if (hashIdx > 0 && hashIdx < rawLine.length - 1) {
+                const hashIdx = rawLine.indexOf('#');
+                if (src.kind === 'uri' && hashIdx > 0 && hashIdx < rawLine.length - 1) {
                     try {
                         return decodeURIComponent(rawLine.slice(hashIdx + 1).trim());
                     } catch {
@@ -726,10 +1343,16 @@ export const formLogicFn = (t) => {
                 }
                 if (dropSet.size === 0) return;
                 const nextLines = lines.filter((_, idx) => !dropSet.has(idx + 1));
-                this.input = nextLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+                const nextInput = nextLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+                this._suppressPreviewClear = true;
+                this.input = nextInput;
                 this.selectedSourceFilter = 0;
+                if (!nextInput) {
+                    this.previewData = null;
+                    this.nodeDelayMap = {};
+                }
                 this.notify(successMessage || `已精准移除 ${dropSet.size} 行失效配置`, 'success');
-                if (this.input.trim() && typeof fetch === 'function') {
+                if (nextInput && typeof fetch === 'function') {
                     Promise.resolve().then(() => this.previewNodes(preserveTableState));
                 }
             },
@@ -784,10 +1407,11 @@ export const formLogicFn = (t) => {
                 const rawUrl = this.generatedLinks ? this.generatedLinks[fieldKey] : '';
                 if (!rawUrl) return '';
                 if (!this.shortenedLinks && !this.shortening) {
-                    try {
-                        await this.shortenLinks(true);
-                    } catch {
-                        // Fall back to rawUrl when KV shortener is unavailable.
+                    const result = await this.shortenLinks(true);
+                    if (result && !result.ok) {
+                        if (result.status !== 503 && result.status !== 501) {
+                            return '';
+                        }
                     }
                 }
                 return (this.shortenedLinks && this.shortenedLinks[fieldKey]) || rawUrl;
@@ -798,7 +1422,7 @@ export const formLogicFn = (t) => {
                 if (!targetUrl) return;
                 const schemePrefix = this.getClientSchemePrefix(fieldKey, variant);
                 if (!schemePrefix) return;
-                const profileName = (this.customShortCode || 'Xuker').trim();
+                const profileName = this.getReadableProfileName();
                 const nameParam = fieldKey === 'clash' ? `&name=${encodeURIComponent(profileName)}` : '';
                 const deepLink = `${schemePrefix}${encodeURIComponent(targetUrl)}${nameParam}`;
                 if (typeof window !== 'undefined' && window.location) {
@@ -809,16 +1433,6 @@ export const formLogicFn = (t) => {
 
             renderQrPayloadSvg(payload) {
                 if (!payload) return '';
-                if (typeof window !== 'undefined' && typeof window.qrcode === 'function' && payload.length <= 900) {
-                    try {
-                        const qr = window.qrcode(0, payload.length > 220 ? 'L' : 'M');
-                        qr.addData(payload);
-                        qr.make();
-                        return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
-                    } catch {
-                        // Fall through to full V1-V40 offline SVG encoder.
-                    }
-                }
                 return buildOfflineQrSvg(payload);
             },
 
@@ -830,7 +1444,7 @@ export const formLogicFn = (t) => {
                 if (mode !== 'raw') {
                     const prefix = this.getClientSchemePrefix(this.qrModalFieldKey, mode === 'scheme' ? '' : mode);
                     if (prefix) {
-                        const profileName = (this.customShortCode || 'Xuker').trim();
+                        const profileName = this.getReadableProfileName();
                         const nameParam = this.qrModalFieldKey === 'clash' ? `&name=${encodeURIComponent(profileName)}` : '';
                         finalPayload = `${prefix}${encodeURIComponent(baseUrl)}${nameParam}`;
                     }
@@ -998,24 +1612,88 @@ export const formLogicFn = (t) => {
                 }
             },
 
+            getExcludeLineCount() {
+                if (!this.excludeNodes || !this.excludeNodes.trim()) return 0;
+                const stripped = stripCommentsPreservingLines(this.excludeNodes);
+                return stripped.split(/\r?\n/).map(l => l.trim()).filter(Boolean).length;
+            },
+
+            appendExcludeNodeNames(names = []) {
+                const validNames = names.map(n => String(n || '').trim()).filter(Boolean);
+                if (!validNames.length) return 0;
+                const rawLines = (this.excludeNodes || '')
+                    .split(/\r?\n/)
+                    .filter(l => l.trim().length > 0);
+                const activeSet = new Set(
+                    stripCommentsPreservingLines(this.excludeNodes || '')
+                        .split(/\r?\n/)
+                        .map(l => l.trim())
+                        .filter(Boolean)
+                );
+                let added = 0;
+                for (const name of validNames) {
+                    const rule = `exact:${name}`;
+                    if (!activeSet.has(rule) && !activeSet.has(name)) {
+                        rawLines.push(rule);
+                        activeSet.add(rule);
+                        added++;
+                    }
+                }
+                if (added > 0) {
+                    this.excludeNodes = rawLines.join('\n');
+                    this.showExcludeEditor = true;
+                    if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+                        localStorage.setItem('xukerExcludeNodes', this.excludeNodes);
+                    }
+                }
+                return added;
+            },
+
+            excludeSingleNode(node) {
+                if (!node || !node.name) return;
+                const added = this.appendExcludeNodeNames([node.name]);
+                if (added > 0) {
+                    this.notify(`已将节点「${node.name}」加入动态屏蔽名单，重新转换更新短链后将自动剔除`, 'success');
+                    if (typeof fetch === 'function') {
+                        Promise.resolve().then(() => this.previewNodes(true));
+                    }
+                } else {
+                    this.notify(`节点「${node.name}」已在动态屏蔽名单中`, 'info');
+                }
+            },
+
             getDeadRemovableNodes() {
                 const nodes = this.previewData?.nodes || [];
-                return nodes.filter(n => n.removableSingle && n.startLine && this.nodeDelayMap[n.name] === -1);
+                return nodes.filter(n => this.nodeDelayMap[n.name] === -1);
             },
 
             removeDeadProbedNodes() {
                 const deadNodes = this.getDeadRemovableNodes();
                 if (!deadNodes.length) return;
-                this.removeLineRanges(
-                    deadNodes.map(n => ({ startLine: n.startLine, endLine: n.endLine })),
-                    `已一键剔除 ${deadNodes.length} 个本机实测超时的手工死节点`,
-                    true
-                );
-                this.nodeDelayMap = {};
-            },
+                const manualDead = deadNodes.filter(n => n.removableSingle && n.startLine);
+                const remoteDead = deadNodes.filter(n => !(n.removableSingle && n.startLine));
 
-            toggleAccordion(section) {
-                this.accordionSections[section] = !this.accordionSections[section];
+                let addedRemote = 0;
+                if (remoteDead.length > 0) {
+                    addedRemote = this.appendExcludeNodeNames(remoteDead.map(n => n.name));
+                }
+                this.nodeDelayMap = {};
+
+                if (manualDead.length > 0) {
+                    const summary = remoteDead.length > 0
+                        ? `已从输入源移除 ${manualDead.length} 个手工死节点，并将 ${addedRemote} 个远程订阅内死节点加入动态屏蔽名单`
+                        : `已一键剔除 ${manualDead.length} 个本机实测超时的手工死节点`;
+                    this.removeLineRanges(
+                        manualDead.map(n => ({ startLine: n.startLine, endLine: n.endLine })),
+                        summary,
+                        true
+                    );
+                } else if (addedRemote > 0) {
+                    this.notify(`已将 ${addedRemote} 个远程订阅内死节点加入动态屏蔽名单，请重新转换并更新固定短链`, 'success');
+                    if (typeof fetch === 'function') {
+                        Promise.resolve().then(() => this.previewNodes(true));
+                    }
+                }
             },
 
             applyPredefinedRule() {
@@ -1085,16 +1763,21 @@ export const formLogicFn = (t) => {
                 }
 
                 let payloadContent = this.configEditor;
-                if (this.configType === 'surge') {
-                    try {
+                try {
+                    if (this.configType === 'surge') {
                         const { configObject } = parseSurgeConfigInput(this.configEditor);
                         payloadContent = JSON.stringify(configObject);
-                    } catch (parseError) {
-                        const prefix = window.APP_TRANSLATIONS.configValidationError || 'Config validation error:';
-                        const msg = `${prefix} ${parseError?.message || ''}`.trim();
-                        this.notify(msg, 'error');
-                        return;
+                    } else if (this.configType === 'clash') {
+                        payloadContent = stripCommentsPreservingLines(this.configEditor);
+                    } else {
+                        const parsed = JSON.parse(stripJsoncComments(this.configEditor));
+                        payloadContent = JSON.stringify(parsed);
                     }
+                } catch (parseError) {
+                    const prefix = window.APP_TRANSLATIONS.configValidationError || '配置验证错误：';
+                    const msg = `${prefix} ${parseError?.message || ''}`.trim();
+                    this.notify(msg, 'error');
+                    return;
                 }
 
                 this.savingConfig = true;
@@ -1120,12 +1803,12 @@ export const formLogicFn = (t) => {
                     this.currentConfigId = configId;
                     this.updateConfigIdInUrl(configId);
 
-                    const successMessage = window.APP_TRANSLATIONS.saveConfigSuccess || 'Configuration saved successfully!';
+                    const successMessage = window.APP_TRANSLATIONS.saveConfigSuccess || '配置保存成功！';
                     this.notify(`${successMessage} (${configId})`, 'success');
                 } catch (error) {
                     console.error('Failed to save base config:', error);
-                    const errorPrefix = this.configSaveFailedText || window.APP_TRANSLATIONS.configSaveFailed || 'Failed to save configuration';
-                    this.notify(`${errorPrefix}: ${error?.message || 'Unknown error'}`, 'error');
+                    const errorPrefix = this.configSaveFailedText || window.APP_TRANSLATIONS.configSaveFailed || '保存配置失败';
+                    this.notify(`${errorPrefix}: ${error?.message || '未知错误'}`, 'error');
                 } finally {
                     this.savingConfig = false;
                 }
@@ -1142,26 +1825,26 @@ export const formLogicFn = (t) => {
                 try {
                     if (this.configType === 'clash') {
                         if (!window.jsyaml || !window.jsyaml.load) {
-                            throw new Error(window.APP_TRANSLATIONS.parserUnavailable || 'Parser unavailable. Please refresh and try again.');
+                            throw new Error(window.APP_TRANSLATIONS.parserUnavailable || '解析器未就绪，请刷新后重试');
                         }
-                        window.jsyaml.load(content);
+                        window.jsyaml.load(stripCommentsPreservingLines(content));
                         this.configValidationState = 'success';
                         this.configValidationMessage =
-                            window.APP_TRANSLATIONS.validYamlConfig || 'YAML config is valid';
+                            window.APP_TRANSLATIONS.validYamlConfig || 'YAML 配置格式有效';
                     } else if (this.configType === 'surge') {
                         parseSurgeConfigInput(this.configEditor);
                         this.configValidationState = 'success';
                         this.configValidationMessage =
-                            window.APP_TRANSLATIONS.validJsonConfig || 'JSON config is valid';
+                            window.APP_TRANSLATIONS.validJsonConfig || 'JSON 配置格式有效';
                     } else {
-                        JSON.parse(content);
+                        JSON.parse(stripJsoncComments(content));
                         this.configValidationState = 'success';
                         this.configValidationMessage =
-                            window.APP_TRANSLATIONS.validJsonConfig || 'JSON config is valid';
+                            window.APP_TRANSLATIONS.validJsonConfig || 'JSON 配置格式有效';
                     }
                 } catch (error) {
                     this.configValidationState = 'error';
-                    const prefix = window.APP_TRANSLATIONS.configValidationError || 'Config validation error: ';
+                    const prefix = window.APP_TRANSLATIONS.configValidationError || '配置验证错误：';
                     this.configValidationMessage = `${prefix}${error?.message || ''}`;
                 }
             },
@@ -1182,7 +1865,10 @@ export const formLogicFn = (t) => {
                     this.shortenedLinks = null;
                     this.previewData = null;
                     this.customShortCode = '';
+                    this.excludeNodes = '';
+                    this.showExcludeEditor = false;
                     localStorage.removeItem('customShortCode');
+                    localStorage.removeItem('xukerExcludeNodes');
                 }
             },
 
@@ -1197,23 +1883,46 @@ export const formLogicFn = (t) => {
             },
 
             async submitForm() {
-                this.loading = true;
                 this.generatedLinks = null;
                 this.validationMessage = '';
                 this.shortenedLinks = null;
+                const rawTrimmed = (this.input || '').trim();
+                const activeInput = stripCommentsPreservingLines(this.input || '').trim();
+                if (rawTrimmed && !activeInput) {
+                    this.validationMessage = '当前输入仅包含注释，请至少取消注释或输入一条有效订阅/节点。';
+                    this.notify(this.validationMessage, 'error');
+                    return;
+                }
+                this.loading = true;
                 try {
                     if (this.clashMode !== 'standard') {
                         const input = this.input;
                         const mode = this.clashMode;
                         const response = await fetch('/clash/validate', {
                             method: 'POST', headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ config: input, mode })
+                            body: JSON.stringify({
+                                config: input,
+                                mode,
+                                dedupe: this.dedupeNodes,
+                                filterInfoNodes: this.filterInfoNodes,
+                                exclude: this.excludeNodes
+                            })
                         });
+                        if (response.status === 401) {
+                            this.notify('登录会话已过期，正在返回登录页…', 'error');
+                            if (typeof window !== 'undefined' && window.location?.reload) {
+                                setTimeout(() => window.location.reload(), 600);
+                            }
+                            return;
+                        }
                         if (!response.ok) throw new Error(await response.text());
                         const result = await response.json();
                         if (this.input !== input || this.clashMode !== mode) return;
-                        this.validationMessage = `${result.nodeCount} 个节点。${result.warnings.join(' ')}`;
+                        this.validationMessage = `${result.nodeCount} 个有效节点。${result.warnings.join(' ')}`;
                         const params = new URLSearchParams({ config: input, clash_mode: mode });
+                        if (!this.dedupeNodes) params.set('dedupe', 'false');
+                        if (this.filterInfoNodes) params.set('filter_info_nodes', 'true');
+                        if (this.excludeNodes && this.excludeNodes.trim()) params.set('exclude', this.excludeNodes.trim());
                         this.generatedLinks = { clash: `${window.location.origin}/clash?${params}` };
                         return;
                     }
@@ -1231,6 +1940,9 @@ export const formLogicFn = (t) => {
                     if (this.groupByCountry) params.append('group_by_country', 'true');
                     if (!this.includeAutoSelect) params.append('include_auto_select', 'false');
                     if (this.expandProviders) params.append('expand_providers', 'true');
+                    if (!this.dedupeNodes) params.set('dedupe', 'false');
+                    if (this.filterInfoNodes) params.set('filter_info_nodes', 'true');
+                    if (this.excludeNodes && this.excludeNodes.trim()) params.set('exclude', this.excludeNodes.trim());
                     if (this.enableClashUI) params.append('enable_clash_ui', 'true');
                     if (this.externalController) params.append('external_controller', this.externalController);
                     if (this.externalUiDownloadUrl) params.append('external_ui_download_url', this.externalUiDownloadUrl);
@@ -1280,17 +1992,17 @@ export const formLogicFn = (t) => {
                             alert(window.APP_TRANSLATIONS.alreadyShortened);
                         }
                     }
-                    return;
+                    return { ok: true, code: this.customShortCode };
                 }
 
                 if (!this.generatedLinks) {
-                    return;
+                    return { ok: false, status: 0, message: 'No generated links' };
                 }
 
                 this.shortening = true;
+                let failureStatus = 0;
                 try {
                     const origin = window.location.origin;
-                    // All formats share one query; four writes can exceed KV's per-key limit.
                     const generated = this.generatedLinks;
                     const payload = { url: generated.clash };
                     const shortCode = this.customShortCode.trim();
@@ -1300,7 +2012,18 @@ export const formLogicFn = (t) => {
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(payload)
                     });
-                    if (!response.ok) throw new Error(await response.text());
+                    if (response.status === 401) {
+                        failureStatus = 401;
+                        this.notify('登录会话已过期，正在返回登录页…', 'error');
+                        if (typeof window !== 'undefined' && window.location?.reload) {
+                            setTimeout(() => window.location.reload(), 600);
+                        }
+                        return { ok: false, status: 401, message: 'Unauthorized' };
+                    }
+                    if (!response.ok) {
+                        failureStatus = response.status;
+                        throw new Error(await response.text());
+                    }
                     const returnedCode = (await response.text()).trim();
                     const prefixMap = { xray: 'x', singbox: 'b', clash: 'c', surge: 's' };
                     if (this.generatedLinks === generated) {
@@ -1308,16 +2031,17 @@ export const formLogicFn = (t) => {
                             type, `${origin}/${prefix}/${encodeURIComponent(returnedCode)}`
                         ]));
                     }
-                    // Reuse the same URL when the user edits their sources later.
                     this.customShortCode = returnedCode;
                     localStorage.setItem('customShortCode', returnedCode);
                     this.notify('已发布固定短链接，后续修改节点可沿用此代码原址更新', 'success');
+                    return { ok: true, code: returnedCode };
                 } catch (error) {
                     this.validationMessage = error.message;
                     this.notify(error.message || window.APP_TRANSLATIONS.shortenFailed, 'error');
                     if (typeof window.document === 'undefined' && typeof alert === 'function') {
                         alert(window.APP_TRANSLATIONS.shortenFailed);
                     }
+                    return { ok: false, status: failureStatus, message: error.message };
                 } finally {
                     this.shortening = false;
                 }
@@ -1333,17 +2057,24 @@ export const formLogicFn = (t) => {
                 }
 
                 this.parseDebounceTimer = setTimeout(() => {
-                    this.tryParseSubscriptionUrl(val.trim());
+                    const candidate = stripCommentsPreservingLines(val).trim();
+                    if (candidate) {
+                        this.tryParseSubscriptionUrl(candidate);
+                    }
                 }, 500);
             },
 
             isSubscriptionUrl(text) {
-                if (text.includes('\n')) {
+                if (!text || text.includes('\n')) {
                     return false;
                 }
 
                 try {
                     const url = new URL(text);
+                    if (window.location?.origin && url.origin !== window.location.origin) {
+                        return false;
+                    }
+
                     const pathMatch = url.pathname.match(/^\/([bcxs])\/([a-zA-Z0-9_-]+)$/);
                     if (pathMatch) {
                         return true;
@@ -1445,6 +2176,10 @@ export const formLogicFn = (t) => {
                 this.groupByCountry = params.get('group_by_country') === 'true';
                 this.includeAutoSelect = params.get('include_auto_select') !== 'false';
                 this.expandProviders = params.get('expand_providers') === 'true';
+                this.dedupeNodes = params.get('dedupe') !== 'false';
+                this.filterInfoNodes = params.has('filter_info_nodes') ? params.get('filter_info_nodes') === 'true' : false;
+                this.excludeNodes = params.get('exclude') || '';
+                this.showExcludeEditor = Boolean(this.excludeNodes.trim());
                 this.enableClashUI = params.get('enable_clash_ui') === 'true';
 
                 const externalController = params.get('external_controller');

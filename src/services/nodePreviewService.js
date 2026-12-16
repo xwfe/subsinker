@@ -4,8 +4,14 @@ import { fetchSubscriptionWithFormat } from '../parsers/subscription/httpSubscri
 import { parseSubscriptionContent } from '../parsers/subscription/subscriptionContentParser.js';
 import { proxyToUri } from '../parsers/proxyToUri.js';
 import { decodeBase64, parseCountryFromNodeName } from '../utils.js';
+import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
 import { inspectInlineSources } from '../profiles/inlineClash.js';
-import { buildProxyFingerprint, deduplicateProxies, isValidProxyNode } from '../builders/helpers/proxyHelpers.js';
+import {
+    deduplicateProxies,
+    filterProxiesByOptions,
+    isInfoHintNodeName,
+    isValidProxyNode
+} from '../builders/helpers/proxyHelpers.js';
 
 const PROTOCOL_DISPLAY = {
     shadowsocks: 'SS',
@@ -35,27 +41,25 @@ const SOURCE_KIND_LABELS = {
     raw: '订阅数据块'
 };
 
-const INFO_HINT_RE = /套餐|剩余|到期|已用|重置|流量|官网|续费|地址|更新订阅|过期|有效|试用|公告|维护|客服|网址|禁止|订阅托管|激活订阅|超时请/;
-
 function normalizeProtocolLabel(type) {
     const key = String(type || 'unknown').toLowerCase();
     return PROTOCOL_DISPLAY[key] || key.toUpperCase();
 }
 
 function summarizeNodeSafe(proxy, originMeta = null) {
-    const name = String(proxy.tag || proxy.name || proxy.type || 'Unnamed').trim();
+    const name = String(proxy.tag || proxy.name || proxy.type || '未命名节点').trim();
     const protocol = normalizeProtocolLabel(proxy.type);
     const country = parseCountryFromNodeName(name);
     const transport = proxy.transport?.type || proxy.network || (['hysteria2', 'hysteria', 'tuic', 'wireguard'].includes(proxy.type) ? 'udp' : 'tcp');
     const hasReality = Boolean(proxy.tls?.reality?.enabled || proxy['reality-opts']);
     const hasTls = hasReality || Boolean(proxy.tls?.enabled || proxy.tls === true || ['trojan', 'hysteria2', 'hysteria', 'tuic', 'anytls'].includes(proxy.type));
-    const isInfoHint = INFO_HINT_RE.test(name);
+    const isInfoHint = isInfoHintNodeName(name);
 
     // Never expose server host/IP, port, passwords, UUIDs, or subscription tokens.
     const summary = {
         name,
         protocol,
-        region: country ? `${country.emoji} ${country.code}` : '🌐 OTHER',
+        region: country ? `${country.emoji} ${country.code}` : '🌐 其他',
         transport: String(transport).toUpperCase(),
         security: hasReality ? 'REALITY' : (hasTls ? 'TLS' : 'NONE'),
         isInfoHint
@@ -74,7 +78,7 @@ function summarizeNodeSafe(proxy, originMeta = null) {
 function finalizeSourceReport({ index, kind, startLine, endLine, status, reason, proxies }) {
     const validList = Array.isArray(proxies) ? proxies : [];
     const nodeCount = validList.length;
-    const infoNodeCount = validList.filter(p => INFO_HINT_RE.test(String(p?.tag || p?.name || ''))).length;
+    const infoNodeCount = validList.filter(p => isInfoHintNodeName(String(p?.tag || p?.name || ''))).length;
     let finalStatus = status;
     let finalReason = reason || '';
     if (finalStatus === 'ok' && nodeCount === 0) {
@@ -99,49 +103,58 @@ function finalizeSourceReport({ index, kind, startLine, endLine, status, reason,
 
 /**
  * Collect all proxies from mixed heterogeneous inputs, skip invalid records,
- * deduplicate identical endpoints across formats, and convert them to shareable
- * URIs for Base64 subscription output (/xray).
+ * apply dynamic info-node / exclude filters and lossless endpoint deduplication,
+ * and convert them to shareable URIs for Base64 subscription output (/xray).
  */
-export async function buildMergedUriList(inputString, userAgent, logger) {
-    const trimmed = (inputString || '').trim();
+export async function buildMergedUriList(inputString, userAgent, logger, filterOptions = {}) {
+    const cleaned = stripCommentsPreservingLines(inputString || '');
+    const trimmed = cleaned.trim();
     if (!trimmed) return { uris: [], subscriptionUserinfo: undefined };
 
-    const uris = [];
-    const seenFingerprints = new Set();
+    const rawRecords = [];
     let subscriptionUserinfo;
 
-    const recordProxy = (proxy, rawUri = null) => {
+    const pushCandidate = (proxy, rawUri = null) => {
         if (!isValidProxyNode(proxy)) return;
-        const fp = buildProxyFingerprint(proxy);
-        if (fp) {
-            if (seenFingerprints.has(fp)) return;
-            seenFingerprints.add(fp);
-        }
-        const uri = rawUri || proxyToUri(proxy);
-        if (uri) uris.push(uri);
+        rawRecords.push({ proxy, rawUri });
     };
 
     const collectFromParsedProxies = (proxies) => {
         for (const p of proxies || []) {
-            recordProxy(p);
+            pushCandidate(p);
         }
     };
 
     const recordRawUriSegment = async (rawLine) => {
         const parsed = await ProxyParser.parse(rawLine);
         if (parsed) {
-            recordProxy(parsed, rawLine);
+            pushCandidate(parsed, rawLine);
         }
     };
 
-    // Fast path: single whole config document (YAML / Sing-Box JSON / Surge INI)
-    const direct = parseSubscriptionContent(trimmed);
+    const finalizeUris = () => {
+        const rawMap = new WeakMap();
+        const proxiesOnly = [];
+        for (const rec of rawRecords) {
+            if (rec.rawUri) rawMap.set(rec.proxy, rec.rawUri);
+            proxiesOnly.push(rec.proxy);
+        }
+        const { proxies: filtered } = filterProxiesByOptions(proxiesOnly, filterOptions);
+        const { proxies: deduped } = deduplicateProxies(filtered, { enabled: filterOptions.dedupe !== false });
+        const uris = [];
+        for (const p of deduped) {
+            const uri = rawMap.get(p) || proxyToUri(p);
+            if (uri) uris.push(uri);
+        }
+        return { uris, subscriptionUserinfo };
+    };
+
+    const direct = parseSubscriptionContent(cleaned);
     if (direct && typeof direct === 'object' && direct.type) {
         collectFromParsedProxies(direct.proxies);
-        return { uris, subscriptionUserinfo };
+        return finalizeUris();
     }
 
-    // Whole Base64 config document check
     const compact = trimmed.replace(/\s+/g, '');
     if (/^[A-Za-z0-9+/_-]+={0,2}$/.test(compact) && !trimmed.includes('://') && compact.length % 4 !== 1) {
         try {
@@ -150,7 +163,7 @@ export async function buildMergedUriList(inputString, userAgent, logger) {
             const decodedDoc = parseSubscriptionContent(decoded);
             if (decodedDoc && typeof decodedDoc === 'object' && decodedDoc.type) {
                 collectFromParsedProxies(decodedDoc.proxies);
-                return { uris, subscriptionUserinfo };
+                return finalizeUris();
             }
         } catch {
             // Fall through to segment processing.
@@ -173,7 +186,7 @@ export async function buildMergedUriList(inputString, userAgent, logger) {
         }
     };
 
-    const segments = splitMixedInput(trimmed);
+    const segments = splitMixedInput(cleaned);
     for (const seg of segments) {
         if (seg.kind === 'remote') {
             try {
@@ -183,8 +196,8 @@ export async function buildMergedUriList(inputString, userAgent, logger) {
                     subscriptionUserinfo = fetched.subscriptionUserinfo;
                 }
                 await processRemoteText(fetched.content);
-            } catch (e) {
-                logger?.warn?.('Failed to fetch remote subscription for /xray', e);
+            } catch {
+                logger?.warn?.('拉取远程订阅生成 /xray 失败');
             }
             continue;
         }
@@ -206,36 +219,49 @@ export async function buildMergedUriList(inputString, userAgent, logger) {
                         subscriptionUserinfo = fetched.subscriptionUserinfo;
                     }
                     await processRemoteText(fetched.content);
-                } catch (e) {
-                    logger?.warn?.('Failed to fetch nested remote subscription for /xray', e);
+                } catch {
+                    logger?.warn?.('拉取嵌套远程订阅生成 /xray 失败');
                 }
             }
         }
     }
 
-    return { uris, subscriptionUserinfo };
+    return finalizeUris();
 }
 
 /**
  * Inspect and preview merged nodes across heterogeneous inputs without leaking secrets.
  */
-export async function buildNodePreview(inputString, { mode = 'standard', userAgent } = {}) {
+export async function buildNodePreview(inputString, {
+    mode = 'standard',
+    userAgent,
+    dedupe = true,
+    filterInfoNodes = false,
+    exclude = ''
+} = {}) {
     const trimmed = (inputString || '').trim();
-    if (!trimmed) {
+    const activeTrimmed = stripCommentsPreservingLines(inputString || '').trim();
+    if (!trimmed || !activeTrimmed) {
         return {
             nodeCount: 0,
             dedupedCount: 0,
+            filteredInfoCount: 0,
+            excludedCount: 0,
             protocolCounts: {},
             regionCounts: {},
             sources: [],
             nodes: [],
-            warnings: ['输入内容为空'],
+            warnings: [trimmed ? '当前输入仅包含注释内容，尚未启用有效订阅或节点。' : '输入内容为空'],
             mode
         };
     }
 
     if (mode === 'inline' || mode === 'smart') {
-        const result = await inspectInlineSources(inputString);
+        const result = await inspectInlineSources(inputString, {
+            dedupe: dedupe !== false,
+            filterInfoNodes: Boolean(filterInfoNodes),
+            exclude
+        });
         const rawProxies = result.proxies || [];
         const sources = (result.results || []).map(r => finalizeSourceReport({
             index: r.index,
@@ -257,6 +283,8 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
         return {
             nodeCount: rawProxies.length,
             dedupedCount: result.dedupedCount || 0,
+            filteredInfoCount: result.filteredInfoCount || 0,
+            excludedCount: result.excludedCount || 0,
             protocolCounts,
             regionCounts,
             sources,
@@ -385,9 +413,22 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
         warnings.push(`已自动跳过 ${skippedInvalidTotal} 个字段缺失或端口无效的损坏节点。`);
     }
 
-    const { proxies: allProxies, dedupedCount } = deduplicateProxies(rawCandidates);
+    const { proxies: filteredCandidates, filteredInfoCount, excludedCount } = filterProxiesByOptions(rawCandidates, {
+        filterInfoNodes: Boolean(filterInfoNodes),
+        exclude
+    });
+    if (filteredInfoCount > 0) {
+        warnings.push(`已动态过滤 ${filteredInfoCount} 个套餐到期/流量提示占位节点。`);
+    }
+    if (excludedCount > 0) {
+        warnings.push(`已按排除规则屏蔽 ${excludedCount} 个指定节点。`);
+    }
+
+    const { proxies: allProxies, dedupedCount } = deduplicateProxies(filteredCandidates, {
+        enabled: dedupe !== false
+    });
     if (dedupedCount > 0) {
-        warnings.push(`已自动合并去重 ${dedupedCount} 个跨源重复节点。`);
+        warnings.push(`已自动合并去重 ${dedupedCount} 个连接参数完全相同的重复节点。`);
     }
 
     const protocolCounts = {};
@@ -413,6 +454,8 @@ export async function buildNodePreview(inputString, { mode = 'standard', userAge
     return {
         nodeCount: allProxies.length,
         dedupedCount,
+        filteredInfoCount,
+        excludedCount,
         protocolCounts,
         regionCounts,
         sources,

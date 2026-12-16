@@ -2,8 +2,10 @@
 /** @jsxImportSource hono/jsx */
 import { APP_NAME, GITHUB_REPO, DOCS_URL, APP_VERSION } from '../constants.js';
 
-export const Footer = () => {
+export const Footer = ({ t, lang = 'zh-CN' } = {}) => {
     const currentYear = new Date().getFullYear();
+    const docsLabel = t ? t('navDocs') : (lang === 'en-US' ? 'Docs' : '文档');
+    const verTitle = lang === 'en-US' ? `Release v${APP_VERSION}` : `版本 v${APP_VERSION}`;
 
     return (
         <footer class="mt-auto py-6 border-t border-slate-200/70 dark:border-slate-800/80">
@@ -16,7 +18,7 @@ export const Footer = () => {
                         target="_blank"
                         rel="noopener noreferrer"
                         class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors font-mono text-[11px]"
-                        title={`Release v${APP_VERSION}`}
+                        title={verTitle}
                     >
                         v{APP_VERSION}
                     </a>
@@ -28,9 +30,9 @@ export const Footer = () => {
                         target="_blank"
                         rel="noopener noreferrer"
                         class="hover:text-slate-700 dark:hover:text-slate-300 transition-colors"
-                        aria-label="Documentation"
+                        aria-label={docsLabel}
                     >
-                        Docs
+                        {docsLabel}
                     </a>
                     <a
                         href={GITHUB_REPO}

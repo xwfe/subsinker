@@ -1,41 +1,7 @@
-/**
- * @typedef {Object} KeyValueStore
- * @property {(key: string) => Promise<string | null>} get
- * @property {(key: string, value: string, options?: { expirationTtl?: number }) => Promise<void>} put
- * @property {(key: string) => Promise<void>} delete
- */
-
-/**
- * @typedef {(request: Request) => Promise<Response>} AssetFetcher
- */
-
-/**
- * @typedef {Object} RuntimeConfig
- * @property {number} [configTtlSeconds]
- * @property {number} [shortLinkTtlSeconds]
- * @property {boolean} [privateMode]
- * @property {string} [adminUsername]
- * @property {string} [adminPassword]
- */
-
-/**
- * @typedef {Object} RuntimeBindings
- * @property {KeyValueStore | null} [kv]
- * @property {AssetFetcher | null} [assetFetcher]
- * @property {Console} [logger]
- * @property {RuntimeConfig} [config]
- */
-
 const DEFAULTS = {
     configTtlSeconds: 60 * 60 * 24 * 30
 };
 
-/**
- * Normalize optional runtime bindings and provide safe defaults.
- *
- * @param {RuntimeBindings | undefined} runtime
- * @returns {{ kv: KeyValueStore | null, assetFetcher: AssetFetcher | null, logger: Console, config: RuntimeConfig & { configTtlSeconds: number, shortLinkTtlSeconds: number | null } }}
- */
 export function normalizeRuntime(runtime = {}) {
     return {
         kv: runtime.kv ?? null,
@@ -46,7 +12,9 @@ export function normalizeRuntime(runtime = {}) {
             shortLinkTtlSeconds: runtime.config?.shortLinkTtlSeconds ?? null,
             privateMode: runtime.config?.privateMode === true,
             adminUsername: runtime.config?.adminUsername || 'admin',
-            adminPassword: runtime.config?.adminPassword || ''
+            adminPassword: runtime.config?.adminPassword || '',
+            turnstileSiteKey: runtime.config?.turnstileSiteKey || '',
+            turnstileSecretKey: runtime.config?.turnstileSecretKey || ''
         }
     };
 }

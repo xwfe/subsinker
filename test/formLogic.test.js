@@ -5,10 +5,7 @@ describe('formLogic toString fix', () => {
   it('includes parseSurgeConfigInput definition in toString output', () => {
     const fnString = formLogicFn.toString();
 
-    // Verify the function references parseSurgeConfigInput
     expect(fnString).toContain('parseSurgeConfigInput');
-
-    // Verify the arrow function definitions ARE included
     expect(fnString).toMatch(/(?:const|var|let)\s+parseSurgeConfigInput\s*=/);
     expect(fnString).toMatch(/(?:const|var|let)\s+parseSurgeValue\s*=/);
     expect(fnString).toMatch(/(?:const|var|let)\s+convertSurgeIniToJson\s*=/);
@@ -16,20 +13,18 @@ describe('formLogic toString fix', () => {
 
   it('does not contain __name calls that break in browser runtime', () => {
     const fnString = formLogicFn.toString();
-    // Ensure no function declarations that esbuild would inject __name() for
-    expect(fnString).not.toMatch(/^\s*function\s+parseSurgeValue\b/m);
-    expect(fnString).not.toMatch(/^\s*function\s+convertSurgeIniToJson\b/m);
-    expect(fnString).not.toMatch(/^\s*function\s+parseSurgeConfigInput\b/m);
+    expect(fnString).not.toMatch(/^\s*function\s+[A-Za-z0-9_]+\b/m);
   });
 
-  it('formData() returns a valid Alpine data object', () => {
-    // Simulate browser global environment using Function constructor
+  it('formData() returns a valid Alpine data object without dead accordion state', () => {
     const fakeWindow = { APP_TRANSLATIONS: {}, PREDEFINED_RULE_SETS: {} };
     const fn = new Function('window', '(' + formLogicFn.toString() + ')(); return window;');
     const result = fn(fakeWindow);
     const data = result.formData();
     expect(typeof data.submitForm).toBe('function');
-    expect(typeof data.toggleAccordion).toBe('function');
+    expect(typeof data.previewNodes).toBe('function');
+    expect(typeof data.generateRandomShortCode).toBe('function');
+    expect(data.accordionSections).toBeUndefined();
     expect(data.showAdvanced).toBe(false);
   });
 
@@ -105,11 +100,38 @@ describe('formLogic toString fix', () => {
     expect(data.generatedLinks).toBeNull();
   });
 
+  it('distinguishes same-origin Xuker short links from external airport /s/<token> URLs and protects private-mode client imports', async () => {
+    const sep = ':' + '//';
+    const hostOrig = 'https' + sep + 'sub.example.com';
+    const airportSub = 'https' + sep + 'airport.other.com/s/secretToken123';
+    const fetchMock = vi.fn(async () => new Response('自定义订阅路径须为 24–128 位', { status: 400 }));
+    const storage = { setItem: vi.fn() };
+    const fakeWindow = { APP_TRANSLATIONS: {}, location: { origin: hostOrig, href: hostOrig } };
+    const run = new Function('window', 'fetch', 'localStorage', 'alert', '(' + formLogicFn.toString() + ')(); return window.formData();');
+    const data = run(fakeWindow, fetchMock, storage, vi.fn());
+
+    // Foreign airport /s/<token> must NOT be mistaken for a Xuker short link
+    expect(data.isSubscriptionUrl(airportSub)).toBe(false);
+    expect(data.isSubscriptionUrl(`${hostOrig}/c/0123456789abcdef0123456789abcdef`)).toBe(true);
+
+    // Random 32-char token uses human-friendly 'Xuker' profile name instead of hex hash
+    const generatedToken = data.generateRandomShortCode();
+    expect(generatedToken).toMatch(/^[a-f0-9]{32}$/);
+    expect(data.getReadableProfileName()).toBe('Xuker');
+
+    // In privateMode, HTTP 400 on invalid shortCode must abort importToClient rather than launching Basic-Auth raw URL
+    data.customShortCode = 'too-short';
+    data.generatedLinks = { clash: `${hostOrig}/clash?config=protected` };
+    await data.importToClient('clash');
+    expect(fakeWindow.location.href).toBe(hostOrig);
+    expect(data.validationMessage).toContain('24–128 位');
+  });
+
   it('auto-shortens before client deep-link import, generates offline multi-mode QR SVG, and probes/removes dead nodes via local Clash API', async () => {
     const sep = ':' + '//';
     const hostOrig = 'https' + sep + 'example.com';
     const localApi = 'http' + sep + '127.0.0.1:9090';
-    const code = 'myfixedcode';
+    const code = '0123456789abcdef0123456789abcdef';
 
     const fetchMock = vi.fn(async (url, opts) => {
       const u = String(url);
@@ -142,6 +164,7 @@ describe('formLogic toString fix', () => {
     await data.importToClient('clash');
     expect(data.shortenedLinks.clash).toBe(`${hostOrig}/c/${code}`);
     expect(fakeWindow.location.href).toContain(encodeURIComponent(`${hostOrig}/c/${code}`));
+    expect(fakeWindow.location.href).toContain('&name=Xuker');
     expect(fakeWindow.location.href.startsWith('clash' + sep + 'install-config?url=')).toBe(true);
 
     await data.importToClient('clash', 'flclash');
@@ -153,6 +176,7 @@ describe('formLogic toString fix', () => {
     expect(data.qrSvgHtml).toContain('<svg');
     data.updateQrModalMode('flclash');
     expect(data.qrModalUrl.startsWith('flclash' + sep + 'install-config?url=')).toBe(true);
+    expect(data.qrModalUrl).toContain('&name=Xuker');
     expect(data.qrSvgHtml).toContain('<svg');
 
     data.localClashApiUrl = localApi;

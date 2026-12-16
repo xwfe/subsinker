@@ -159,7 +159,8 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
             setName: (item, name) => {
                 if (item) item.tag = name;
             },
-            isSame: isSameProxyEndpoint
+            isSame: isSameProxyEndpoint,
+            dedupe: this.filterOptions?.dedupe !== false
         });
     }
 

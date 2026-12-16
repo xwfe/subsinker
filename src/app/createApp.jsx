@@ -48,14 +48,14 @@ export function createApp(bindings = {}) {
         return c.html(
             <Layout lang={lang} title={t('pageTitle')} description={t('pageDescription')} keywords={t('pageKeywords')}>
                 <div class="flex flex-col min-h-screen">
-                    <Navbar t={t} lang={lang} />
+                    <Navbar t={t} lang={lang} privateMode={runtime.config.privateMode} />
                     <main class="flex-1">
                         <div class="max-w-4xl mx-auto px-4 sm:px-6 pt-24 pb-12">
                             <header class="mb-8 text-center sm:text-left flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
                                 <div>
                                     <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide uppercase bg-primary-50/80 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50 mb-3">
                                         <span class="w-1.5 h-1.5 rounded-full bg-primary-500"></span>
-                                        <span>Multi-Protocol Subscription Hub</span>
+                                        <span>{lang === 'en-US' ? 'Multi-Protocol Subscription Hub' : '多协议异构订阅聚合中心'}</span>
                                     </div>
                                     <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
                                         {APP_NAME}
@@ -74,8 +74,8 @@ export function createApp(bindings = {}) {
                             <Form t={t} lang={lang} />
                         </div>
                     </main>
-                    <Footer />
-                    <UpdateChecker />
+                    <Footer t={t} lang={lang} />
+                    {!runtime.config.privateMode ? <UpdateChecker t={t} /> : null}
                 </div>
             </Layout>
         );
@@ -126,6 +126,7 @@ export function createApp(bindings = {}) {
                 singboxConfigVersion,
                 includeAutoSelect
             );
+            builder.setFilterOptions(extractQueryFilterOptions(c.req));
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
             if (userinfo) {
@@ -139,11 +140,17 @@ export function createApp(bindings = {}) {
 
     app.post('/clash/validate', async (c) => {
         try {
-            const { config, mode } = await c.req.json();
-            const result = await buildClashProfile(config, mode);
+            const { config, mode, dedupe = true, filterInfoNodes = false, exclude = '' } = await c.req.json();
+            const result = await buildClashProfile(config, mode, {
+                dedupe: dedupe !== false,
+                filterInfoNodes: Boolean(filterInfoNodes),
+                exclude: typeof exclude === 'string' ? exclude.trim() : ''
+            });
             return c.json({
                 nodeCount: result.nodeCount,
                 dedupedCount: result.dedupedCount || 0,
+                filteredInfoCount: result.filteredInfoCount || 0,
+                excludedCount: result.excludedCount || 0,
                 warnings: result.warnings,
                 mode: result.mode
             });
@@ -155,9 +162,15 @@ export function createApp(bindings = {}) {
 
     app.post('/api/preview', async (c) => {
         try {
-            const { config, mode = 'standard', ua } = await c.req.json();
+            const { config, mode = 'standard', ua, dedupe = true, filterInfoNodes = false, exclude = '' } = await c.req.json();
             const resolvedUa = ua || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
-            const preview = await buildNodePreview(config, { mode, userAgent: resolvedUa });
+            const preview = await buildNodePreview(config, {
+                mode,
+                userAgent: resolvedUa,
+                dedupe: dedupe !== false,
+                filterInfoNodes: Boolean(filterInfoNodes),
+                exclude: typeof exclude === 'string' ? exclude.trim() : ''
+            });
             return c.json(preview);
         } catch (error) {
             if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
@@ -171,9 +184,10 @@ export function createApp(bindings = {}) {
             if (!config) {
                 return c.text('Missing config parameter', 400);
             }
+            const filterOptions = extractQueryFilterOptions(c.req);
             const clashMode = c.req.query('clash_mode') || 'standard';
             if (clashMode !== 'standard') {
-                const result = await buildClashProfile(config, clashMode);
+                const result = await buildClashProfile(config, clashMode, filterOptions);
                 return c.text(result.yaml, 200, {
                     'Content-Type': 'text/yaml; charset=utf-8',
                     'X-Xuker-Mode': result.mode,
@@ -214,6 +228,7 @@ export function createApp(bindings = {}) {
                 includeAutoSelect,
                 expandProviders
             );
+            builder.setFilterOptions(filterOptions);
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
             const headers = { 'Content-Type': 'text/yaml; charset=utf-8' };
@@ -257,6 +272,7 @@ export function createApp(bindings = {}) {
                 groupByCountry,
                 includeAutoSelect
             );
+            builder.setFilterOptions(extractQueryFilterOptions(c.req));
             builder.setSubscriptionUrl(c.req.url);
             await builder.build();
 
@@ -320,7 +336,8 @@ export function createApp(bindings = {}) {
         }
 
         const userAgent = c.req.query('ua') || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
-        const { uris, subscriptionUserinfo } = await buildMergedUriList(inputString, userAgent, runtime.logger);
+        const filterOptions = extractQueryFilterOptions(c.req);
+        const { uris, subscriptionUserinfo } = await buildMergedUriList(inputString, userAgent, runtime.logger, filterOptions);
 
         const finalString = uris.join('\n');
         if (!finalString) {
@@ -356,8 +373,14 @@ export function createApp(bindings = {}) {
 
             const clashMode = parsedUrl.searchParams.get('clash_mode');
             if (clashMode && clashMode !== 'standard') {
+                const sp = parsedUrl.searchParams;
+                const dedupeParam = sp.get('dedupe');
                 // A failed refresh must not replace a working saved subscription.
-                await buildClashProfile(parsedUrl.searchParams.get('config'), clashMode);
+                await buildClashProfile(sp.get('config'), clashMode, {
+                    dedupe: dedupeParam === null ? true : !(dedupeParam === 'false' || dedupeParam === '0'),
+                    filterInfoNodes: sp.get('filter_info_nodes') === 'true',
+                    exclude: (sp.get('exclude') || '').trim()
+                });
             }
 
             const shortLinks = requireShortLinkService(services.shortLinks);
@@ -462,6 +485,14 @@ export function createApp(bindings = {}) {
     });
 
     return withPrivateAccess(app, runtime.config);
+}
+
+function extractQueryFilterOptions(req) {
+    const dedupeRaw = req.query('dedupe');
+    const dedupe = dedupeRaw === undefined ? true : !(dedupeRaw === 'false' || dedupeRaw === '0');
+    const filterInfoNodes = parseBooleanFlag(req.query('filter_info_nodes'));
+    const exclude = (req.query('exclude') || '').trim();
+    return { dedupe, filterInfoNodes, exclude };
 }
 
 export function parseSelectedRules(raw) {

@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node scripts/build-vercel.mjs",
     "deploy": "npm run setup-kv && wrangler deploy",
+    "deploy:private": "wrangler deploy --config wrangler.private.toml --name sub --keep-vars",
     "dev": "wrangler dev",
     "start": "wrangler dev",
     "test": "vitest run",

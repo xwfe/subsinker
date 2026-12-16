@@ -1,5 +1,6 @@
 import yaml from 'js-yaml';
 import { generateWebPath } from '../utils.js';
+import { stripCommentsPreservingLines, stripJsoncComments } from '../utils/commentProcessor.js';
 import { InvalidPayloadError, MissingDependencyError } from './errors.js';
 
 export class ConfigStorageService {
@@ -46,18 +47,21 @@ export class ConfigStorageService {
 
     serializeConfig(type, content) {
         if (type === 'clash') {
-            if (typeof content === 'string' && (content.trim().startsWith('-') || content.includes(':'))) {
-                const yamlConfig = yaml.load(content);
-                return JSON.stringify(yamlConfig);
+            if (typeof content === 'string') {
+                const cleaned = stripCommentsPreservingLines(content);
+                if (cleaned.trim().startsWith('-') || cleaned.includes(':')) {
+                    const yamlConfig = yaml.load(cleaned);
+                    return JSON.stringify(yamlConfig);
+                }
             }
-            return typeof content === 'object' ? JSON.stringify(content) : content;
+            return typeof content === 'object' ? JSON.stringify(content) : stripJsoncComments(String(content));
         }
 
         if (typeof content === 'object') {
             return JSON.stringify(content);
         }
         if (typeof content === 'string') {
-            return content;
+            return stripJsoncComments(content);
         }
         throw new InvalidPayloadError('Unsupported config content type');
     }

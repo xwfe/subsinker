@@ -413,7 +413,8 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
             setName: (item, name) => {
                 if (item) item.name = name;
             },
-            isSame: isSameProxyEndpoint
+            isSame: isSameProxyEndpoint,
+            dedupe: this.filterOptions?.dedupe !== false
         });
     }
 

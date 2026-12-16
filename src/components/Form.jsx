@@ -15,7 +15,8 @@ const LINK_FIELDS = [
 
 const SUPPORTED_PROTOCOL_TAGS = [
   'HTTPS 订阅', 'VLESS', 'VMess', 'Hysteria2', 'Trojan',
-  'SS / SSR', 'TUIC', 'AnyTLS', 'SOCKS5 / HTTP', 'WireGuard', 'YAML / JSON / Surge'
+  'SS / SSR', 'TUIC', 'AnyTLS', 'SOCKS5 / HTTP', 'WireGuard',
+  'YAML / JSON / Surge', '// # ; /* */ 注释'
 ];
 
 export const Form = (props) => {
@@ -99,6 +100,9 @@ export const Form = (props) => {
             variant="mono"
             highlightExpr="highlightInput(input)"
             textareaClass="h-[260px] min-h-[260px]"
+            textareaAttrs={{
+              'x-on:keydown': "handleEditorKeydown($event, 'input', 'input')"
+            }}
             labelPrefix={
               <span class="w-6 h-6 rounded-md bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 border border-primary-200/60 dark:border-primary-800/50 flex items-center justify-center">
                 <i class="fas fa-layer-group text-[11px]"></i>
@@ -117,6 +121,30 @@ export const Form = (props) => {
                   'px-2.5 py-1 text-xs font-medium bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-950/60 hover:text-primary-600 dark:hover:text-primary-400 transition-colors flex items-center gap-1.5',
                 attrs: {
                   'x-on:click': 'fillDemoNodes()'
+                }
+              },
+              {
+                key: 'line-comment',
+                icon: 'fas fa-hashtag text-[10px]',
+                label: lang === 'en-US' ? 'Line Comment' : '单行注释',
+                hideLabelOnMobile: true,
+                title: lang === 'en-US' ? 'Toggle single-line comment (Cmd+/ or Ctrl+/)' : '切换选中行单行注释（快捷键 ⌘/ 或 Ctrl+/）',
+                className:
+                  'px-2.5 py-1 text-xs font-medium bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5',
+                attrs: {
+                  'x-on:click': "toggleLineComment('input', 'input')"
+                }
+              },
+              {
+                key: 'block-comment',
+                icon: 'fas fa-code text-[10px]',
+                label: lang === 'en-US' ? 'Block /* */' : '多行注释',
+                hideLabelOnMobile: true,
+                title: lang === 'en-US' ? 'Toggle /* ... */ block comment (Shift+Alt+A)' : '切换 /* ... */ 多行块注释（快捷键 Shift+Alt+A 或 ⌘⇧/）',
+                className:
+                  'px-2.5 py-1 text-xs font-medium bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5',
+                attrs: {
+                  'x-on:click': "toggleBlockComment('input', 'input')"
                 }
               },
               {
@@ -157,9 +185,9 @@ export const Form = (props) => {
               }
             ]}
           >
-            {/* Live Local Protocol / Source Detection Bar */}
+            {/* Live Local Protocol / Source & Comment Status Bar */}
             <div class="pt-2 flex flex-wrap items-center justify-between gap-2">
-              <div x-show="getDetectedBadges().length === 0" class="flex flex-wrap items-center gap-1.5">
+              <div x-show="getDetectedBadges().length === 0 && !getInputCommentStatus().hasComments" class="flex flex-wrap items-center gap-1.5">
                 {SUPPORTED_PROTOCOL_TAGS.map((tag) => (
                   <span class="px-2 py-0.5 rounded-md text-[11px] font-mono text-slate-400 dark:text-slate-500 bg-slate-100/70 dark:bg-slate-800/50">
                     {tag}
@@ -167,14 +195,27 @@ export const Form = (props) => {
                 ))}
               </div>
 
-              <div x-cloak x-show="getDetectedBadges().length > 0" class="flex flex-wrap items-center gap-1.5">
-                <span class="text-[11px] text-slate-400 dark:text-slate-500 mr-0.5">已识别输入:</span>
+              <div x-cloak x-show="getDetectedBadges().length > 0 || getInputCommentStatus().hasComments" class="flex flex-wrap items-center gap-1.5">
+                <span x-show="getDetectedBadges().length > 0" class="text-[11px] text-slate-400 dark:text-slate-500 mr-0.5">已识别输入:</span>
                 <template x-for="badge in getDetectedBadges()" x-bind:key="badge.label">
                   <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-primary-50/90 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50 font-mono tabular-nums">
                     <span x-text="badge.label"></span>
                     <span class="opacity-70" x-show="badge.count > 1" x-text="'×' + badge.count"></span>
                   </span>
                 </template>
+                <span
+                  x-show="getInputCommentStatus().hasComments && !getInputCommentStatus().hasUnclosedBlock"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono text-slate-500 dark:text-slate-400 bg-slate-100/80 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/60"
+                >
+                  <span x-text="getInputCommentStatus().onlyComments ? '当前仅含注释（未启用有效源）' : '注释已自动忽略'"></span>
+                </span>
+                <span
+                  x-show="getInputCommentStatus().hasUnclosedBlock"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60"
+                >
+                  <i class="fas fa-triangle-exclamation text-[10px]"></i>
+                  <span>存在未闭合的 /* 多行注释</span>
+                </span>
               </div>
 
               <span x-cloak x-show="parsingUrl" class="text-[11px] text-primary-600 dark:text-primary-400 flex items-center gap-1">
@@ -237,8 +278,82 @@ export const Form = (props) => {
           </div>
 
           <p x-cloak x-show="clashMode === 'inline'" class="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
-            完整展开并去重节点、保持原有节点名称以便溯源（仅跨源重名追加序号）；分流策略与网络参数交由客户端本地覆写接管。
+            完整展开节点并保持原有节点名称以便溯源（仅跨源重名追加序号）；分流策略与网络参数交由客户端本地覆写接管。
           </p>
+
+          {/* Dynamic Expiry Filtering, Lossless Deduplication & Node Exclusion Controls */}
+          <div class="mt-3.5 pt-3.5 border-t border-slate-200/70 dark:border-slate-800/80 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                <label class="inline-flex items-center gap-2 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="客户端每次刷新固定短链时，服务端实时剥离套餐到期、剩余流量、官网续费等假节点">
+                  <input type="checkbox" x-model="filterInfoNodes" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
+                  <span class="font-medium">动态过滤到期/流量提示占位节点</span>
+                </label>
+
+                <label class="inline-flex items-center gap-2 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="对比完整握手参数（含 Reality sid/pbk、SSR 参数、住宅账号等）无损去重，防止占位节点吞真节点并保留跨地区 Anycast 标签">
+                  <input type="checkbox" x-model="dedupeNodes" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
+                  <span class="font-medium">无损合并同参数重复节点</span>
+                </label>
+              </div>
+
+              <button
+                type="button"
+                x-on:click="showExcludeEditor = !showExcludeEditor"
+                class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border"
+                x-bind:class="getExcludeLineCount() > 0
+                  ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/70'
+                  : 'bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100'"
+              >
+                <i class="fas fa-ban text-[10px]"></i>
+                <span x-text="getExcludeLineCount() > 0 ? ('动态屏蔽节点 (' + getExcludeLineCount() + ')') : '排除失效节点规则'"></span>
+              </button>
+            </div>
+
+            <div x-cloak x-show="showExcludeEditor" class="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>每行一条关键词、正则或 <code class="font-mono">exact:精确节点名</code>（支持 <code class="font-mono">// # ;</code> 与 <code class="font-mono">/* */</code> 注释，随固定短链动态生效）</span>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    x-on:click="toggleLineComment('excludeNodes', 'excludeNodesEditor')"
+                    class="text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400"
+                    title="切换单行注释 (⌘/ 或 Ctrl+/)"
+                  >
+                    单行注释
+                  </button>
+                  <button
+                    type="button"
+                    x-on:click="toggleBlockComment('excludeNodes', 'excludeNodesEditor')"
+                    class="text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400"
+                    title="切换 /* ... */ 多行注释 (Shift+Alt+A)"
+                  >
+                    多行注释
+                  </button>
+                  <button
+                    type="button"
+                    x-show="excludeNodes && excludeNodes.trim()"
+                    x-on:click="excludeNodes = ''"
+                    class="text-rose-600 dark:text-rose-400 hover:underline"
+                  >
+                    清空规则
+                  </button>
+                </div>
+              </div>
+              <TextareaWithActions
+                id="excludeNodesEditor"
+                name="excludeNodesEditor"
+                model="excludeNodes"
+                variant="mono"
+                highlightExpr="highlightExclude(excludeNodes)"
+                textareaClass="h-[96px] min-h-[84px]"
+                textareaAttrs={{
+                  'x-on:keydown': "handleEditorKeydown($event, 'excludeNodes', 'excludeNodesEditor')"
+                }}
+                placeholder={'# 支持单行与 /* ... */ 多行注释\n倍率|维护|测试\nexact:🇭🇰 香港失效节点 03'}
+                preserveLabelSpace={false}
+              />
+            </div>
+          </div>
           <div
             x-cloak
             x-show="validationMessage"
@@ -427,11 +542,35 @@ export const Form = (props) => {
                     id="configEditor"
                     name="configEditor"
                     model="configEditor"
-                    rows={5}
-                    placeholder="Paste your custom base template here..."
+                    placeholder={lang === 'en-US' ? 'Paste custom base template (supports // # ; and /* */ comments)...' : '在此粘贴自定义基础配置模板（JSON / YAML / INI，支持 // # ; 单行与 /* */ 多行注释）…'}
                     variant="mono"
+                    highlightExpr="highlightConfigEditor(configEditor, configType)"
+                    textareaClass="h-[160px] min-h-[140px]"
+                    textareaAttrs={{
+                      'x-on:keydown': "handleEditorKeydown($event, 'configEditor', 'configEditor')"
+                    }}
                     labelWrapperClass="flex items-center justify-end mb-1.5"
-                    labelActionsWrapperClass="flex gap-1.5"
+                    labelActionsWrapperClass="flex flex-wrap gap-1.5"
+                    labelActions={[
+                      {
+                        key: 'cfg-line-comment',
+                        icon: 'fas fa-hashtag text-[10px]',
+                        label: lang === 'en-US' ? 'Line Comment' : '单行注释',
+                        hideLabelOnMobile: true,
+                        title: '切换单行注释 (⌘/ 或 Ctrl+/)',
+                        className: 'px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors flex items-center gap-1',
+                        attrs: { 'x-on:click': "toggleLineComment('configEditor', 'configEditor')" }
+                      },
+                      {
+                        key: 'cfg-block-comment',
+                        icon: 'fas fa-code text-[10px]',
+                        label: lang === 'en-US' ? 'Block /* */' : '多行注释',
+                        hideLabelOnMobile: true,
+                        title: '切换 /* ... */ 多行注释 (Shift+Alt+A)',
+                        className: 'px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors flex items-center gap-1',
+                        attrs: { 'x-on:click': "toggleBlockComment('configEditor', 'configEditor')" }
+                      }
+                    ]}
                     pasteLabel={t('paste')}
                     clearLabel={t('clear')}
                     validation={{
@@ -453,7 +592,7 @@ export const Form = (props) => {
                         textExpr: 'configValidationMessage'
                       }
                     }}
-                    inlineActionsWrapperClass="absolute bottom-3 right-3 flex gap-1.5"
+                    inlineActionsWrapperClass="absolute bottom-3 right-3 z-20 flex gap-1.5"
                     preserveLabelSpace={false}
                   />
 
@@ -608,7 +747,7 @@ export const Form = (props) => {
               type="button"
               x-on:click="previewData = null"
               class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-              aria-label="Close preview"
+              aria-label={lang === 'en-US' ? 'Close preview' : '关闭预览'}
             >
               <i class="fas fa-times text-xs"></i>
             </button>
@@ -774,14 +913,24 @@ export const Form = (props) => {
                       >
                         移除该行
                       </button>
-                      <button
-                        type="button"
-                        x-show="!node.removableSingle && node.sourceIndex"
-                        x-on:click="removeSingleNode(node)"
-                        class="px-2 py-0.5 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
-                      >
-                        定位源
-                      </button>
+                      <div x-show="!node.removableSingle" class="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          x-on:click="excludeSingleNode(node)"
+                          class="px-2 py-0.5 rounded text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+                          title="将该远程订阅内的节点加入动态屏蔽名单"
+                        >
+                          屏蔽节点
+                        </button>
+                        <button
+                          type="button"
+                          x-show="node.sourceIndex"
+                          x-on:click="removeSingleNode(node)"
+                          class="px-1.5 py-0.5 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+                        >
+                          定位源
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 </template>
@@ -831,9 +980,17 @@ export const Form = (props) => {
             <input
               type="text"
               x-model="customShortCode"
-              placeholder={t('customShortCodePlaceholder')}
+              placeholder="留空自动生成随机安全短码（私有模式须 24–128 位）"
               class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
             />
+            <button
+              type="button"
+              x-on:click="generateRandomShortCode()"
+              class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
+              title="生成全新 32 位随机安全短码（用于新建或轮换令牌）"
+            >
+              随机短码
+            </button>
           </div>
           <button
             type="button"
@@ -1092,7 +1249,7 @@ export const Form = (props) => {
               <input
                 type="password"
                 x-model="localClashSecret"
-                placeholder="Secret (可选)"
+                placeholder={lang === 'en-US' ? 'Secret (optional)' : '访问密钥（可选）'}
                 class="px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
               />
             </div>

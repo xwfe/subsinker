@@ -2,9 +2,10 @@
 /** @jsxImportSource hono/jsx */
 import { APP_NAME, GITHUB_REPO, DOCS_URL } from '../constants.js';
 
-export const Navbar = ({ t, lang = 'zh-CN' }) => {
+export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
     const nextLang = lang === 'zh-CN' ? 'en-US' : 'zh-CN';
     const nextLangLabel = lang === 'zh-CN' ? 'EN' : '中文';
+    const logoutLabel = lang === 'en-US' ? 'Sign Out' : '退出';
 
     return (
         <nav class="fixed top-0 inset-x-0 h-14 bg-white/75 dark:bg-[#090d16]/75 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 z-50">
@@ -39,7 +40,7 @@ export const Navbar = ({ t, lang = 'zh-CN' }) => {
                     <a
                         href={`/?lang=${nextLang}`}
                         class="px-2.5 py-1 text-[11px] font-mono font-medium text-slate-500 dark:text-slate-400 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white transition-colors"
-                        title="Switch Language"
+                        title={lang === 'en-US' ? 'Switch Language' : '切换界面语言'}
                     >
                         {nextLangLabel}
                     </a>
@@ -51,6 +52,17 @@ export const Navbar = ({ t, lang = 'zh-CN' }) => {
                     >
                         <i class="fas text-xs" x-bind:class="darkMode ? 'fa-sun' : 'fa-moon'"></i>
                     </button>
+                    {privateMode ? (
+                        <button
+                            type="button"
+                            class="px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 rounded-lg transition-colors flex items-center gap-1.5"
+                            onclick="fetch('/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).finally(function(){window.location.reload();})"
+                            title={logoutLabel}
+                        >
+                            <i class="fas fa-arrow-right-from-bracket text-xs"></i>
+                            <span class="hidden sm:inline">{logoutLabel}</span>
+                        </button>
+                    ) : null}
                 </div>
             </div>
         </nav>

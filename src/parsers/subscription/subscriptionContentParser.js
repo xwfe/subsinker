@@ -3,6 +3,7 @@ import { deepCopy } from '../../utils.js';
 import { convertYamlProxyToObject } from '../convertYamlProxyToObject.js';
 import { convertSurgeProxyToObject } from '../convertSurgeProxyToObject.js';
 import { convertSurgeIniToJson } from '../../utils/surgeConfigParser.js';
+import { stripCommentsPreservingLines, stripJsoncComments } from '../../utils/commentProcessor.js';
 
 /**
  * Non-proxy outbound types in Sing-Box that should be filtered out from proxies list
@@ -15,13 +16,15 @@ const SINGBOX_NON_PROXY_TYPES = new Set(['direct', 'block', 'dns', 'selector', '
 const SINGBOX_GROUP_TYPES = new Set(['selector', 'urltest']);
 
 /**
- * Try to parse content as Sing-Box JSON format
+ * Try to parse content as Sing-Box JSON (or JSONC with comments) format
  * @param {string} content - The content to parse
  * @returns {object|null} - Parsed result or null if not Sing-Box format
  */
 export function parseSingboxJson(content) {
     try {
-        const parsed = JSON.parse(content);
+        const cleaned = stripJsoncComments(content).trim();
+        if (!cleaned.startsWith('{')) return null;
+        const parsed = JSON.parse(cleaned);
         if (parsed && typeof parsed === 'object' && Array.isArray(parsed.outbounds)) {
             const proxies = parsed.outbounds.filter(o =>
                 o && typeof o === 'object' &&
@@ -74,7 +77,6 @@ function convertSingboxGroupToClashFormat(outbound) {
     // Add url-test specific fields
     if (outbound.type === 'urltest') {
         group.url = outbound.url || 'http://www.gstatic.com/generate_204';
-        // Handle interval - could be string like "5m" or number
         if (outbound.interval) {
             group.interval = parseInterval(outbound.interval);
         } else {
@@ -111,13 +113,14 @@ function parseInterval(interval) {
 }
 
 /**
- * Try to parse content as Clash YAML format
+ * Try to parse content as Clash YAML format (supporting `//` and `/* ... *\/` comments)
  * @param {string} content - The content to parse
  * @returns {object|null} - Parsed result or null if not Clash format
  */
 export function parseClashYaml(content) {
     try {
-        const parsed = yaml.load(content);
+        const cleaned = stripCommentsPreservingLines(content);
+        const parsed = yaml.load(cleaned);
         if (parsed && typeof parsed === 'object' && Array.isArray(parsed.proxies)) {
             const proxies = parsed.proxies
                 .map(p => convertYamlProxyToObject(p))
@@ -139,30 +142,28 @@ export function parseClashYaml(content) {
 }
 
 /**
- * Try to parse content as Surge INI format
+ * Try to parse content as Surge INI format (supporting `#`, `;`, `//`, and `/* ... *\/` comments)
  * @param {string} content - The content to parse
  * @returns {object|null} - Parsed result or null if not Surge format
  */
 export function parseSurgeIni(content) {
-    // Quick heuristic: Surge configs have [Proxy] or [General] sections
-    const hasSurgeSection = /\[Proxy\]/i.test(content) ||
-        (/\[General\]/i.test(content) && /\[Rule\]/i.test(content));
+    const cleaned = stripCommentsPreservingLines(content);
+    const hasSurgeSection = /\[Proxy\]/i.test(cleaned) ||
+        (/\[General\]/i.test(cleaned) && /\[Rule\]/i.test(cleaned));
     if (!hasSurgeSection) {
         return null;
     }
 
     try {
-        const parsed = convertSurgeIniToJson(content);
+        const parsed = convertSurgeIniToJson(cleaned);
         if (parsed && Array.isArray(parsed.proxies) && parsed.proxies.length > 0) {
             const proxies = parsed.proxies
                 .map(line => convertSurgeProxyToObject(line))
                 .filter(p => p != null);
             if (proxies.length > 0) {
                 const configOverrides = deepCopy(parsed);
-                // Remove fields that are handled separately
                 delete configOverrides.proxies;
 
-                // Convert Surge proxy-group strings to Clash-compatible objects
                 if (Array.isArray(parsed['proxy-groups']) && parsed['proxy-groups'].length > 0) {
                     const proxyGroups = parsed['proxy-groups']
                         .map(line => parseSurgeProxyGroupLine(line))
@@ -184,7 +185,6 @@ export function parseSurgeIni(content) {
             }
         }
     } catch (e) {
-        // Not valid Surge INI
         console.warn('Surge INI parsing failed:', e?.message || e);
     }
     return null;
@@ -192,16 +192,12 @@ export function parseSurgeIni(content) {
 
 /**
  * Parse Surge proxy-group line into Clash-compatible object
- * Format: "GroupName = type, Node1, Node2, key=value, ..."
- * @param {string} line - Surge proxy-group line
- * @returns {object|null} - Clash proxy-group object
  */
 function parseSurgeProxyGroupLine(line) {
     if (!line || typeof line !== 'string') {
         return null;
     }
 
-    // Format: "GroupName = select, Node1, Node2, ..." or "GroupName = url-test, Node1, url=..., interval=..."
     const match = line.match(/^(.+?)\s*=\s*(\w+[-\w]*)(?:,\s*(.*))?$/);
     if (!match) {
         return null;
@@ -210,7 +206,6 @@ function parseSurgeProxyGroupLine(line) {
     const [, name, type, rest] = match;
     const parts = (rest || '').split(/,\s*/).filter(p => p.trim());
 
-    // Separate proxy list from extra parameters
     const proxies = [];
     const extras = {};
 
@@ -232,7 +227,6 @@ function parseSurgeProxyGroupLine(line) {
         proxies
     };
 
-    // Add url-test specific fields
     if (extras.url) {
         group.url = extras.url;
     }
@@ -246,7 +240,7 @@ function parseSurgeProxyGroupLine(line) {
 /**
  * Parse subscription content and extract proxies
  * Tries multiple formats in order: Sing-Box JSON -> Clash YAML -> Surge INI -> Line-by-line
- * 
+ *
  * @param {string} content - The decoded subscription content
  * @returns {object|string[]} - Parsed config object or array of lines
  */
@@ -255,30 +249,30 @@ export function parseSubscriptionContent(content) {
         return [];
     }
 
-    const trimmed = content.trim();
+    const cleaned = stripCommentsPreservingLines(content);
+    const trimmed = cleaned.trim();
     if (!trimmed) {
         return [];
     }
 
-    // Try Sing-Box JSON first
-    const singboxResult = parseSingboxJson(trimmed);
+    // Try Sing-Box JSON / JSONC first
+    const singboxResult = parseSingboxJson(content);
     if (singboxResult) {
         return singboxResult;
     }
 
     // Try Clash YAML
-    const clashResult = parseClashYaml(trimmed);
+    const clashResult = parseClashYaml(cleaned);
     if (clashResult) {
         return clashResult;
     }
 
     // Try Surge INI
-    const surgeResult = parseSurgeIni(trimmed);
+    const surgeResult = parseSurgeIni(cleaned);
     if (surgeResult) {
         return surgeResult;
     }
 
     // Fallback: split by lines (for URI lists)
-    return trimmed.split('\n').filter(line => line.trim() !== '');
+    return trimmed.split('\n').map(line => line.trim()).filter(Boolean);
 }
-

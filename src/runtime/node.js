@@ -14,7 +14,9 @@ export function createNodeRuntime(env = process.env) {
             shortLinkTtlSeconds: parseNumber(env.SHORT_LINK_TTL_SECONDS) || null,
             privateMode: env.PRIVATE_MODE === 'true',
             adminUsername: env.ADMIN_USERNAME,
-            adminPassword: env.ADMIN_PASSWORD
+            adminPassword: env.ADMIN_PASSWORD,
+            ...(env.TURNSTILE_SITE_KEY ? { turnstileSiteKey: env.TURNSTILE_SITE_KEY } : {}),
+            ...(env.TURNSTILE_SECRET_KEY ? { turnstileSecretKey: env.TURNSTILE_SECRET_KEY } : {})
         }
     };
 }

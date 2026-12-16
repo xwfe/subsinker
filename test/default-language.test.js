@@ -13,7 +13,7 @@ describe('Default language', () => {
         expect(html).toContain('<html lang="zh-CN"');
         expect(html).toContain('输入源');
         expect(html).toContain('切换明暗主题');
-        expect(html).toContain("document.documentElement.lang || 'zh-CN'");
+        expect(html).toContain('发现新版本');
         expect(html).not.toContain('navigator.language');
     });
 

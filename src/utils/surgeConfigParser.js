@@ -1,3 +1,5 @@
+import { stripCommentsPreservingLines, stripJsoncComments } from './commentProcessor.js';
+
 function parseSurgeValue(rawValue = '') {
     const trimmed = rawValue.trim();
     if (trimmed === '') return '';
@@ -12,7 +14,8 @@ function parseSurgeValue(rawValue = '') {
 }
 
 export function convertSurgeIniToJson(content) {
-    const lines = content.split(/\r?\n/);
+    const cleaned = stripCommentsPreservingLines(content || '');
+    const lines = cleaned.split(/\r?\n/);
     const config = {};
     let currentSection = null;
 
@@ -67,12 +70,13 @@ export function convertSurgeIniToJson(content) {
 }
 
 export function parseSurgeConfigInput(content) {
-    const trimmed = content.trim();
+    const trimmed = (content || '').trim();
     if (!trimmed) {
         throw new Error('Config content is empty');
     }
     try {
-        return { configObject: JSON.parse(trimmed), convertedFromIni: false };
+        const cleanedJson = stripJsoncComments(trimmed);
+        return { configObject: JSON.parse(cleanedJson), convertedFromIni: false };
     } catch {
         const converted = convertSurgeIniToJson(content);
         return { configObject: converted, convertedFromIni: true };
