@@ -23,7 +23,7 @@ export const CustomRules = (props) => {
                     </button>
                     <button
                         type="button"
-                        x-on:click="mode = 'json'"
+                        x-on:click="if (mode === 'form') { jsonContent = JSON.stringify(rules, null, 2); } mode = 'json'"
                         x-bind:class="mode === 'json' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'"
                         class="px-3 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1.5"
                     >
@@ -193,7 +193,7 @@ export const CustomRules = (props) => {
                     model="jsonContent"
                     placeholder={'// 支持 // 与 /* ... */ 注释\n[{"name": "MyRule", "src_ip_cidr": "192.168.1.13/32", "domain_suffix": "example.com", "outbound": "Proxy"}]'}
                     variant="mono"
-                    highlightExpr="highlightConfigEditor(jsonContent, 'singbox')"
+                    cmMode="jsonc"
                     textareaClass="h-[192px] min-h-[12rem]"
                     textareaAttrs={{
                         'x-on:keydown': 'handleJsonKeydown($event)'
@@ -310,10 +310,17 @@ export const CustomRules = (props) => {
             jsonValid: false,
 
             init() {
+              const notifyParentChanged = () => {
+                if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                  window.dispatchEvent(new CustomEvent('custom-rules-changed'));
+                }
+              };
+
               this.$watch('rules', (value) => {
                 if (this.mode === 'form') {
                   this.jsonContent = JSON.stringify(value, null, 2);
                 }
+                notifyParentChanged();
               });
 
               this.$watch('jsonContent', (value) => {
@@ -325,6 +332,7 @@ export const CustomRules = (props) => {
                       this.rules = parsed;
                       this.jsonError = null;
                       this.jsonValid = true;
+                      notifyParentChanged();
                       setTimeout(() => this.jsonValid = false, 3000);
                     } else {
                       this.jsonError = '${t('mustBeArray')}';
@@ -339,12 +347,16 @@ export const CustomRules = (props) => {
                 if (event.detail && Array.isArray(event.detail.rules)) {
                   this.rules = event.detail.rules;
                   this.jsonContent = JSON.stringify(event.detail.rules, null, 2);
-                  this.mode = 'json';
+                  this.mode = event.detail.rules.length > 0 ? 'json' : 'form';
                 }
               });
             },
 
             toggleJsonLineComment() {
+              if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.has('customRulesJson')) {
+                window.XukerEditor.toggleLineComment('customRulesJson', '// ');
+                return;
+              }
               const el = document.getElementById('customRulesJson');
               const text = String(this.jsonContent || '');
               const selStart = el ? el.selectionStart : 0;
@@ -365,6 +377,10 @@ export const CustomRules = (props) => {
             },
 
             toggleJsonBlockComment() {
+              if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.has('customRulesJson')) {
+                window.XukerEditor.toggleBlockComment('customRulesJson');
+                return;
+              }
               const el = document.getElementById('customRulesJson');
               const text = String(this.jsonContent || '');
               const selStart = el ? el.selectionStart : 0;

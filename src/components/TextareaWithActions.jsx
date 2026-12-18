@@ -20,7 +20,8 @@ export const TextareaWithActions = (props) => {
     inlineActions = [],
     inlineActionsWrapperClass = 'flex gap-1.5 absolute bottom-3 right-3 z-20',
     textareaAttrs = {},
-    highlightExpr = null,
+    cmMode = null,
+    cmConfigType = null,
     preserveLabelSpace = true,
     children
   } = props;
@@ -44,15 +45,12 @@ export const TextareaWithActions = (props) => {
     .filter(Boolean)
     .join(' ');
 
-  const highlightTextareaClass = [
-    'block relative z-10 w-full px-3.5 py-3 bg-transparent border-0 focus:outline-none focus:ring-0 resize-y font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-words text-transparent caret-slate-900 dark:caret-slate-100 placeholder-slate-400 dark:placeholder-slate-500 selection:bg-primary-500/25',
+  const cmShellClass = [
+    'xuker-cm-shell relative rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-[#0b101b] focus-within:bg-white dark:focus-within:bg-[#0d1320] focus-within:ring-2 focus-within:ring-primary-500/25 focus-within:border-primary-500 transition-all duration-150 resize-y overflow-hidden',
     textareaClass
   ]
     .filter(Boolean)
     .join(' ');
-
-  const syncScrollExpr =
-    'const pre = $el.previousElementSibling; if (pre) { pre.scrollTop = $el.scrollTop; pre.scrollLeft = $el.scrollLeft; }';
 
   const renderActions = (actionsArray) =>
     actionsArray?.length
@@ -112,13 +110,14 @@ export const TextareaWithActions = (props) => {
         </div>
       )}
 
-      {highlightExpr ? (
-        <div class="relative rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-[#0b101b] focus-within:bg-white dark:focus-within:bg-[#0d1320] focus-within:ring-2 focus-within:ring-primary-500/25 focus-within:border-primary-500 transition-all duration-150 overflow-hidden">
-          <pre
-            aria-hidden="true"
-            x-html={highlightExpr}
-            class="pointer-events-none absolute inset-0 m-0 px-3.5 py-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-words overflow-hidden text-slate-800 dark:text-slate-200"
-          ></pre>
+      {cmMode ? (
+        <div
+          data-xuker-cm={cmMode}
+          data-cm-target={id}
+          {...(cmConfigType ? { 'data-cm-config-type': cmConfigType } : {})}
+          class={cmShellClass}
+        >
+          <div data-cm-mount class="hidden h-full w-full"></div>
           <textarea
             id={id}
             name={name}
@@ -127,12 +126,7 @@ export const TextareaWithActions = (props) => {
             autocapitalize="off"
             autocomplete="off"
             autocorrect="off"
-            class={highlightTextareaClass}
-            {...{
-              'x-on:scroll': syncScrollExpr,
-              'x-on:input': syncScrollExpr,
-              'x-on:keyup': syncScrollExpr
-            }}
+            class="block w-full h-full px-3.5 py-3 bg-transparent border-0 focus:outline-none focus:ring-0 resize-none font-mono text-[13px] leading-relaxed text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
             {...textareaBindings}
           ></textarea>
           {inlineActions?.length ? (

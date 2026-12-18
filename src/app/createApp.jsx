@@ -14,12 +14,14 @@ import { encodeBase64 } from '../utils.js';
 import { APP_NAME, APP_SUBTITLE } from '../constants.js';
 import { ShortLinkService } from '../services/shortLinkService.js';
 import { ConfigStorageService } from '../services/configStorageService.js';
+import { SnapshotHistoryService } from '../services/snapshotHistoryService.js';
 import { ServiceError, MissingDependencyError } from '../services/errors.js';
 import { buildMergedUriList, buildNodePreview } from '../services/nodePreviewService.js';
 import { normalizeRuntime } from '../runtime/runtimeConfig.js';
 import { withPrivateAccess } from './privateAccess.js';
 import { buildClashProfile } from '../profiles/inlineClash.js';
 import { PREDEFINED_RULE_SETS, SING_BOX_CONFIG, SING_BOX_CONFIG_V1_11, generateSubconverterConfig } from '../config/index.js';
+import { CODEMIRROR_BUNDLE_ETAG, CODEMIRROR_BUNDLE_JS } from '../generated/codemirrorBundle.js';
 
 const DEFAULT_USER_AGENT = 'curl/7.74.0';
 
@@ -27,7 +29,8 @@ export function createApp(bindings = {}) {
     const runtime = normalizeRuntime(bindings);
     const services = {
         shortLinks: runtime.kv ? new ShortLinkService(runtime.kv, { shortLinkTtlSeconds: runtime.config.shortLinkTtlSeconds }) : null,
-        configStorage: runtime.kv ? new ConfigStorageService(runtime.kv, { configTtlSeconds: runtime.config.configTtlSeconds }) : null
+        configStorage: runtime.kv ? new ConfigStorageService(runtime.kv, { configTtlSeconds: runtime.config.configTtlSeconds }) : null,
+        snapshotHistory: runtime.kv ? new SnapshotHistoryService(runtime.kv) : null
     };
 
     const app = new Hono();
@@ -50,28 +53,8 @@ export function createApp(bindings = {}) {
                 <div class="flex flex-col min-h-screen">
                     <Navbar t={t} lang={lang} privateMode={runtime.config.privateMode} />
                     <main class="flex-1">
-                        <div class="max-w-4xl mx-auto px-4 sm:px-6 pt-24 pb-12">
-                            <header class="mb-8 text-center sm:text-left flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-                                <div>
-                                    <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide uppercase bg-primary-50/80 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50 mb-3">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-primary-500"></span>
-                                        <span>{lang === 'en-US' ? 'Multi-Protocol Subscription Hub' : '多协议异构订阅聚合中心'}</span>
-                                    </div>
-                                    <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
-                                        {APP_NAME}
-                                    </h1>
-                                    <p class="mt-1.5 text-sm sm:text-base text-slate-500 dark:text-slate-400">
-                                        {subtitle}
-                                    </p>
-                                </div>
-                                <div class="hidden sm:flex items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500 font-mono">
-                                    <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Clash</span>
-                                    <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Sing-Box</span>
-                                    <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Surge</span>
-                                    <span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Xray</span>
-                                </div>
-                            </header>
-                            <Form t={t} lang={lang} />
+                        <div class="max-w-5xl mx-auto px-4 sm:px-6 pt-20 pb-12">
+                            <Form t={t} lang={lang} appName={APP_NAME} subtitle={subtitle} />
                         </div>
                     </main>
                     <Footer t={t} lang={lang} />
@@ -174,6 +157,59 @@ export function createApp(bindings = {}) {
             return c.json(preview);
         } catch (error) {
             if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
+            return handleError(c, error, runtime.logger);
+        }
+    });
+
+    app.get('/api/snapshots', async (c) => {
+        try {
+            if (!services.snapshotHistory) {
+                return c.json({ synced: false, items: [] });
+            }
+            const items = await services.snapshotHistory.listSnapshots();
+            return c.json({ synced: true, items });
+        } catch (error) {
+            return handleError(c, error, runtime.logger);
+        }
+    });
+
+    app.post('/api/snapshots', async (c) => {
+        try {
+            if (!services.snapshotHistory) {
+                return c.json({ ok: false, synced: false, message: 'Snapshot storage is unavailable' }, 503);
+            }
+            const body = await c.req.json();
+            const item = await services.snapshotHistory.saveConversionSnapshot(body);
+            return c.json({ ok: true, synced: true, item }, 201);
+        } catch (error) {
+            if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
+            return handleError(c, error, runtime.logger);
+        }
+    });
+
+    app.get('/api/snapshots/:id', async (c) => {
+        try {
+            if (!services.snapshotHistory) {
+                return c.text('Snapshot storage is unavailable', 503);
+            }
+            const id = c.req.param('id');
+            const record = await services.snapshotHistory.getSnapshot(id);
+            if (!record) return c.text('Snapshot not found', 404);
+            return c.json(record);
+        } catch (error) {
+            return handleError(c, error, runtime.logger);
+        }
+    });
+
+    app.delete('/api/snapshots/:id', async (c) => {
+        try {
+            if (!services.snapshotHistory) {
+                return c.text('Snapshot storage is unavailable', 503);
+            }
+            const id = c.req.param('id');
+            const deleted = await services.snapshotHistory.deleteSnapshot(id);
+            return c.json({ ok: true, deleted, id });
+        } catch (error) {
             return handleError(c, error, runtime.logger);
         }
     });
@@ -470,6 +506,26 @@ export function createApp(bindings = {}) {
         } catch (error) {
             return handleError(c, error, runtime.logger);
         }
+    });
+
+    app.get('/assets/xuker-editor.js', (c) => {
+        const etag = `"${CODEMIRROR_BUNDLE_ETAG}"`;
+        const ifNoneMatch = getRequestHeader(c.req, 'If-None-Match');
+        if (ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === CODEMIRROR_BUNDLE_ETAG)) {
+            return c.body(null, 304, {
+                ETag: etag,
+                'Cache-Control': 'public, max-age=31536000, immutable'
+            });
+        }
+        const versionParam = c.req.query('v');
+        const cacheControl = versionParam === CODEMIRROR_BUNDLE_ETAG
+            ? 'public, max-age=31536000, immutable'
+            : 'public, max-age=3600';
+        return c.text(CODEMIRROR_BUNDLE_JS, 200, {
+            'Content-Type': 'application/javascript; charset=utf-8',
+            ETag: etag,
+            'Cache-Control': cacheControl
+        });
     });
 
     app.get('/favicon.ico', async (c) => {

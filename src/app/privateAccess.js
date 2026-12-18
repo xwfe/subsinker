@@ -518,7 +518,9 @@ export function withPrivateAccess(app, config) {
 
     secured.use('*', async (c, next) => {
         await next();
-        c.header('Cache-Control', 'no-store');
+        if (c.req.path !== '/assets/xuker-editor.js') {
+            c.header('Cache-Control', 'no-store');
+        }
         c.header('Referrer-Policy', 'no-referrer');
         c.header('X-Content-Type-Options', 'nosniff');
         c.header('X-Frame-Options', 'DENY');
@@ -531,7 +533,7 @@ export function withPrivateAccess(app, config) {
 
         const readOnly = ['GET', 'HEAD'].includes(c.req.method);
         const subscription = /^\/[bcxs]\/[A-Za-z0-9_-]{24,128}$/.test(c.req.path);
-        if (readOnly && (subscription || c.req.path === '/favicon.ico')) return next();
+        if (readOnly && (subscription || c.req.path === '/favicon.ico' || c.req.path === '/assets/xuker-editor.js')) return next();
 
         const reqUrl = new URL(c.req.url);
         const isSecure = reqUrl.protocol === 'https:';

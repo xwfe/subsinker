@@ -746,6 +746,148 @@ export const formLogicFn = (t) => {
             return Array.from(counts, ([label, count]) => ({ label, count }));
         };
 
+        const LOCAL_SNAPSHOT_STORAGE_KEY = 'xukerOperationSnapshotsV1';
+        const MAX_LOCAL_SNAPSHOTS = 30;
+        const SNAPSHOT_GZIP_PREFIX = 'gz1:';
+        const SNAPSHOT_RAW_PREFIX = 'raw1:';
+
+        const bytesToB64Url = (bytes) => {
+            let bin = '';
+            const chunkSize = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+                bin += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+            }
+            return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        };
+
+        const b64UrlToBytes = (str) => {
+            const normalized = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+            const pad = normalized.length % 4 ? '='.repeat(4 - (normalized.length % 4)) : '';
+            const bin = atob(normalized + pad);
+            const out = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+            return out;
+        };
+
+        const readAllStreamChunks = async (readable) => {
+            const reader = readable.getReader();
+            const chunks = [];
+            let total = 0;
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                if (value && value.byteLength) {
+                    chunks.push(value);
+                    total += value.byteLength;
+                }
+            }
+            const merged = new Uint8Array(total);
+            let offset = 0;
+            for (const c of chunks) {
+                merged.set(c, offset);
+                offset += c.byteLength;
+            }
+            return merged;
+        };
+
+        const compressLocalPayload = async (obj) => {
+            const serialized = typeof obj === 'string' ? obj : JSON.stringify(obj);
+            const rawBytes = new TextEncoder().encode(serialized);
+            if (typeof CompressionStream === 'function') {
+                try {
+                    const cs = new CompressionStream('gzip');
+                    const writer = cs.writable.getWriter();
+                    const writePromise = writer.write(rawBytes).then(() => writer.close());
+                    const [gzBytes] = await Promise.all([readAllStreamChunks(cs.readable), writePromise]);
+                    const gzEncoded = `${SNAPSHOT_GZIP_PREFIX}${bytesToB64Url(gzBytes)}`;
+                    if (gzEncoded.length < serialized.length) {
+                        const storedBytes = gzEncoded.length;
+                        const savedRatio = rawBytes.byteLength > 0
+                            ? Math.max(0, Number(((rawBytes.byteLength - storedBytes) / rawBytes.byteLength).toFixed(3)))
+                            : 0;
+                        return {
+                            encoded: gzEncoded,
+                            encoding: 'gzip',
+                            rawBytes: rawBytes.byteLength,
+                            storedBytes,
+                            savedRatio
+                        };
+                    }
+                } catch { }
+            }
+            return {
+                encoded: `${SNAPSHOT_RAW_PREFIX}${serialized}`,
+                encoding: 'raw',
+                rawBytes: rawBytes.byteLength,
+                storedBytes: rawBytes.byteLength,
+                savedRatio: 0
+            };
+        };
+
+        const decompressLocalPayload = async (encoded) => {
+            if (typeof encoded !== 'string' || !encoded) throw new Error('快照内容为空');
+            if (encoded.startsWith(SNAPSHOT_RAW_PREFIX)) {
+                const body = encoded.slice(SNAPSHOT_RAW_PREFIX.length);
+                try {
+                    return JSON.parse(body);
+                } catch {
+                    const bytes = b64UrlToBytes(body);
+                    return JSON.parse(new TextDecoder().decode(bytes));
+                }
+            }
+            if (encoded.startsWith(SNAPSHOT_GZIP_PREFIX)) {
+                if (typeof DecompressionStream !== 'function') {
+                    throw new Error('当前浏览器不支持解压 gzip 快照');
+                }
+                const bytes = b64UrlToBytes(encoded.slice(SNAPSHOT_GZIP_PREFIX.length));
+                const ds = new DecompressionStream('gzip');
+                const writer = ds.writable.getWriter();
+                const writePromise = writer.write(bytes).then(() => writer.close());
+                const [raw] = await Promise.all([readAllStreamChunks(ds.readable), writePromise]);
+                return JSON.parse(new TextDecoder().decode(raw));
+            }
+            return JSON.parse(encoded);
+        };
+
+        const quickFingerprint = (text) => {
+            let h1 = 0x811c9dc5;
+            let h2 = 0x9e3779b9;
+            const str = String(text || '');
+            for (let i = 0; i < str.length; i++) {
+                const code = str.charCodeAt(i);
+                h1 ^= code;
+                h1 = Math.imul(h1, 0x01000193);
+                h2 ^= code + i;
+                h2 = Math.imul(h2, 0x85ebca6b);
+            }
+            return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+        };
+
+        const formatDateKey = (ts) => {
+            const d = new Date(Number(ts) || Date.now());
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        };
+
+        const formatTimeOnly = (ts) => {
+            const d = new Date(Number(ts) || Date.now());
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mm = String(d.getMinutes()).padStart(2, '0');
+            const ss = String(d.getSeconds()).padStart(2, '0');
+            return `${hh}:${mm}:${ss}`;
+        };
+
+        const formatDateTime = (ts) => `${formatDateKey(ts)} ${formatTimeOnly(ts)}`;
+
+        const formatByteSize = (bytes) => {
+            const n = Number(bytes) || 0;
+            if (n < 1024) return `${n} B`;
+            if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+            return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+        };
+
         return {
             input: '',
             clashMode: 'standard',
@@ -814,6 +956,17 @@ export const formLogicFn = (t) => {
             shortenLinksText: '',
             shorteningText: '',
             showFullLinksText: '',
+            snapshotDrawerOpen: false,
+            snapshotFilter: 'all',
+            snapshotLoading: false,
+            snapshotSyncAvailable: true,
+            syncedSnapshots: [],
+            localSnapshots: [],
+            activeSnapshot: null,
+            preSnapshotDraft: null,
+            _restoringSnapshot: false,
+            outputTab: 'links',
+            linksStale: false,
 
             init() {
                 if (window.APP_TRANSLATIONS) {
@@ -845,6 +998,9 @@ export const formLogicFn = (t) => {
                 this.customUA = localStorage.getItem('userAgent') || '';
                 this.configEditor = localStorage.getItem('configEditor') || '';
                 this.configType = localStorage.getItem('configType') || 'singbox';
+                if (typeof window !== 'undefined' && window.XukerEditor) {
+                    window.XukerEditor.setConfigType('configEditor', this.configType);
+                }
                 this.customShortCode = localStorage.getItem('customShortCode') || '';
                 this.localClashApiUrl = localStorage.getItem('xukerLocalClashApi') || 'http://127.0.0.1:9090';
                 this.localClashSecret = localStorage.getItem('xukerLocalClashSecret') || '';
@@ -856,8 +1012,15 @@ export const formLogicFn = (t) => {
                 this.$watch('input', val => {
                     this.generatedLinks = null;
                     this.shortenedLinks = null;
+                    this.linksStale = false;
                     this.validationMessage = '';
                     localStorage.setItem('inputTextarea', val);
+                    if (this._restoringSnapshot) {
+                        this.previewData = null;
+                        this.nodeDelayMap = {};
+                        return;
+                    }
+                    this.markSnapshotDirty();
                     if (this._suppressPreviewClear) {
                         this._suppressPreviewClear = false;
                         if (!val || !val.trim()) {
@@ -875,41 +1038,62 @@ export const formLogicFn = (t) => {
                     localStorage.setItem('clashMode', val);
                     this.generatedLinks = null;
                     this.shortenedLinks = null;
+                    this.linksStale = false;
                     this.previewData = null;
                     this.nodeDelayMap = {};
                     this.validationMessage = '';
+                    this.markSnapshotDirty();
                 });
-                this.$watch('groupByCountry', val => localStorage.setItem('groupByCountry', val));
-                this.$watch('includeAutoSelect', val => localStorage.setItem('includeAutoSelect', val));
-                this.$watch('expandProviders', val => localStorage.setItem('expandProviders', val));
-                this.$watch('enableClashUI', val => localStorage.setItem('enableClashUI', val));
-                this.$watch('externalController', val => localStorage.setItem('externalController', val));
-                this.$watch('externalUiDownloadUrl', val => localStorage.setItem('externalUiDownloadUrl', val));
-                this.$watch('customUA', val => localStorage.setItem('userAgent', val));
+                this.$watch('groupByCountry', val => { localStorage.setItem('groupByCountry', val); this.markSnapshotDirty(); this.markLinksStale(); });
+                this.$watch('includeAutoSelect', val => { localStorage.setItem('includeAutoSelect', val); this.markSnapshotDirty(); this.markLinksStale(); });
+                this.$watch('expandProviders', val => { localStorage.setItem('expandProviders', val); this.markSnapshotDirty(); this.markLinksStale(); });
+                this.$watch('enableClashUI', val => { localStorage.setItem('enableClashUI', val); this.markSnapshotDirty(); this.markLinksStale(); });
+                this.$watch('externalController', val => { localStorage.setItem('externalController', val); this.markSnapshotDirty(); this.markLinksStale(); });
+                this.$watch('externalUiDownloadUrl', val => { localStorage.setItem('externalUiDownloadUrl', val); this.markSnapshotDirty(); this.markLinksStale(); });
+                this.$watch('customUA', val => { localStorage.setItem('userAgent', val); this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('configEditor', val => {
                     localStorage.setItem('configEditor', val);
                     this.resetConfigValidation();
+                    this.markSnapshotDirty();
                 });
                 this.$watch('configType', val => {
                     localStorage.setItem('configType', val);
                     this.resetConfigValidation();
+                    this.markSnapshotDirty();
+                    if (typeof window !== 'undefined' && window.XukerEditor) {
+                        window.XukerEditor.setConfigType('configEditor', val);
+                    }
                 });
-                this.$watch('customShortCode', val => localStorage.setItem('customShortCode', val));
+                this.$watch('customShortCode', val => { localStorage.setItem('customShortCode', val); this.markSnapshotDirty(); });
+                this.$watch('selectedRules', () => { this.markSnapshotDirty(); this.markLinksStale(); });
+                this.$watch('selectedPredefinedRule', () => { this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('dedupeNodes', val => {
                     localStorage.setItem('xukerDedupeNodes', val);
-                    this.generatedLinks = null;
-                    this.shortenedLinks = null;
+                    this.markSnapshotDirty();
+                    this.markLinksStale();
                 });
                 this.$watch('filterInfoNodes', val => {
                     localStorage.setItem('xukerFilterInfoNodes', val);
-                    this.generatedLinks = null;
-                    this.shortenedLinks = null;
+                    this.markSnapshotDirty();
+                    this.markLinksStale();
                 });
                 this.$watch('excludeNodes', val => {
                     localStorage.setItem('xukerExcludeNodes', val);
-                    this.generatedLinks = null;
-                    this.shortenedLinks = null;
+                    this.markSnapshotDirty();
+                    this.markLinksStale();
                 });
+
+                if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+                    window.addEventListener('custom-rules-changed', () => {
+                        this.markSnapshotDirty();
+                        this.markLinksStale();
+                    });
+                }
+
+                this.loadLocalSnapshots();
+                if (typeof fetch === 'function') {
+                    this.loadSyncedSnapshots();
+                }
             },
 
             notify(message, type = 'info') {
@@ -996,6 +1180,11 @@ export const formLogicFn = (t) => {
             },
 
             toggleLineComment(field = 'input', textareaId = 'input') {
+                if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.has(textareaId)) {
+                    const defaultPrefix = (field === 'configEditor' && this.configType === 'singbox') ? '// ' : '# ';
+                    window.XukerEditor.toggleLineComment(textareaId, defaultPrefix);
+                    return;
+                }
                 const text = String(this[field] || '');
                 const el = typeof document !== 'undefined' ? document.getElementById(textareaId) : null;
                 if (!text) {
@@ -1060,6 +1249,10 @@ export const formLogicFn = (t) => {
             },
 
             toggleBlockComment(field = 'input', textareaId = 'input') {
+                if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.has(textareaId)) {
+                    window.XukerEditor.toggleBlockComment(textareaId);
+                    return;
+                }
                 const text = String(this[field] || '');
                 const el = typeof document !== 'undefined' ? document.getElementById(textareaId) : null;
                 if (!text) {
@@ -1267,11 +1460,15 @@ export const formLogicFn = (t) => {
                         throw new Error(await response.text());
                     }
                     this.previewData = await response.json();
+                    this.outputTab = 'preview';
                     if (!preserveTableState) {
                         this.showPreviewNodesTable = false;
                         this.nodeSearchQuery = '';
                         this.selectedSourceFilter = 0;
+                        this.scrollToOutput('workbench-output');
                     }
+                    // Simple node previews are recorded strictly on this device (localStorage), never synced to backend KV.
+                    this.recordLocalPreviewSnapshot(this.previewData);
                 } catch (error) {
                     this.validationMessage = error?.message || '预览失败';
                     this.notify(this.validationMessage, 'error');
@@ -1364,6 +1561,19 @@ export const formLogicFn = (t) => {
                     targets.map(s => ({ startLine: s.startLine, endLine: s.endLine })),
                     `已一键剔除 ${targets.length} 个失效/到期输入源，可重新转换并更新固定短链`
                 );
+            },
+
+            jumpToSourceLine(src) {
+                if (!src || !src.startLine) return;
+                const endLine = src.endLine || src.startLine;
+                if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.has('input')) {
+                    window.XukerEditor.jumpToLine('input', src.startLine, endLine);
+                    return;
+                }
+                if (typeof document !== 'undefined') {
+                    const el = document.getElementById('input');
+                    if (el) el.focus();
+                }
             },
 
             removeSingleSource(src) {
@@ -1802,6 +2012,7 @@ export const formLogicFn = (t) => {
                     }
                     this.currentConfigId = configId;
                     this.updateConfigIdInUrl(configId);
+                    this.markLinksStale();
 
                     const successMessage = window.APP_TRANSLATIONS.saveConfigSuccess || '配置保存成功！';
                     this.notify(`${successMessage} (${configId})`, 'success');
@@ -1855,6 +2066,7 @@ export const formLogicFn = (t) => {
                     localStorage.removeItem('configEditor');
                     this.currentConfigId = '';
                     this.updateConfigIdInUrl(null);
+                    this.markLinksStale();
                 }
             },
 
@@ -1863,6 +2075,8 @@ export const formLogicFn = (t) => {
                     this.input = '';
                     this.generatedLinks = null;
                     this.shortenedLinks = null;
+                    this.linksStale = false;
+                    this.outputTab = 'links';
                     this.previewData = null;
                     this.customShortCode = '';
                     this.excludeNodes = '';
@@ -1882,8 +2096,23 @@ export const formLogicFn = (t) => {
                 window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
             },
 
+            handleFormSubmit() {
+                if (!(this.input || '').trim()) {
+                    this.validationMessage = '请先粘贴或输入至少一条订阅地址或节点链接。';
+                    this.notify(this.validationMessage, 'error');
+                    if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.getView('input')) {
+                        window.XukerEditor.getView('input').focus();
+                    } else if (typeof document !== 'undefined') {
+                        document.getElementById('input')?.focus();
+                    }
+                    return Promise.resolve();
+                }
+                return this.submitForm();
+            },
+
             async submitForm() {
                 this.generatedLinks = null;
+                this.linksStale = false;
                 this.validationMessage = '';
                 this.shortenedLinks = null;
                 const rawTrimmed = (this.input || '').trim();
@@ -1924,6 +2153,13 @@ export const formLogicFn = (t) => {
                         if (this.filterInfoNodes) params.set('filter_info_nodes', 'true');
                         if (this.excludeNodes && this.excludeNodes.trim()) params.set('exclude', this.excludeNodes.trim());
                         this.generatedLinks = { clash: `${window.location.origin}/clash?${params}` };
+                        this.outputTab = 'links';
+                        this.linksStale = false;
+                        this.recordConversionSnapshot({
+                            linkTargets: ['clash'],
+                            nodeCount: Number(result.nodeCount) || 0
+                        });
+                        this.scrollToOutput('subscription-results');
                         return;
                     }
 
@@ -1962,15 +2198,15 @@ export const formLogicFn = (t) => {
                         clash: origin + '/clash?' + queryString,
                         surge: origin + '/surge?' + queryString
                     };
+                    this.outputTab = 'links';
+                    this.linksStale = false;
 
-                    setTimeout(() => {
-                        if (typeof document !== 'undefined') {
-                            const resultsDiv = document.getElementById('subscription-results');
-                            if (resultsDiv) {
-                                resultsDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                            }
-                        }
-                    }, 80);
+                    this.recordConversionSnapshot({
+                        linkTargets: ['xray', 'singbox', 'clash', 'surge'],
+                        nodeCount: Number(this.previewData?.nodeCount) || 0
+                    });
+
+                    this.scrollToOutput('subscription-results');
 
                 } catch (error) {
                     this.validationMessage = this.clashMode === 'standard'
@@ -2033,6 +2269,12 @@ export const formLogicFn = (t) => {
                     }
                     this.customShortCode = returnedCode;
                     localStorage.setItem('customShortCode', returnedCode);
+                    this.recordConversionSnapshot({
+                        linkTargets: Object.keys(generated || {}),
+                        shortCode: returnedCode,
+                        shortened: true,
+                        nodeCount: Number(this.previewData?.nodeCount) || 0
+                    });
                     this.notify('已发布固定短链接，后续修改节点可沿用此代码原址更新', 'success');
                     return { ok: true, code: returnedCode };
                 } catch (error) {
@@ -2207,6 +2449,571 @@ export const formLogicFn = (t) => {
                     externalController || externalUiDownloadUrl || ua || configId) {
                     this.showAdvanced = true;
                 }
+            },
+
+            getCurrentCustomRules() {
+                try {
+                    const el = typeof document !== 'undefined' ? document.querySelector('input[name="customRules"]') : null;
+                    const parsed = el && el.value ? JSON.parse(el.value) : [];
+                    return Array.isArray(parsed) ? parsed : [];
+                } catch {
+                    return [];
+                }
+            },
+
+            captureWorkspaceState() {
+                return {
+                    input: this.input || '',
+                    config: {
+                        clashMode: this.clashMode === 'inline' ? 'inline' : 'standard',
+                        dedupeNodes: Boolean(this.dedupeNodes),
+                        filterInfoNodes: Boolean(this.filterInfoNodes),
+                        excludeNodes: this.excludeNodes || '',
+                        selectedRules: Array.isArray(this.selectedRules) ? [...this.selectedRules] : [],
+                        selectedPredefinedRule: this.selectedPredefinedRule || 'balanced',
+                        customRules: this.getCurrentCustomRules(),
+                        groupByCountry: Boolean(this.groupByCountry),
+                        includeAutoSelect: Boolean(this.includeAutoSelect),
+                        expandProviders: Boolean(this.expandProviders),
+                        enableClashUI: Boolean(this.enableClashUI),
+                        externalController: this.externalController || '',
+                        externalUiDownloadUrl: this.externalUiDownloadUrl || '',
+                        customUA: this.customUA || '',
+                        configType: this.configType || 'singbox',
+                        configEditor: this.configEditor || '',
+                        currentConfigId: this.currentConfigId || '',
+                        customShortCode: this.customShortCode || ''
+                    }
+                };
+            },
+
+            applyWorkspaceState(state) {
+                if (!state || typeof state !== 'object') return;
+                const cfg = state.config && typeof state.config === 'object' ? state.config : {};
+                this._restoringSnapshot = true;
+
+                this.input = typeof state.input === 'string' ? state.input : '';
+                this.clashMode = cfg.clashMode === 'inline' ? 'inline' : 'standard';
+                this.dedupeNodes = cfg.dedupeNodes !== false;
+                this.filterInfoNodes = Boolean(cfg.filterInfoNodes);
+                this.excludeNodes = typeof cfg.excludeNodes === 'string' ? cfg.excludeNodes : '';
+                this.showExcludeEditor = Boolean(this.excludeNodes.trim());
+                this.selectedPredefinedRule = typeof cfg.selectedPredefinedRule === 'string' ? cfg.selectedPredefinedRule : 'balanced';
+                if (Array.isArray(cfg.selectedRules)) {
+                    this.selectedRules = [...cfg.selectedRules];
+                } else {
+                    this.applyPredefinedRule();
+                }
+                this.groupByCountry = Boolean(cfg.groupByCountry);
+                this.includeAutoSelect = cfg.includeAutoSelect !== false;
+                this.expandProviders = Boolean(cfg.expandProviders);
+                this.enableClashUI = Boolean(cfg.enableClashUI);
+                this.externalController = typeof cfg.externalController === 'string' ? cfg.externalController : '';
+                this.externalUiDownloadUrl = typeof cfg.externalUiDownloadUrl === 'string' ? cfg.externalUiDownloadUrl : '';
+                this.customUA = typeof cfg.customUA === 'string' ? cfg.customUA : '';
+                this.configType = ['singbox', 'clash', 'surge'].includes(cfg.configType) ? cfg.configType : 'singbox';
+                if (typeof window !== 'undefined' && window.XukerEditor) {
+                    window.XukerEditor.setConfigType('configEditor', this.configType);
+                }
+                this.configEditor = typeof cfg.configEditor === 'string' ? cfg.configEditor : '';
+                this.currentConfigId = typeof cfg.currentConfigId === 'string' ? cfg.currentConfigId : '';
+                this.customShortCode = typeof cfg.customShortCode === 'string' ? cfg.customShortCode : '';
+
+                if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+                    localStorage.setItem('inputTextarea', this.input);
+                    localStorage.setItem('clashMode', this.clashMode);
+                    localStorage.setItem('xukerDedupeNodes', this.dedupeNodes);
+                    localStorage.setItem('xukerFilterInfoNodes', this.filterInfoNodes);
+                    localStorage.setItem('xukerExcludeNodes', this.excludeNodes);
+                    localStorage.setItem('groupByCountry', this.groupByCountry);
+                    localStorage.setItem('includeAutoSelect', this.includeAutoSelect);
+                    localStorage.setItem('expandProviders', this.expandProviders);
+                    localStorage.setItem('enableClashUI', this.enableClashUI);
+                    localStorage.setItem('externalController', this.externalController);
+                    localStorage.setItem('externalUiDownloadUrl', this.externalUiDownloadUrl);
+                    localStorage.setItem('userAgent', this.customUA);
+                    localStorage.setItem('configType', this.configType);
+                    localStorage.setItem('configEditor', this.configEditor);
+                    localStorage.setItem('customShortCode', this.customShortCode);
+                }
+
+                if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                    window.dispatchEvent(new CustomEvent('restore-custom-rules', {
+                        detail: { rules: Array.isArray(cfg.customRules) ? cfg.customRules : [] }
+                    }));
+                }
+                if (typeof window !== 'undefined' && window.location && window.history?.replaceState) {
+                    this.updateConfigIdInUrl(this.currentConfigId || null);
+                }
+
+                const hasAdvancedConfig = this.clashMode === 'standard' && (
+                    this.selectedPredefinedRule !== 'balanced'
+                    || (Array.isArray(cfg.customRules) && cfg.customRules.length > 0)
+                    || this.groupByCountry
+                    || !this.includeAutoSelect
+                    || this.expandProviders
+                    || this.enableClashUI
+                    || Boolean(this.customUA)
+                    || Boolean(this.configEditor)
+                    || Boolean(this.currentConfigId)
+                );
+                if (hasAdvancedConfig) {
+                    this.showAdvanced = true;
+                }
+
+                this.generatedLinks = null;
+                this.shortenedLinks = null;
+                this.linksStale = false;
+                this.outputTab = 'links';
+                this.previewData = null;
+                this.nodeDelayMap = {};
+                this.validationMessage = '';
+
+                if (typeof this.$nextTick === 'function') {
+                    this.$nextTick(() => { this._restoringSnapshot = false; });
+                } else {
+                    this._restoringSnapshot = false;
+                }
+            },
+
+            getActiveOutputTab() {
+                if (this.generatedLinks && this.previewData) {
+                    return this.outputTab === 'preview' ? 'preview' : 'links';
+                }
+                if (this.previewData) return 'preview';
+                return 'links';
+            },
+
+            markLinksStale() {
+                if (this._restoringSnapshot) return;
+                if (this.generatedLinks) {
+                    this.linksStale = true;
+                    this.shortenedLinks = null;
+                }
+            },
+
+            scrollToOutput(targetId = 'workbench-output') {
+                setTimeout(() => {
+                    if (typeof document !== 'undefined') {
+                        const target = document.getElementById(targetId) || document.getElementById('subscription-results');
+                        if (target && typeof target.scrollIntoView === 'function') {
+                            target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                        }
+                    }
+                }, 60);
+            },
+
+            markSnapshotDirty() {
+                if (!this.activeSnapshot || this._restoringSnapshot || this.activeSnapshot.dirty) return;
+                this.activeSnapshot = { ...this.activeSnapshot, dirty: true };
+            },
+
+            loadLocalSnapshots() {
+                try {
+                    if (typeof localStorage === 'undefined' || !localStorage.getItem) return;
+                    const raw = localStorage.getItem(LOCAL_SNAPSHOT_STORAGE_KEY);
+                    if (!raw) {
+                        this.localSnapshots = [];
+                        return;
+                    }
+                    const parsed = JSON.parse(raw);
+                    if (!Array.isArray(parsed)) {
+                        this.localSnapshots = [];
+                        return;
+                    }
+                    this.localSnapshots = parsed
+                        .filter(item => item && typeof item === 'object' && item.id)
+                        .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+                } catch {
+                    this.localSnapshots = [];
+                }
+            },
+
+            persistLocalSnapshots() {
+                if (typeof localStorage === 'undefined' || !localStorage.setItem) return;
+                let list = [...(this.localSnapshots || [])]
+                    .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+                    .slice(0, MAX_LOCAL_SNAPSHOTS);
+                while (list.length > 0) {
+                    try {
+                        localStorage.setItem(LOCAL_SNAPSHOT_STORAGE_KEY, JSON.stringify(list));
+                        this.localSnapshots = list;
+                        return;
+                    } catch {
+                        // Trim oldest local snapshots if browser localStorage quota is reached.
+                        list = list.slice(0, Math.max(0, list.length - 2));
+                    }
+                }
+                try {
+                    localStorage.removeItem(LOCAL_SNAPSHOT_STORAGE_KEY);
+                } catch { }
+                this.localSnapshots = [];
+            },
+
+            async loadSyncedSnapshots() {
+                if (typeof fetch !== 'function') return;
+                this.snapshotLoading = true;
+                try {
+                    const res = await fetch('/api/snapshots');
+                    if (res.status === 503 || res.status === 501) {
+                        this.snapshotSyncAvailable = false;
+                        this.syncedSnapshots = [];
+                        return;
+                    }
+                    if (res.status === 401 || !res.ok) return;
+                    const data = await res.json();
+                    this.snapshotSyncAvailable = data.synced !== false && data.syncAvailable !== false;
+                    const items = Array.isArray(data.items) ? data.items : [];
+                    this.syncedSnapshots = items.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+                } catch {
+                    // Keep existing snapshot state when offline.
+                } finally {
+                    this.snapshotLoading = false;
+                }
+            },
+
+            async recordLocalPreviewSnapshot(preview = null) {
+                const state = this.captureWorkspaceState();
+                if (!state.input.trim()) return null;
+                try {
+                    const serialized = JSON.stringify(state);
+                    const compressed = await compressLocalPayload(serialized);
+                    const fingerprint = quickFingerprint(serialized);
+                    const now = Date.now();
+                    const dateKey = formatDateKey(now);
+                    const sourceCount = Number(preview?.sources?.length) || this.getDetectedBadges().reduce((s, b) => s + (b.count || 1), 0);
+                    const nodeCount = Number(preview?.nodeCount) || 0;
+                    const summary = `预览体检 · ${state.config.clashMode === 'inline' ? '完整节点' : '标准转换'}${sourceCount > 0 ? ` · ${sourceCount} 源` : ''}${nodeCount > 0 ? ` · ${nodeCount} 节点` : ''}`;
+
+                    const list = [...(this.localSnapshots || [])];
+                    const existingIdx = list.findIndex(item => item.dateKey === dateKey && item.kind === 'preview' && item.fingerprint === fingerprint);
+                    let record;
+                    if (existingIdx >= 0) {
+                        record = {
+                            ...list[existingIdx],
+                            createdAt: now,
+                            dateKey,
+                            sourceCount: sourceCount || list[existingIdx].sourceCount || 0,
+                            nodeCount: nodeCount || list[existingIdx].nodeCount || 0,
+                            encoding: compressed.encoding,
+                            rawBytes: compressed.rawBytes,
+                            storedBytes: compressed.storedBytes,
+                            savedRatio: compressed.savedRatio,
+                            summary,
+                            encodedPayload: compressed.encoded
+                        };
+                        list.splice(existingIdx, 1);
+                        list.unshift(record);
+                    } else {
+                        record = {
+                            id: `local_${dateKey.replace(/-/g, '')}_${Math.random().toString(36).slice(2, 10)}`,
+                            createdAt: now,
+                            dateKey,
+                            scope: 'local',
+                            kind: 'preview',
+                            clashMode: state.config.clashMode,
+                            linkTargets: [],
+                            sourceCount,
+                            nodeCount,
+                            shortCode: '',
+                            shortened: false,
+                            fingerprint,
+                            encoding: compressed.encoding,
+                            rawBytes: compressed.rawBytes,
+                            storedBytes: compressed.storedBytes,
+                            savedRatio: compressed.savedRatio,
+                            summary,
+                            encodedPayload: compressed.encoded
+                        };
+                        list.unshift(record);
+                    }
+                    this.localSnapshots = list.slice(0, MAX_LOCAL_SNAPSHOTS);
+                    this.persistLocalSnapshots();
+                    return record;
+                } catch {
+                    return null;
+                }
+            },
+
+            async recordConversionSnapshot(meta = {}) {
+                const state = this.captureWorkspaceState();
+                if (!state.input.trim()) return null;
+                const linkTargets = Array.isArray(meta.linkTargets) && meta.linkTargets.length > 0
+                    ? meta.linkTargets
+                    : Object.keys(this.generatedLinks || {});
+                if (linkTargets.length === 0) return null;
+
+                const now = Date.now();
+                const dateKey = formatDateKey(now);
+                const sourceCount = Number(this.previewData?.sources?.length) || this.getDetectedBadges().reduce((s, b) => s + (b.count || 1), 0);
+                const nodeCount = Number(meta.nodeCount) || Number(this.previewData?.nodeCount) || 0;
+                const shortCode = typeof meta.shortCode === 'string'
+                    ? meta.shortCode.trim()
+                    : (this.shortenedLinks ? (this.customShortCode || '').trim() : '');
+                const shortened = Boolean((meta.shortened || this.shortenedLinks) && shortCode);
+
+                if (typeof fetch === 'function') {
+                    try {
+                        const res = await fetch('/api/snapshots', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                kind: 'convert',
+                                createdAt: now,
+                                dateKey,
+                                input: state.input,
+                                config: state.config,
+                                linkTargets,
+                                sourceCount,
+                                nodeCount,
+                                shortCode,
+                                shortened
+                            })
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            if (data?.item) {
+                                this.snapshotSyncAvailable = true;
+                                const next = (this.syncedSnapshots || []).filter(item => item.id !== data.item.id);
+                                next.unshift(data.item);
+                                this.syncedSnapshots = next.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+                                return data.item;
+                            }
+                        } else if (res.status === 503 || res.status === 501) {
+                            this.snapshotSyncAvailable = false;
+                        } else if (res.status === 401) {
+                            return null;
+                        }
+                    } catch {
+                        // Fall back to local storage when backend sync is unreachable.
+                    }
+                }
+
+                // Fallback when KV is unbound or offline: keep conversion snapshot locally so it is never lost.
+                try {
+                    const serialized = JSON.stringify(state);
+                    const compressed = await compressLocalPayload(serialized);
+                    const fingerprint = quickFingerprint(serialized);
+                    const summary = `${state.config.clashMode === 'inline' ? '完整节点' : '标准转换'}${sourceCount > 0 ? ` · ${sourceCount} 源` : ''}${nodeCount > 0 ? ` · ${nodeCount} 节点` : ''}`;
+                    const list = [...(this.localSnapshots || [])];
+                    const existingIdx = list.findIndex(item => item.dateKey === dateKey && item.kind === 'convert' && item.fingerprint === fingerprint);
+                    let record;
+                    if (existingIdx >= 0) {
+                        record = {
+                            ...list[existingIdx],
+                            createdAt: now,
+                            dateKey,
+                            linkTargets,
+                            sourceCount: sourceCount || list[existingIdx].sourceCount || 0,
+                            nodeCount: nodeCount || list[existingIdx].nodeCount || 0,
+                            shortCode: shortCode || list[existingIdx].shortCode || '',
+                            shortened: shortened || list[existingIdx].shortened || false,
+                            encoding: compressed.encoding,
+                            rawBytes: compressed.rawBytes,
+                            storedBytes: compressed.storedBytes,
+                            savedRatio: compressed.savedRatio,
+                            summary,
+                            encodedPayload: compressed.encoded
+                        };
+                        list.splice(existingIdx, 1);
+                        list.unshift(record);
+                    } else {
+                        record = {
+                            id: `local_${dateKey.replace(/-/g, '')}_${Math.random().toString(36).slice(2, 10)}`,
+                            createdAt: now,
+                            dateKey,
+                            scope: 'local',
+                            kind: 'convert',
+                            clashMode: state.config.clashMode,
+                            linkTargets,
+                            sourceCount,
+                            nodeCount,
+                            shortCode,
+                            shortened,
+                            fingerprint,
+                            encoding: compressed.encoding,
+                            rawBytes: compressed.rawBytes,
+                            storedBytes: compressed.storedBytes,
+                            savedRatio: compressed.savedRatio,
+                            summary,
+                            encodedPayload: compressed.encoded
+                        };
+                        list.unshift(record);
+                    }
+                    this.localSnapshots = list.slice(0, MAX_LOCAL_SNAPSHOTS);
+                    this.persistLocalSnapshots();
+                    return record;
+                } catch {
+                    return null;
+                }
+            },
+
+            getCombinedSnapshots() {
+                const synced = Array.isArray(this.syncedSnapshots) ? this.syncedSnapshots : [];
+                const local = Array.isArray(this.localSnapshots) ? this.localSnapshots : [];
+                let merged;
+                if (this.snapshotFilter === 'synced') {
+                    merged = synced;
+                } else if (this.snapshotFilter === 'local') {
+                    merged = local;
+                } else {
+                    merged = [...synced, ...local];
+                }
+                return [...merged].sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+            },
+
+            getSnapshotDateGroups() {
+                const items = this.getCombinedSnapshots();
+                const groups = [];
+                const byDate = new Map();
+                for (const item of items) {
+                    const key = item.dateKey || formatDateKey(item.createdAt);
+                    let group = byDate.get(key);
+                    if (!group) {
+                        group = { dateKey: key, items: [] };
+                        byDate.set(key, group);
+                        groups.push(group);
+                    }
+                    group.items.push(item);
+                }
+                return groups;
+            },
+
+            getTotalSnapshotCount() {
+                return (this.syncedSnapshots?.length || 0) + (this.localSnapshots?.length || 0);
+            },
+
+            formatSnapshotTime(ts) {
+                return formatTimeOnly(ts);
+            },
+
+            formatSnapshotDateTime(ts) {
+                return formatDateTime(ts);
+            },
+
+            formatSnapshotCompression(snap) {
+                if (!snap) return '';
+                const stored = formatByteSize(snap.storedBytes || snap.rawBytes || 0);
+                const ratioNum = Number(snap.savedRatio) || 0;
+                const pct = ratioNum > 0 ? (ratioNum <= 1 ? Math.round(ratioNum * 100) : Math.round(ratioNum)) : 0;
+                if (snap.encoding === 'gzip' && pct > 0) {
+                    return `GZIP -${pct}% · ${stored}`;
+                }
+                return `${snap.encoding === 'gzip' ? 'GZIP' : 'RAW'} · ${stored}`;
+            },
+
+            async restoreSnapshot(snap) {
+                if (!snap || !snap.id) return false;
+                try {
+                    let payload;
+                    if (snap.scope === 'local' && snap.encodedPayload) {
+                        payload = await decompressLocalPayload(snap.encodedPayload);
+                    } else {
+                        const res = await fetch(`/api/snapshots/${encodeURIComponent(snap.id)}`);
+                        if (res.status === 401) {
+                            this.notify('登录会话已过期，正在返回登录页…', 'error');
+                            if (typeof window !== 'undefined' && window.location?.reload) {
+                                setTimeout(() => window.location.reload(), 600);
+                            }
+                            return false;
+                        }
+                        if (!res.ok) {
+                            throw new Error((await res.text()) || `HTTP ${res.status}`);
+                        }
+                        const data = await res.json();
+                        payload = data?.payload;
+                    }
+                    if (!payload || typeof payload !== 'object') {
+                        throw new Error('快照数据已损坏或不存在');
+                    }
+
+                    if (!this.activeSnapshot) {
+                        this.preSnapshotDraft = this.captureWorkspaceState();
+                    }
+
+                    this.applyWorkspaceState(payload);
+                    this.activeSnapshot = {
+                        id: snap.id,
+                        createdAt: snap.createdAt,
+                        dateKey: snap.dateKey || formatDateKey(snap.createdAt),
+                        scope: snap.scope || 'synced',
+                        kind: snap.kind || 'convert',
+                        summary: snap.summary || '',
+                        shortCode: snap.shortCode || '',
+                        shortened: Boolean(snap.shortened),
+                        encoding: snap.encoding || '',
+                        savedRatio: Number(snap.savedRatio) || 0,
+                        dirty: false
+                    };
+                    this.snapshotDrawerOpen = false;
+                    this.notify(`已还原 ${formatDateTime(snap.createdAt)} 快照（输入源与全部配置已恢复）`, 'success');
+                    return true;
+                } catch (error) {
+                    this.notify(`还原快照失败：${error?.message || '未知错误'}`, 'error');
+                    return false;
+                }
+            },
+
+            adoptSnapshotForEditing() {
+                this.activeSnapshot = null;
+                this.preSnapshotDraft = null;
+                this.notify('已采用此快照内容，可继续编辑并生成订阅', 'success');
+            },
+
+            exitSnapshotMode() {
+                if (this.preSnapshotDraft) {
+                    const draft = this.preSnapshotDraft;
+                    this.preSnapshotDraft = null;
+                    this.activeSnapshot = null;
+                    this.applyWorkspaceState(draft);
+                    this.notify('已退出快照，恢复到还原前的工作区内容', 'info');
+                    return;
+                }
+                this.activeSnapshot = null;
+                this.preSnapshotDraft = null;
+                this.notify('已退出快照状态', 'info');
+            },
+
+            restorePreSnapshotDraft() {
+                this.exitSnapshotMode();
+            },
+
+            async deleteSnapshot(snap) {
+                if (!snap || !snap.id) return false;
+                if (snap.scope === 'local') {
+                    this.localSnapshots = (this.localSnapshots || []).filter(item => item.id !== snap.id);
+                    this.persistLocalSnapshots();
+                } else {
+                    try {
+                        const res = await fetch(`/api/snapshots/${encodeURIComponent(snap.id)}`, {
+                            method: 'DELETE',
+                            headers: { 'Content-Type': 'application/json' }
+                        });
+                        if (!res.ok) {
+                            throw new Error((await res.text()) || `HTTP ${res.status}`);
+                        }
+                        this.syncedSnapshots = (this.syncedSnapshots || []).filter(item => item.id !== snap.id);
+                    } catch (error) {
+                        this.notify(`删除云端快照失败：${error?.message || '未知错误'}`, 'error');
+                        return false;
+                    }
+                }
+                if (this.activeSnapshot?.id === snap.id) {
+                    this.activeSnapshot = null;
+                    this.preSnapshotDraft = null;
+                }
+                this.notify('已删除该条操作快照', 'info');
+                return true;
+            },
+
+            clearLocalSnapshots() {
+                this.localSnapshots = [];
+                this.persistLocalSnapshots();
+                if (this.activeSnapshot?.scope === 'local') {
+                    this.activeSnapshot = null;
+                    this.preSnapshotDraft = null;
+                }
+                this.notify('已清空本机预览记录', 'info');
             }
         }
     }

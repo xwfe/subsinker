@@ -1,5 +1,6 @@
 import { html } from 'hono/html'
 import { APP_KEYWORDS } from '../constants.js';
+import { CODEMIRROR_BUNDLE_ETAG } from '../generated/codemirrorBundle.js';
 
 export const Layout = (props) => {
   const { title, children, lang = 'zh-CN', description, keywords = APP_KEYWORDS } = props
@@ -17,6 +18,7 @@ export const Layout = (props) => {
         <script src="https://cdn.tailwindcss.com"></script>
         <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet" />
         <script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
+        <script defer src="/assets/xuker-editor.js?v=${CODEMIRROR_BUNDLE_ETAG}"></script>
         <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.10/dist/cdn.min.js" onerror="window.__alpineFailed=true"></script>
         <script>
           window.__alpineLoaded = false;
@@ -101,14 +103,19 @@ export const Layout = (props) => {
           }
 
           textarea::-webkit-scrollbar,
+          .cm-scroller::-webkit-scrollbar,
           .thin-scroll::-webkit-scrollbar {
             width: 6px;
             height: 6px;
           }
           textarea::-webkit-scrollbar-thumb,
+          .cm-scroller::-webkit-scrollbar-thumb,
           .thin-scroll::-webkit-scrollbar-thumb {
             background-color: rgba(148, 163, 184, 0.35);
             border-radius: 9999px;
+          }
+          .xuker-cm-shell .cm-editor {
+            height: 100%;
           }
 
           [x-cloak] { display: none !important; }

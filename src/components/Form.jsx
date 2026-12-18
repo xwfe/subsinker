@@ -1,5 +1,6 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource hono/jsx */
+import { APP_NAME, APP_SUBTITLE } from '../constants.js';
 import { PREDEFINED_RULE_SETS, UNIFIED_RULES } from '../config/index.js';
 import { CustomRules } from './CustomRules.jsx';
 import { TextareaWithActions } from './TextareaWithActions.jsx';
@@ -20,7 +21,10 @@ const SUPPORTED_PROTOCOL_TAGS = [
 ];
 
 export const Form = (props) => {
-  const { t, lang } = props;
+  const { t, lang, appName, subtitle } = props;
+  const isEn = lang === 'en-US';
+  const resolvedAppName = appName || APP_NAME;
+  const resolvedSubtitle = subtitle || APP_SUBTITLE[lang] || APP_SUBTITLE['zh-CN'];
 
   const translations = {
     processing: t('processing'),
@@ -57,7 +61,7 @@ export const Form = (props) => {
   `;
 
   return (
-    <div x-data="formData()" x-init="init()" class="space-y-5">
+    <div x-data="formData()" x-init="init()" class="space-y-4">
       {/* Floating Non-Blocking Toast */}
       <div
         x-cloak
@@ -90,16 +94,147 @@ export const Form = (props) => {
         </div>
       </div>
 
-      <form {...{'x-on:submit.prevent': 'submitForm'}} class="space-y-5">
-        {/* Step 1: Multi-Source & Heterogeneous Node Workbench */}
-        <section class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 sm:p-5">
+      {/* Compact Workbench Header + Global Workspace Utilities (Independent of Form Steps) */}
+      <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2 mb-1.5">
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-wide bg-primary-50/80 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50">
+              <span class="w-1.5 h-1.5 rounded-full bg-primary-500"></span>
+              <span>{isEn ? 'Multi-Protocol Subscription Hub' : '多协议异构订阅聚合中心'}</span>
+            </div>
+            <div class="hidden md:flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500 font-mono">
+              <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Clash</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Sing-Box</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Surge</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Xray</span>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <h1 class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+              {resolvedAppName}
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+              {resolvedSubtitle}
+            </p>
+          </div>
+        </div>
+
+        {/* Global Workspace Utilities: Accessible immediately anytime without configuring form settings */}
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            x-on:click="snapshotDrawerOpen = true; loadSyncedSnapshots()"
+            class="px-3 py-2 rounded-xl border text-xs font-medium transition-colors flex items-center gap-1.5 shadow-2xs"
+            x-bind:class="activeSnapshot
+              ? 'border-amber-400 dark:border-amber-600 text-amber-800 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/50'
+              : 'bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 border-slate-200/90 dark:border-slate-700/80 hover:bg-slate-50 dark:hover:bg-slate-800/70'"
+            title={isEn ? 'View or restore historical operation snapshots' : '查看或一键还原历史转换快照与本机预览记录'}
+          >
+            <i class="fas fa-clock-rotate-left text-[11px]"></i>
+            <span>{isEn ? 'Snapshots' : '操作快照'}</span>
+            <span
+              x-cloak
+              x-show="getTotalSnapshotCount() > 0"
+              class="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+              x-text="getTotalSnapshotCount()"
+            ></span>
+          </button>
+
+          <button
+            type="button"
+            x-on:click="localClashModalOpen = true"
+            class="px-3 py-2 bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700/80 rounded-xl text-xs font-medium hover:bg-primary-50 dark:hover:bg-primary-950/40 hover:border-primary-300 dark:hover:border-primary-800 transition-colors flex items-center gap-1.5 shadow-2xs"
+            title={isEn ? 'Connect or push profile directly to local Clash / Mihomo' : '直连本地 Clash / Mihomo 客户端热加载或实测节点死活'}
+          >
+            <span
+              class="w-2 h-2 rounded-full"
+              x-bind:class="localClashConnected ? 'bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.2)]' : 'bg-slate-300 dark:bg-slate-600'"
+            ></span>
+            <span>{isEn ? 'Local Clash' : '本地 Clash'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Prominent Active Snapshot Restoration Banner */}
+      <div
+        x-cloak
+        x-show="activeSnapshot"
+        role="status"
+        x-transition:enter="transition ease-out duration-200"
+        x-transition:enter-start="opacity-0 -translate-y-1"
+        x-transition:enter-end="opacity-100 translate-y-0"
+        class="rounded-2xl border-2 border-amber-400/90 dark:border-amber-500/80 bg-gradient-to-r from-amber-50 via-orange-50/80 to-amber-50 dark:from-amber-950/75 dark:via-orange-950/60 dark:to-amber-950/75 px-4 py-3 shadow-sm"
+      >
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-3 min-w-0">
+            <span class="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs mt-0.5">
+              <i class="fas fa-clock-rotate-left text-xs"></i>
+            </span>
+            <div class="min-w-0 space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-white tracking-wide">
+                  <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
+                  <span>当前为快照还原</span>
+                </span>
+                <span
+                  class="px-2 py-0.5 rounded-md text-[11px] font-medium border"
+                  x-bind:class="activeSnapshot?.scope === 'synced' ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'"
+                  x-text="activeSnapshot?.scope === 'synced' ? '云端同步 · 转换快照' : (activeSnapshot?.kind === 'convert' ? '本机 · 转换快照' : '本机 · 预览记录')"
+                ></span>
+                <span
+                  x-show="activeSnapshot?.dirty"
+                  class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70"
+                >
+                  已在此快照基础上修改
+                </span>
+              </div>
+              <p class="text-xs text-amber-950 dark:text-amber-100 font-medium flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span class="font-mono tabular-nums" x-text="activeSnapshot ? formatSnapshotDateTime(activeSnapshot.createdAt) : ''"></span>
+                <span x-show="activeSnapshot?.summary" class="opacity-80" x-text="'· ' + (activeSnapshot?.summary || '')"></span>
+                <span x-show="activeSnapshot?.shortened && activeSnapshot?.shortCode" class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-amber-200/70 dark:bg-amber-900/70 text-amber-900 dark:text-amber-200" x-text="'短码: ' + (activeSnapshot?.shortCode || '')"></span>
+              </p>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              x-on:click="adoptSnapshotForEditing()"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition-colors"
+            >
+              采用此快照继续编辑
+            </button>
+            <button
+              type="button"
+              x-on:click="snapshotDrawerOpen = true; loadSyncedSnapshots()"
+              class="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-100/90 dark:bg-amber-900/60 text-amber-900 dark:text-amber-100 border border-amber-300/80 dark:border-amber-700/70 hover:bg-amber-200/80 transition-colors"
+            >
+              切换快照
+            </button>
+            <button
+              type="button"
+              x-on:click="exitSnapshotMode()"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-700 hover:bg-amber-100/70 dark:hover:bg-amber-900/50 transition-colors"
+            >
+              退出快照
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <form novalidate {...{'x-on:submit.prevent': 'handleFormSubmit()'}} class="space-y-4">
+        {/* Zone 1: Unified "Paste & Go" Primary Workbench Card (Input + Mode + Immediate Actions) */}
+        <section
+          id="primary-workbench-card"
+          class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 sm:p-5 transition-all"
+          x-bind:class="activeSnapshot ? 'ring-2 ring-amber-400/70 dark:ring-amber-500/60 border-amber-300 dark:border-amber-700/80' : 'border-slate-200/80 dark:border-slate-800/90'"
+        >
           <TextareaWithActions
             id="input"
             name="input"
             label={t('shareUrls')}
             variant="mono"
-            highlightExpr="highlightInput(input)"
-            textareaClass="h-[260px] min-h-[260px]"
+            cmMode="mixed"
+            textareaClass="h-[208px] sm:h-[228px] min-h-[164px]"
             textareaAttrs={{
               'x-on:keydown': "handleEditorKeydown($event, 'input', 'input')"
             }}
@@ -126,9 +261,9 @@ export const Form = (props) => {
               {
                 key: 'line-comment',
                 icon: 'fas fa-hashtag text-[10px]',
-                label: lang === 'en-US' ? 'Line Comment' : '单行注释',
+                label: isEn ? 'Line Comment' : '单行注释',
                 hideLabelOnMobile: true,
-                title: lang === 'en-US' ? 'Toggle single-line comment (Cmd+/ or Ctrl+/)' : '切换选中行单行注释（快捷键 ⌘/ 或 Ctrl+/）',
+                title: isEn ? 'Toggle single-line comment (Cmd+/ or Ctrl+/)' : '切换选中行单行注释（快捷键 ⌘/ 或 Ctrl+/）',
                 className:
                   'px-2.5 py-1 text-xs font-medium bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5',
                 attrs: {
@@ -138,9 +273,9 @@ export const Form = (props) => {
               {
                 key: 'block-comment',
                 icon: 'fas fa-code text-[10px]',
-                label: lang === 'en-US' ? 'Block /* */' : '多行注释',
+                label: isEn ? 'Block /* */' : '多行注释',
                 hideLabelOnMobile: true,
-                title: lang === 'en-US' ? 'Toggle /* ... */ block comment (Shift+Alt+A)' : '切换 /* ... */ 多行块注释（快捷键 Shift+Alt+A 或 ⌘⇧/）',
+                title: isEn ? 'Toggle /* ... */ block comment (Shift+Alt+A)' : '切换 /* ... */ 多行块注释（快捷键 Shift+Alt+A 或 ⌘⇧/）',
                 className:
                   'px-2.5 py-1 text-xs font-medium bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5',
                 attrs: {
@@ -224,76 +359,657 @@ export const Form = (props) => {
               </span>
             </div>
           </TextareaWithActions>
+
+          {/* Integrated Mode Selector + Immediate Primary Execution Footer (No Intermediate Settings Required) */}
+          <div class="mt-3.5 pt-3.5 border-t border-slate-200/70 dark:border-slate-800/80 space-y-3">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div class="flex flex-col sm:flex-row sm:items-center gap-2.5 min-w-0">
+                <label for="clash-mode" class="sr-only">订阅聚合模式</label>
+                <select id="clash-mode" x-model="clashMode" class="sr-only" aria-label="Clash 配置模式">
+                  <option value="standard">标准转换（4 端通用）</option>
+                  <option value="inline">完整节点（纯净节点池）</option>
+                </select>
+
+                <div class="inline-flex bg-slate-100 dark:bg-slate-800/90 rounded-xl p-1 border border-slate-200/70 dark:border-slate-700/70 shrink-0 self-start">
+                  <button
+                    type="button"
+                    x-on:click="clashMode = 'standard'"
+                    x-bind:class="clashMode === 'standard'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs font-semibold'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-medium'"
+                    class="px-3 py-1.5 rounded-lg text-xs transition-all flex items-center gap-1.5"
+                    title="同时生成 Clash、Sing-Box、Surge 与 Xray 4 端通用订阅，支持分流规则定制"
+                  >
+                    <span>标准多端</span>
+                    <span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-300">4 端</span>
+                  </button>
+                  <button
+                    type="button"
+                    x-on:click="clashMode = 'inline'"
+                    x-bind:class="clashMode === 'inline'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs font-semibold'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-medium'"
+                    class="px-3 py-1.5 rounded-lg text-xs transition-all flex items-center gap-1.5"
+                    title="全量展开多源订阅与手工节点，剥离上游 DNS/TUN/冗余组污染，适合本地覆写链"
+                  >
+                    <span>纯净节点池</span>
+                    <span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300">覆写适用</span>
+                  </button>
+                </div>
+
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                  <span x-show="clashMode === 'standard'">默认已启用无损去重与到期过滤，粘贴即可直接生成 4 端订阅；下方高级定制完全可选。</span>
+                  <span x-cloak x-show="clashMode === 'inline'">纯净展开全部节点并保持原名溯源，剥离上游污染，分流与网络参数交由本地覆写接管。</span>
+                </p>
+              </div>
+
+              <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  x-cloak
+                  x-show="input || generatedLinks || previewData || excludeNodes"
+                  x-on:click="clearAll()"
+                  class="py-2.5 px-3 bg-slate-50 dark:bg-slate-900/70 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80 rounded-xl text-xs font-medium hover:text-red-600 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-900/50 transition-colors flex items-center justify-center gap-1.5"
+                  title={t('clear')}
+                >
+                  <i class="fas fa-rotate-left text-[11px]"></i>
+                  <span>{isEn ? 'Reset' : '重置'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  x-on:click="previewNodes()"
+                  x-bind:disabled="previewLoading || !input.trim()"
+                  class="flex-1 sm:flex-initial py-2.5 px-4 bg-white dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700 rounded-xl text-xs sm:text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <i class="fas text-xs" x-bind:class="previewLoading ? 'fa-spinner fa-spin' : 'fa-magnifying-glass-chart'"></i>
+                  <span x-text={`previewLoading ? '${t('previewingNodes')}' : '${t('previewNodes')}'`}>{t('previewNodes')}</span>
+                </button>
+
+                <button
+                  type="submit"
+                  class="flex-1 sm:flex-initial py-2.5 px-5 bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
+                  x-bind:disabled="loading"
+                >
+                  <i class="fas text-xs" x-bind:class="loading ? 'fa-spinner fa-spin' : 'fa-bolt'"></i>
+                  <span x-text="loading ? processingText : convertText">{t('convert')}</span>
+                </button>
+              </div>
+            </div>
+
+            <div
+              x-cloak
+              x-show="validationMessage"
+              role="status"
+              class="px-3 py-2 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2"
+            >
+              <i class="fas fa-info-circle mt-0.5 text-amber-500"></i>
+              <span x-text="validationMessage"></span>
+            </div>
+          </div>
         </section>
 
-        {/* Step 2: Clean Segmented Mode Cards */}
-        <section class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 sm:p-5">
-          <div class="flex items-center justify-between mb-3">
-            <label for="clash-mode" class="text-sm font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-              <span class="w-6 h-6 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
-                <i class="fas fa-sitemap text-[11px]"></i>
-              </span>
-              <span>订阅聚合模式</span>
-            </label>
-            <select id="clash-mode" x-model="clashMode" class="sr-only" aria-label="Clash 配置模式">
-              <option value="standard">标准转换（4 端通用）</option>
-              <option value="inline">完整节点（纯净节点池）</option>
-            </select>
-          </div>
+        {/* Zone 2: Immediate Output & Diagnostics Dock (Appears Right Below Input — Zero Bottom Scrolling) */}
+        <div
+          id="workbench-output"
+          x-cloak
+          x-show="generatedLinks || previewData"
+          x-transition:enter="transition ease-out duration-200"
+          x-transition:enter-start="opacity-0 -translate-y-1"
+          x-transition:enter-end="opacity-100 translate-y-0"
+          class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-primary-200/80 dark:border-primary-800/70 ring-1 ring-primary-500/10 shadow-sm overflow-hidden"
+        >
+          {/* Unified Tab Bar when BOTH Subscription Links and Node Preview are active */}
+          <div
+            x-show="generatedLinks && previewData"
+            class="px-4 sm:px-5 pt-2.5 bg-slate-50/80 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2"
+          >
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                x-on:click="outputTab = 'links'"
+                x-bind:class="getActiveOutputTab() === 'links'
+                  ? 'border-primary-500 text-primary-600 dark:text-primary-400 font-semibold bg-white dark:bg-[#111726]'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'"
+                class="px-3.5 py-2 text-xs rounded-t-xl border-b-2 transition-colors flex items-center gap-2 -mb-px"
+              >
+                <i class="fas fa-link text-[11px]"></i>
+                <span>{t('subscriptionLinks')}</span>
+                <span
+                  x-show="linksStale"
+                  class="px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300"
+                >
+                  待刷新
+                </span>
+              </button>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                x-on:click="outputTab = 'preview'"
+                x-bind:class="getActiveOutputTab() === 'preview'
+                  ? 'border-primary-500 text-primary-600 dark:text-primary-400 font-semibold bg-white dark:bg-[#111726]'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'"
+                class="px-3.5 py-2 text-xs rounded-t-xl border-b-2 transition-colors flex items-center gap-2 -mb-px"
+              >
+                <i class="fas fa-network-wired text-[11px]"></i>
+                <span>节点体检与清理</span>
+                <span
+                  class="px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                  x-text="(previewData?.nodeCount || 0) + ' 节点'"
+                ></span>
+                <span
+                  x-show="getRemovableProblemSources().length > 0"
+                  class="px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-red-100 dark:bg-red-950/80 text-red-600 dark:text-red-400"
+                  x-text="getRemovableProblemSources().length + ' 异常'"
+                ></span>
+              </button>
+            </div>
+
             <button
               type="button"
-              x-on:click="clashMode = 'standard'"
-              x-bind:class="clashMode === 'standard'
-                ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-950/30 ring-1 ring-primary-500/40'
-                : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/40 dark:bg-slate-900/30'"
-              class="text-left p-3 rounded-xl border transition-all duration-150 flex flex-col justify-between gap-1"
+              x-on:click="generatedLinks = null; shortenedLinks = null; linksStale = false; previewData = null"
+              class="mb-1.5 px-2 py-1 rounded-lg text-[11px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
             >
-              <div class="flex items-center justify-between w-full">
-                <span class="text-xs font-semibold text-slate-900 dark:text-white">标准多端转换</span>
-                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">4 端通用</span>
-              </div>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                同时生成 Clash、Sing-Box、Surge 与 Xray 订阅，支持规则集定制
-              </p>
-            </button>
-
-            <button
-              type="button"
-              x-on:click="clashMode = 'inline'"
-              x-bind:class="clashMode === 'inline'
-                ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-950/30 ring-1 ring-primary-500/40'
-                : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/40 dark:bg-slate-900/30'"
-              class="text-left p-3 rounded-xl border transition-all duration-150 flex flex-col justify-between gap-1"
-            >
-              <div class="flex items-center justify-between w-full">
-                <span class="text-xs font-semibold text-slate-900 dark:text-white">完整节点（纯净节点池）</span>
-                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">本地覆写适用</span>
-              </div>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                全量展开多源订阅与异构手工节点，剥离上游 DNS/TUN/冗余组污染
-              </p>
+              收起结果面板
             </button>
           </div>
 
-          <p x-cloak x-show="clashMode === 'inline'" class="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
-            完整展开节点并保持原有节点名称以便溯源（仅跨源重名追加序号）；分流策略与网络参数交由客户端本地覆写接管。
-          </p>
+          {/* Panel A: Subscription Links & Fixed Short Link Publishing */}
+          <section
+            id="subscription-results"
+            x-show="generatedLinks && getActiveOutputTab() === 'links'"
+            x-data="{ copied: null }"
+            class="p-4 sm:p-5 space-y-4"
+          >
+            {/* Stale Configuration Prompt when user modified optional rules below */}
+            <div
+              x-cloak
+              x-show="linksStale"
+              class="px-3.5 py-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/50 border border-amber-300/80 dark:border-amber-700/70 flex flex-wrap items-center justify-between gap-2"
+            >
+              <div class="flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200 font-medium">
+                <i class="fas fa-rotate text-amber-500 text-xs"></i>
+                <span>下方过滤或分流配置已修改，当前链接尚未包含最新改动。</span>
+              </div>
+              <button
+                type="button"
+                x-on:click="submitForm()"
+                x-bind:disabled="loading"
+                class="px-3 py-1 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition-colors flex items-center gap-1.5 shrink-0"
+              >
+                <i class="fas fa-bolt text-[10px]"></i>
+                <span>立即刷新订阅链接</span>
+              </button>
+            </div>
 
-          {/* Dynamic Expiry Filtering, Lossless Deduplication & Node Exclusion Controls */}
-          <div class="mt-3.5 pt-3.5 border-t border-slate-200/70 dark:border-slate-800/80 space-y-2.5">
+            {/* Header */}
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-200/70 dark:border-slate-800">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-lg bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 border border-primary-200/60 dark:border-primary-800/50 flex items-center justify-center shrink-0">
+                  <i class="fas fa-link text-xs"></i>
+                </span>
+                <div>
+                  <h2 class="text-sm font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+                    <span>{t('subscriptionLinks')}</span>
+                    <span
+                      class="px-2 py-0.5 rounded-full text-[11px] font-medium"
+                      x-bind:class="shortenedLinks ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/50' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'"
+                      x-text="shortenedLinks ? '固定短链（客户端可直接导入）' : '实时长链接'"
+                    ></span>
+                  </h2>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    生成固定短链后，后续增删节点保留同一代码重新发布即可原址更新，无需修改客户端订阅地址。
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 self-end sm:self-center shrink-0">
+                <button
+                  type="button"
+                  x-show="!previewData && input.trim()"
+                  x-on:click="previewNodes()"
+                  x-bind:disabled="previewLoading"
+                  class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5"
+                >
+                  <i class="fas text-[10px]" x-bind:class="previewLoading ? 'fa-spinner fa-spin' : 'fa-magnifying-glass-chart'"></i>
+                  <span>节点体检</span>
+                </button>
+                <button
+                  type="button"
+                  x-show="!previewData"
+                  x-on:click="generatedLinks = null; shortenedLinks = null; linksStale = false"
+                  class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  aria-label="收起订阅结果"
+                >
+                  <i class="fas fa-times text-xs"></i>
+                </button>
+              </div>
+            </div>
+
+            {/* Short Link Control Bar */}
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800">
+              <div class="flex-1 flex items-center gap-2">
+                <span class="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">{t('customShortCode')}:</span>
+                <input
+                  type="text"
+                  x-model="customShortCode"
+                  placeholder="留空自动生成随机安全短码（私有模式须 24–128 位）"
+                  class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
+                />
+                <button
+                  type="button"
+                  x-on:click="generateRandomShortCode()"
+                  class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
+                  title="生成全新 32 位随机安全短码（用于新建或轮换令牌）"
+                >
+                  随机短码
+                </button>
+              </div>
+              <button
+                type="button"
+                x-on:click="shortenedLinks ? shortenedLinks = null : shortenLinks()"
+                x-bind:disabled="!shortenedLinks && shortening"
+                class="px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0"
+                x-bind:class="shortenedLinks
+                  ? 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                  : 'bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-50'"
+              >
+                <i class="fas text-[11px]" x-bind:class="shortenedLinks ? 'fa-expand-alt' : (shortening ? 'fa-spinner fa-spin' : 'fa-bolt')"></i>
+                <span x-text="shortenedLinks ? showFullLinksText : (shortening ? shorteningText : shortenLinksText)"></span>
+              </button>
+            </div>
+
+            {/* Compact 2-Column Responsive Grid for 4-Target Links */}
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {LINK_FIELDS.map((field) => (
+                <div
+                  key={field.key}
+                  x-show={`generatedLinks?.${field.key}`}
+                  x-bind:class={field.key === 'clash' ? "clashMode !== 'standard' ? 'lg:col-span-2' : ''" : undefined}
+                  class="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-[#0c111d]/70 space-y-2"
+                >
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <span class={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded border ${field.accent}`}>
+                        {field.badge}
+                      </span>
+                      <span class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t(field.labelKey)}</span>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        x-on:click={`navigator.clipboard.writeText((shortenedLinks || generatedLinks)?.${field.key}); copied = '${field.key}'; notify('${t('copied')}', 'success'); setTimeout(() => copied = null, 2000)`}
+                        class="px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1"
+                        x-bind:class={`copied === '${field.key}'
+                          ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'`}
+                      >
+                        <i class="fas text-[10px]" x-bind:class={`copied === '${field.key}' ? 'fa-check' : 'fa-copy'`}></i>
+                        <span x-text={`copied === '${field.key}' ? '${t('copied')}' : '复制'`}></span>
+                      </button>
+
+                      <button
+                        type="button"
+                        x-on:click={`openQrModal('${t(field.labelKey)}', '${field.key}')`}
+                        class="px-2 py-1 rounded-md text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors flex items-center gap-1"
+                        title="二维码扫码导入（未转短链时将自动生成短链）"
+                      >
+                        <i class="fas fa-qrcode text-xs"></i>
+                        <span class="hidden sm:inline">二维码</span>
+                      </button>
+
+                      {field.clientScheme ? (
+                        <button
+                          type="button"
+                          x-on:click={`importToClient('${field.key}')`}
+                          class="px-2.5 py-1 rounded-md text-xs font-medium bg-primary-600 hover:bg-primary-500 text-white transition-colors inline-flex items-center gap-1"
+                          title="一键唤起本地客户端导入（自动短链防截断）"
+                        >
+                          <i class="fas fa-bolt text-[10px]"></i>
+                          <span>{field.key === 'clash' ? '导入 Clash' : '一键导入'}</span>
+                        </button>
+                      ) : null}
+
+                      {field.key === 'clash' ? (
+                        <button
+                          type="button"
+                          x-on:click="importToClient('clash', 'flclash')"
+                          class="px-2 py-1 rounded-md text-xs font-medium bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100 transition-colors inline-flex items-center gap-1"
+                          title="一键唤起 FlClash 导入订阅"
+                        >
+                          <span>FlClash</span>
+                        </button>
+                      ) : null}
+
+                      {field.key === 'clash' ? (
+                        <button
+                          type="button"
+                          x-on:click="localClashModalOpen = true"
+                          class="px-2 py-1 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 hover:bg-emerald-100 transition-colors inline-flex items-center gap-1"
+                          title="直连本地 Clash / Mihomo 控制接口推送热加载"
+                        >
+                          <i class="fas fa-plug text-[10px]"></i>
+                          <span class="hidden sm:inline">直连</span>
+                        </button>
+                      ) : null}
+
+                      <a
+                        x-bind:href={`(shortenedLinks || generatedLinks)?.${field.key}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="px-2 py-1 rounded-md text-xs bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                        title="预览 / 下载配置"
+                      >
+                        <i class="fas fa-arrow-up-right-from-square text-[11px]"></i>
+                      </a>
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    readonly
+                    x-on:click="$el.select()"
+                    x-bind:value={`shortenedLinks ? shortenedLinks?.${field.key} : generatedLinks?.${field.key}`}
+                    class="w-full px-3 py-1.5 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#090d16] font-mono text-xs focus:outline-none focus:border-primary-500 transition-colors"
+                    x-bind:class="shortenedLinks ? 'text-primary-600 dark:text-primary-400 font-medium' : 'text-slate-600 dark:text-slate-400'"
+                  />
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Panel B: Multi-Protocol Merged Node Preview & Diagnostics */}
+          <section
+            id="node-preview-panel"
+            x-show="previewData && getActiveOutputTab() === 'preview'"
+            class="p-4 sm:p-5 space-y-4"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60 flex items-center justify-center">
+                  <i class="fas fa-network-wired text-xs"></i>
+                </span>
+                <div>
+                  <h3 class="text-sm font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+                    <span>节点合并概览与源体检</span>
+                    <span class="px-2 py-0.5 rounded-full text-xs font-mono tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200" x-text="(previewData?.nodeCount || 0) + ' 个有效节点'"></span>
+                    <span
+                      x-show="getRemovableProblemSources().length > 0"
+                      class="px-2 py-0.5 rounded-full text-xs font-medium bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-800/60"
+                      x-text="getRemovableProblemSources().length + ' 个异常源可清理'"
+                    ></span>
+                  </h3>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  x-show="getRemovableProblemSources().length > 0"
+                  x-on:click="removeProblemSources(true)"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-500 text-white transition-colors flex items-center gap-1.5"
+                >
+                  <i class="fas fa-broom text-[11px]"></i>
+                  <span x-text="'一键剔除异常源 (' + getRemovableProblemSources().length + ')'"></span>
+                </button>
+                <button
+                  type="button"
+                  x-show="getDeadRemovableNodes().length > 0"
+                  x-on:click="removeDeadProbedNodes()"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors flex items-center gap-1.5"
+                >
+                  <i class="fas fa-trash-can text-[11px]"></i>
+                  <span x-text="'剔除实测死节点 (' + getDeadRemovableNodes().length + ')'"></span>
+                </button>
+                <button
+                  type="button"
+                  x-show="previewData?.nodes?.length > 0"
+                  x-on:click="probeNodesViaLocalClash()"
+                  x-bind:disabled="localClashProbing"
+                  class="px-2.5 py-1 rounded-lg text-xs font-medium bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100 transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                  title="通过本机运行中的 Clash / Mihomo 外部控制接口对各节点发起真实握手延迟探测"
+                >
+                  <i class="fas text-[10px]" x-bind:class="localClashProbing ? 'fa-spinner fa-spin' : 'fa-heart-pulse'"></i>
+                  <span x-text="localClashProbing ? '本机测活中…' : '本机 Clash 测活'"></span>
+                </button>
+                <button
+                  type="button"
+                  x-show="previewData?.nodes?.length > 0"
+                  x-on:click="showPreviewNodesTable = !showPreviewNodesTable"
+                  class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                  x-text="showPreviewNodesTable ? '收起节点列表' : '查看节点清单'"
+                ></button>
+                <button
+                  type="button"
+                  x-on:click="submitForm()"
+                  x-bind:disabled="loading || !input.trim()"
+                  class="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500 text-white transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <i class="fas fa-bolt text-[10px]"></i>
+                  <span>生成订阅链接</span>
+                </button>
+                <button
+                  type="button"
+                  x-on:click="previewData = null; if (generatedLinks) outputTab = 'links'"
+                  class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  aria-label={isEn ? 'Close preview' : '关闭预览'}
+                >
+                  <i class="fas fa-times text-xs"></i>
+                </button>
+              </div>
+            </div>
+
+            {/* Per-Source Health & Precision Removal Panel */}
+            <div x-show="previewData?.sources?.length > 0" class="space-y-1.5">
+              <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                <span>输入源健康诊断（点击源可按源筛选节点，失效或到期源可一键精准剔除）</span>
+                <button
+                  type="button"
+                  x-show="selectedSourceFilter > 0"
+                  x-on:click="selectedSourceFilter = 0"
+                  class="text-primary-600 dark:text-primary-400 hover:underline font-medium"
+                >
+                  显示全部来源节点
+                </button>
+              </div>
+              <div class="max-h-44 overflow-y-auto thin-scroll space-y-1.5 pr-0.5">
+                <template x-for="src in (previewData?.sources || [])" x-bind:key="src.index">
+                  <div
+                    class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition-colors"
+                    x-bind:class="{
+                      'border-red-200/80 dark:border-red-900/70 bg-red-50/60 dark:bg-red-950/30': src.status === 'failed',
+                      'border-amber-200/80 dark:border-amber-800/70 bg-amber-50/60 dark:bg-amber-950/30': src.status === 'info_only',
+                      'border-primary-300 dark:border-primary-700 bg-primary-50/50 dark:bg-primary-950/30': src.status === 'ok' && selectedSourceFilter === src.index,
+                      'border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40': src.status === 'ok' && selectedSourceFilter !== src.index
+                    }"
+                  >
+                    <button
+                      type="button"
+                      x-on:click="selectedSourceFilter = (selectedSourceFilter === src.index ? 0 : src.index); if (src.nodeCount > 0) showPreviewNodesTable = true"
+                      class="flex flex-wrap items-center gap-2 text-left min-w-0 flex-1"
+                    >
+                      <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 tabular-nums" x-text="'#' + src.index"></span>
+                      <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400" x-text="src.kindLabel"></span>
+                      <span class="font-mono text-slate-800 dark:text-slate-200 truncate max-w-[220px] sm:max-w-xs" x-text="getSourceSnippet(src)"></span>
+                      <span
+                        {...{ 'x-on:click.stop': 'jumpToSourceLine(src)' }}
+                        class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/90 text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/60 transition-colors cursor-pointer"
+                        title="点击在编辑器中定位并高亮该输入源行"
+                        x-text="src.startLine === src.endLine ? ('L' + src.startLine) : ('L' + src.startLine + '-L' + src.endLine)"
+                      ></span>
+                    </button>
+
+                    <div class="flex items-center gap-2 shrink-0">
+                      <span
+                        x-show="src.status === 'ok'"
+                        class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/50 tabular-nums"
+                        x-text="src.nodeCount + ' 节点' + (src.infoNodeCount > 0 ? ' (含 ' + src.infoNodeCount + ' 提示)' : '')"
+                      ></span>
+                      <span
+                        x-show="src.status === 'info_only'"
+                        class="px-2 py-0.5 rounded-md text-[11px] bg-amber-100/80 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300"
+                        x-text="src.reason || '疑似到期/仅占位节点'"
+                      ></span>
+                      <span
+                        x-show="src.status === 'failed'"
+                        class="px-2 py-0.5 rounded-md text-[11px] bg-red-100/80 dark:bg-red-950/70 text-red-700 dark:text-red-300"
+                        x-text="src.reason || '失效'"
+                      ></span>
+                      <button
+                        type="button"
+                        x-on:click="removeSingleSource(src)"
+                        class="px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors"
+                        x-bind:class="src.status === 'ok'
+                          ? 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-red-600 dark:hover:text-red-400 hover:border-red-200'
+                          : 'bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-300 border-red-200 dark:border-red-800/70 hover:bg-red-100'"
+                      >
+                        移除
+                      </button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            {/* Protocol & Region Breakdown Chips */}
+            <div class="flex flex-wrap gap-1.5" x-show="previewData && Object.keys(previewData.protocolCounts || {}).length > 0">
+              <template x-for="[proto, cnt] in Object.entries(previewData?.protocolCounts || {})" x-bind:key="proto">
+                <span class="px-2.5 py-1 rounded-lg text-xs font-mono bg-primary-50/80 dark:bg-primary-950/50 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50 tabular-nums">
+                  <span x-text="proto"></span>
+                  <span class="ml-1 opacity-75" x-text="'×' + cnt"></span>
+                </span>
+              </template>
+              <template x-for="[reg, cnt] in Object.entries(previewData?.regionCounts || {})" x-bind:key="reg">
+                <span class="px-2.5 py-1 rounded-lg text-xs font-mono bg-slate-100/90 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 tabular-nums">
+                  <span x-text="reg"></span>
+                  <span class="ml-1 opacity-70" x-text="'×' + cnt"></span>
+                </span>
+              </template>
+            </div>
+
+            {/* Compatibility & Source Warnings */}
+            <template x-if="previewData?.warnings?.length > 0">
+              <div class="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200/70 dark:border-amber-800/50 space-y-1">
+                <template x-for="(warn, wIdx) in previewData.warnings" x-bind:key="wIdx">
+                  <p class="text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                    <i class="fas fa-triangle-exclamation text-[11px] mt-0.5 text-amber-500"></i>
+                    <span x-text="warn"></span>
+                  </p>
+                </template>
+              </div>
+            </template>
+
+            {/* Redacted Node Table with Search & Precision Removal */}
+            <div x-cloak x-show="showPreviewNodesTable && previewData?.nodes?.length > 0" class="border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div class="px-3 py-2 bg-slate-50/80 dark:bg-slate-900/60 border-b border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <div class="relative flex-1 min-w-[180px]">
+                  <i class="fas fa-search text-[11px] text-slate-400 absolute left-2.5 top-2"></i>
+                  <input
+                    type="text"
+                    x-model="nodeSearchQuery"
+                    placeholder="按节点名、协议、地区检索定位…"
+                    class="w-full pl-7 pr-3 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                  />
+                </div>
+                <span class="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums" x-text="'匹配 ' + getFilteredPreviewNodes().length + ' 项'"></span>
+              </div>
+              <div class="max-h-64 overflow-y-auto thin-scroll">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead class="bg-slate-50 dark:bg-slate-900/90 text-slate-500 dark:text-slate-400 sticky top-0">
+                    <tr>
+                      <th class="py-2 px-3 font-medium">#</th>
+                      <th class="py-2 px-3 font-medium">节点名称</th>
+                      <th class="py-2 px-3 font-medium">协议</th>
+                      <th class="py-2 px-3 font-medium">地区</th>
+                      <th class="py-2 px-3 font-medium">来源</th>
+                      <th class="py-2 px-3 font-medium text-right">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono">
+                    <template x-for="(node, nIdx) in getFilteredPreviewNodes()" x-bind:key="nIdx">
+                      <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                        <td class="py-1.5 px-3 text-slate-400 tabular-nums" x-text="nIdx + 1"></td>
+                        <td class="py-1.5 px-3 font-sans font-medium text-slate-800 dark:text-slate-200 max-w-[220px]">
+                          <div class="flex items-center gap-1.5">
+                            <span class="truncate" x-text="node.name"></span>
+                            <span x-show="node.isInfoHint" class="shrink-0 px-1.5 py-0.5 rounded text-[10px] bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300">提示占位</span>
+                            <span
+                              x-show="nodeDelayMap[node.name] === 'testing'"
+                              class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-500"
+                            >测速中…</span>
+                            <span
+                              x-show="typeof nodeDelayMap[node.name] === 'number' && nodeDelayMap[node.name] > 0"
+                              class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums"
+                              x-bind:class="nodeDelayMap[node.name] < 350 ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300' : 'bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300'"
+                              x-text="nodeDelayMap[node.name] + 'ms'"
+                            ></span>
+                            <span
+                              x-show="nodeDelayMap[node.name] === -1"
+                              class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300"
+                            >超时不通</span>
+                          </div>
+                        </td>
+                        <td class="py-1.5 px-3">
+                          <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px]" x-text="node.protocol"></span>
+                        </td>
+                        <td class="py-1.5 px-3 text-slate-600 dark:text-slate-400" x-text="node.region"></td>
+                        <td class="py-1.5 px-3 text-slate-500 dark:text-slate-400 text-[11px]" x-text="node.sourceIndex ? ('#' + node.sourceIndex) : '-'"></td>
+                        <td class="py-1.5 px-3 text-right font-sans">
+                          <button
+                            type="button"
+                            x-show="node.removableSingle"
+                            x-on:click="removeSingleNode(node)"
+                            class="px-2 py-0.5 rounded text-[11px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
+                          >
+                            移除该行
+                          </button>
+                          <div x-show="!node.removableSingle" class="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              x-on:click="excludeSingleNode(node)"
+                              class="px-2 py-0.5 rounded text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+                              title="将该远程订阅内的节点加入动态屏蔽名单"
+                            >
+                              屏蔽节点
+                            </button>
+                            <button
+                              type="button"
+                              x-show="node.sourceIndex"
+                              x-on:click="removeSingleNode(node)"
+                              class="px-1.5 py-0.5 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+                            >
+                              定位源
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    </template>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* Zone 3: Optional Filtering & Routing Customization (Explicitly Optional — Never Blocks Primary Conversion) */}
+        <section
+          id="optional-settings-card"
+          class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-hidden"
+        >
+          {/* Card Header + Quick Node Cleaning Toggles */}
+          <div class="p-4 sm:p-5 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-                <label class="inline-flex items-center gap-2 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="客户端每次刷新固定短链时，服务端实时剥离套餐到期、剩余流量、官网续费等假节点">
-                  <input type="checkbox" x-model="filterInfoNodes" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
-                  <span class="font-medium">动态过滤到期/流量提示占位节点</span>
-                </label>
-
-                <label class="inline-flex items-center gap-2 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="对比完整握手参数（含 Reality sid/pbk、SSR 参数、住宅账号等）无损去重，防止占位节点吞真节点并保留跨地区 Anycast 标签">
-                  <input type="checkbox" x-model="dedupeNodes" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
-                  <span class="font-medium">无损合并同参数重复节点</span>
-                </label>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="w-6 h-6 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
+                  <i class="fas fa-sliders-h text-[11px]"></i>
+                </span>
+                <h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  {isEn ? 'Filtering & Routing Customization' : '过滤与分流定制'}
+                </h2>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/50">
+                  {isEn ? 'Optional · Smart Defaults Active' : '可选 · 默认已启用最优策略'}
+                </span>
               </div>
 
               <button
@@ -307,6 +1023,18 @@ export const Form = (props) => {
                 <i class="fas fa-ban text-[10px]"></i>
                 <span x-text="getExcludeLineCount() > 0 ? ('动态屏蔽节点 (' + getExcludeLineCount() + ')') : '排除失效节点规则'"></span>
               </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+              <label class="inline-flex items-center gap-2 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="客户端每次刷新固定短链时，服务端实时剥离套餐到期、剩余流量、官网续费等假节点">
+                <input type="checkbox" x-model="filterInfoNodes" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
+                <span class="font-medium">动态过滤到期/流量提示占位节点</span>
+              </label>
+
+              <label class="inline-flex items-center gap-2 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="对比完整握手参数（含 Reality sid/pbk、SSR 参数、住宅账号等）无损去重，防止占位节点吞真节点并保留跨地区 Anycast 标签">
+                <input type="checkbox" x-model="dedupeNodes" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
+                <span class="font-medium">无损合并同参数重复节点</span>
+              </label>
             </div>
 
             <div x-cloak x-show="showExcludeEditor" class="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
@@ -344,8 +1072,8 @@ export const Form = (props) => {
                 name="excludeNodesEditor"
                 model="excludeNodes"
                 variant="mono"
-                highlightExpr="highlightExclude(excludeNodes)"
-                textareaClass="h-[96px] min-h-[84px]"
+                cmMode="exclude"
+                textareaClass="h-[104px] min-h-[90px]"
                 textareaAttrs={{
                   'x-on:keydown': "handleEditorKeydown($event, 'excludeNodes', 'excludeNodesEditor')"
                 }}
@@ -354,752 +1082,311 @@ export const Form = (props) => {
               />
             </div>
           </div>
-          <div
-            x-cloak
-            x-show="validationMessage"
-            role="status"
-            class="mt-3 px-3 py-2 rounded-lg bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2"
-          >
-            <i class="fas fa-info-circle mt-0.5 text-amber-500"></i>
-            <span x-text="validationMessage"></span>
-          </div>
-        </section>
 
-        {/* Step 3: Compact Tabbed Advanced Drawer (Standard Mode) */}
-        <section x-show="clashMode === 'standard'" class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-hidden">
-          <button
-            type="button"
-            class="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-            x-on:click="showAdvanced = !showAdvanced"
-          >
-            <div class="flex items-center gap-2.5">
-              <span class="w-6 h-6 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
-                <i class="fas fa-sliders-h text-[11px]"></i>
-              </span>
-              <span class="text-sm font-semibold text-slate-800 dark:text-slate-100">{t('advancedOptions')}</span>
-              <div class="hidden sm:flex items-center gap-1.5 ml-1">
-                <span class="px-2 py-0.5 rounded-md text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-mono tabular-nums" x-text="selectedRules.length + ' 项规则'"></span>
-                <span x-cloak x-show="groupByCountry" class="px-2 py-0.5 rounded-md text-[11px] bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400">按地区分组</span>
-                <span x-cloak x-show="expandProviders" class="px-2 py-0.5 rounded-md text-[11px] bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">内联展开订阅</span>
-                <span x-cloak x-show="currentConfigId" class="px-2 py-0.5 rounded-md text-[11px] bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 font-mono">自定义底包</span>
+          {/* Collapsible Standard-Mode Routing, Custom Rules & Base Config Drawer */}
+          <div x-show="clashMode === 'standard'" class="border-t border-slate-200/70 dark:border-slate-800/80">
+            <button
+              type="button"
+              class="w-full px-4 sm:px-5 py-3 flex items-center justify-between text-left bg-slate-50/40 dark:bg-slate-900/25 hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors"
+              x-on:click="showAdvanced = !showAdvanced"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <i class="fas fa-route text-xs text-slate-400"></i>
+                <span class="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200">{t('advancedOptions')}</span>
+                <span class="text-[11px] text-slate-400 dark:text-slate-500 hidden md:inline">（分流规则集、自定义规则、地区分组与底包模板）</span>
+                <div class="flex items-center gap-1.5 ml-1">
+                  <span class="px-2 py-0.5 rounded-md text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-mono tabular-nums" x-text="selectedRules.length + ' 项规则'"></span>
+                  <span x-cloak x-show="groupByCountry" class="px-2 py-0.5 rounded-md text-[11px] bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400">按地区分组</span>
+                  <span x-cloak x-show="expandProviders" class="px-2 py-0.5 rounded-md text-[11px] bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">内联展开订阅</span>
+                  <span x-cloak x-show="currentConfigId" class="px-2 py-0.5 rounded-md text-[11px] bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 font-mono">自定义底包</span>
+                </div>
               </div>
-            </div>
-            <i class="fas fa-chevron-down text-xs text-slate-400 transition-transform duration-200" x-bind:class="{'rotate-180': showAdvanced}"></i>
-          </button>
+              <i class="fas fa-chevron-down text-xs text-slate-400 transition-transform duration-200" x-bind:class="{'rotate-180': showAdvanced}"></i>
+            </button>
 
-          <div x-cloak x-show="showAdvanced" class="border-t border-slate-200/70 dark:border-slate-800/80">
-            {/* Clean Horizontal Tabs */}
-            <div class="px-4 sm:px-5 pt-3 border-b border-slate-200/70 dark:border-slate-800/80 flex items-center gap-1 overflow-x-auto thin-scroll bg-slate-50/50 dark:bg-slate-900/30">
-              {[
-                { id: 'rules', icon: 'fa-filter', label: t('ruleSelection') },
-                { id: 'customRules', icon: 'fa-route', label: t('customRulesSection') },
-                { id: 'general', icon: 'fa-cog', label: t('generalSettings') },
-                { id: 'baseConfig', icon: 'fa-file-code', label: t('baseConfigSettings') }
-              ].map((tab) => (
-                <button
-                  type="button"
-                  key={tab.id}
-                  x-on:click={`activeTab = '${tab.id}'`}
-                  x-bind:class={`activeTab === '${tab.id}'
-                    ? 'border-primary-500 text-primary-600 dark:text-primary-400 font-semibold'
-                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'`}
-                  class="px-3 py-2 text-xs border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 -mb-px"
-                >
-                  <i class={`fas ${tab.icon} text-[10px]`}></i>
-                  <span>{tab.label}</span>
-                </button>
-              ))}
-            </div>
+            <div x-cloak x-show="showAdvanced" class="border-t border-slate-200/70 dark:border-slate-800/80">
+              {/* Clean Horizontal Tabs */}
+              <div class="px-4 sm:px-5 pt-3 border-b border-slate-200/70 dark:border-slate-800/80 flex items-center gap-1 overflow-x-auto thin-scroll bg-slate-50/50 dark:bg-slate-900/30">
+                {[
+                  { id: 'rules', icon: 'fa-filter', label: t('ruleSelection') },
+                  { id: 'customRules', icon: 'fa-route', label: t('customRulesSection') },
+                  { id: 'general', icon: 'fa-cog', label: t('generalSettings') },
+                  { id: 'baseConfig', icon: 'fa-file-code', label: t('baseConfigSettings') }
+                ].map((tab) => (
+                  <button
+                    type="button"
+                    key={tab.id}
+                    x-on:click={`activeTab = '${tab.id}'`}
+                    x-bind:class={`activeTab === '${tab.id}'
+                      ? 'border-primary-500 text-primary-600 dark:text-primary-400 font-semibold'
+                      : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'`}
+                    class="px-3 py-2 text-xs border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 -mb-px"
+                  >
+                    <i class={`fas ${tab.icon} text-[10px]`}></i>
+                    <span>{tab.label}</span>
+                  </button>
+                ))}
+              </div>
 
-            <div class="p-4 sm:p-5">
-              {/* Tab 1: Rule Presets & Checkboxes */}
-              <div x-show="activeTab === 'rules'" class="space-y-4">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-xs text-slate-500 dark:text-slate-400">{t('ruleSelectionTooltip')}</span>
-                  <div class="inline-flex bg-slate-100 dark:bg-slate-800/90 rounded-lg p-0.5 border border-slate-200/70 dark:border-slate-700/70">
-                    {[
-                      { key: 'minimal', label: t('minimal') },
-                      { key: 'balanced', label: t('balanced') },
-                      { key: 'comprehensive', label: t('comprehensive') },
-                      { key: 'custom', label: t('custom') }
-                    ].map((preset) => (
-                      <button
-                        type="button"
-                        key={preset.key}
-                        x-on:click={`selectedPredefinedRule = '${preset.key}'; applyPredefinedRule()`}
-                        x-bind:class={`selectedPredefinedRule === '${preset.key}'
-                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
-                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'`}
-                        class="px-2.5 py-1 rounded-md text-xs font-medium transition-all"
-                      >
-                        {preset.label}
-                      </button>
+              <div class="p-4 sm:p-5">
+                {/* Tab 1: Rule Presets & Checkboxes */}
+                <div x-show="activeTab === 'rules'" class="space-y-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs text-slate-500 dark:text-slate-400">{t('ruleSelectionTooltip')}</span>
+                    <div class="inline-flex bg-slate-100 dark:bg-slate-800/90 rounded-lg p-0.5 border border-slate-200/70 dark:border-slate-700/70">
+                      {[
+                        { key: 'minimal', label: t('minimal') },
+                        { key: 'balanced', label: t('balanced') },
+                        { key: 'comprehensive', label: t('comprehensive') },
+                        { key: 'custom', label: t('custom') }
+                      ].map((preset) => (
+                        <button
+                          type="button"
+                          key={preset.key}
+                          x-on:click={`selectedPredefinedRule = '${preset.key}'; applyPredefinedRule()`}
+                          x-bind:class={`selectedPredefinedRule === '${preset.key}'
+                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'`}
+                          class="px-2.5 py-1 rounded-md text-xs font-medium transition-all"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {UNIFIED_RULES.map((rule) => (
+                      <label class="flex items-center px-3 py-2 rounded-lg border border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer transition-colors">
+                        <input
+                          type="checkbox"
+                          value={rule.name}
+                          x-model="selectedRules"
+                          x-on:change="selectedPredefinedRule = 'custom'"
+                          class="w-3.5 h-3.5 text-primary-600 rounded border-slate-300 focus:ring-primary-500 dark:bg-slate-800 dark:border-slate-600"
+                        />
+                        <span class="ml-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
+                          {t(`outboundNames.${rule.name}`)}
+                        </span>
+                      </label>
                     ))}
                   </div>
                 </div>
 
-                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {UNIFIED_RULES.map((rule) => (
-                    <label class="flex items-center px-3 py-2 rounded-lg border border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer transition-colors">
-                      <input
-                        type="checkbox"
-                        value={rule.name}
-                        x-model="selectedRules"
-                        x-on:change="selectedPredefinedRule = 'custom'"
-                        class="w-3.5 h-3.5 text-primary-600 rounded border-slate-300 focus:ring-primary-500 dark:bg-slate-800 dark:border-slate-600"
-                      />
-                      <span class="ml-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
-                        {t(`outboundNames.${rule.name}`)}
-                      </span>
-                    </label>
-                  ))}
+                {/* Tab 2: Custom Rules */}
+                <div x-cloak x-show="activeTab === 'customRules'">
+                  <CustomRules t={t} />
                 </div>
-              </div>
 
-              {/* Tab 2: Custom Rules */}
-              <div x-cloak x-show="activeTab === 'customRules'">
-                <CustomRules t={t} />
-              </div>
+                {/* Tab 3: General & Multi-Source Merge Options */}
+                <div x-cloak x-show="activeTab === 'general'" class="space-y-3">
+                  <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
+                    <div>
+                      <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('expandProviders')}</div>
+                      <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{t('expandProvidersTip')}</div>
+                    </div>
+                    <div class="relative inline-flex items-center shrink-0 ml-3">
+                      <input type="checkbox" x-model="expandProviders" class="sr-only peer" />
+                      <div class="w-9 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
+                    </div>
+                  </label>
 
-              {/* Tab 3: General & Multi-Source Merge Options */}
-              <div x-cloak x-show="activeTab === 'general'" class="space-y-3">
-                <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
-                  <div>
-                    <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('expandProviders')}</div>
-                    <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{t('expandProvidersTip')}</div>
-                  </div>
-                  <div class="relative inline-flex items-center shrink-0 ml-3">
-                    <input type="checkbox" x-model="expandProviders" class="sr-only peer" />
-                    <div class="w-9 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
-                  </div>
-                </label>
+                  <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
+                    <div>
+                      <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('groupByCountry')}</div>
+                      <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{t('groupByCountryTip')}</div>
+                    </div>
+                    <div class="relative inline-flex items-center shrink-0 ml-3">
+                      <input type="checkbox" x-model="groupByCountry" class="sr-only peer" />
+                      <div class="w-9 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
+                    </div>
+                  </label>
 
-                <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
-                  <div>
-                    <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('groupByCountry')}</div>
-                    <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{t('groupByCountryTip')}</div>
-                  </div>
-                  <div class="relative inline-flex items-center shrink-0 ml-3">
-                    <input type="checkbox" x-model="groupByCountry" class="sr-only peer" />
-                    <div class="w-9 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
-                  </div>
-                </label>
+                  <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
+                    <span class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('includeAutoSelect')}</span>
+                    <div class="relative inline-flex items-center shrink-0 ml-3">
+                      <input type="checkbox" x-model="includeAutoSelect" class="sr-only peer" />
+                      <div class="w-9 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
+                    </div>
+                  </label>
 
-                <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
-                  <span class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('includeAutoSelect')}</span>
-                  <div class="relative inline-flex items-center shrink-0 ml-3">
-                    <input type="checkbox" x-model="includeAutoSelect" class="sr-only peer" />
-                    <div class="w-9 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
-                  </div>
-                </label>
+                  <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
+                    <div>
+                      <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('enableClashUI')}</div>
+                      <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{t('enableClashUITip')}</div>
+                    </div>
+                    <div class="relative inline-flex items-center shrink-0 ml-3">
+                      <input type="checkbox" x-model="enableClashUI" class="sr-only peer" />
+                      <div class="w-9 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
+                    </div>
+                  </label>
 
-                <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
-                  <div>
-                    <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('enableClashUI')}</div>
-                    <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{t('enableClashUITip')}</div>
+                  <div x-cloak x-show="enableClashUI" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div>
+                      <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">{t('externalController')}</label>
+                      <input type="text" x-model="externalController" class="w-full px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono" placeholder={t('externalControllerPlaceholder')} />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">{t('externalUiDownloadUrl')}</label>
+                      <input type="text" x-model="externalUiDownloadUrl" class="w-full px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono" placeholder={t('externalUiDownloadUrlPlaceholder')} />
+                    </div>
                   </div>
-                  <div class="relative inline-flex items-center shrink-0 ml-3">
-                    <input type="checkbox" x-model="enableClashUI" class="sr-only peer" />
-                    <div class="w-9 h-5 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
-                  </div>
-                </label>
 
-                <div x-cloak x-show="enableClashUI" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div>
-                    <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">{t('externalController')}</label>
-                    <input type="text" x-model="externalController" class="w-full px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono" placeholder={t('externalControllerPlaceholder')} />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">{t('externalUiDownloadUrl')}</label>
-                    <input type="text" x-model="externalUiDownloadUrl" class="w-full px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono" placeholder={t('externalUiDownloadUrlPlaceholder')} />
+                  <div class="pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">{t('UASettings')}</label>
+                    <input
+                      type="text"
+                      x-model="customUA"
+                      class="w-full px-3 py-1.5 text-sm font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
+                      placeholder="curl/7.74.0"
+                    />
                   </div>
                 </div>
 
-                <div class="pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                  <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">{t('UASettings')}</label>
-                  <input
-                    type="text"
-                    x-model="customUA"
-                    class="w-full px-3 py-1.5 text-sm font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
-                    placeholder="curl/7.74.0"
-                  />
-                </div>
-              </div>
+                {/* Tab 4: Base Config & Subconverter External URL */}
+                <div x-cloak x-show="activeTab === 'baseConfig'" class="space-y-5">
+                  <div>
+                    <div class="flex items-center justify-between mb-2.5">
+                      <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">{t('baseConfigTooltip')}</span>
+                      <select x-model="configType" class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200">
+                        <option value="singbox">Sing-Box (JSON)</option>
+                        <option value="clash">Clash (YAML)</option>
+                        <option value="surge">Surge (JSON / INI)</option>
+                      </select>
+                    </div>
 
-              {/* Tab 4: Base Config & Subconverter External URL */}
-              <div x-cloak x-show="activeTab === 'baseConfig'" class="space-y-5">
-                <div>
-                  <div class="flex items-center justify-between mb-2.5">
-                    <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">{t('baseConfigTooltip')}</span>
-                    <select x-model="configType" class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200">
-                      <option value="singbox">Sing-Box (JSON)</option>
-                      <option value="clash">Clash (YAML)</option>
-                      <option value="surge">Surge (JSON / INI)</option>
-                    </select>
-                  </div>
-
-                  <ValidatedTextarea
-                    id="configEditor"
-                    name="configEditor"
-                    model="configEditor"
-                    placeholder={lang === 'en-US' ? 'Paste custom base template (supports // # ; and /* */ comments)...' : '在此粘贴自定义基础配置模板（JSON / YAML / INI，支持 // # ; 单行与 /* */ 多行注释）…'}
-                    variant="mono"
-                    highlightExpr="highlightConfigEditor(configEditor, configType)"
-                    textareaClass="h-[160px] min-h-[140px]"
-                    textareaAttrs={{
-                      'x-on:keydown': "handleEditorKeydown($event, 'configEditor', 'configEditor')"
-                    }}
-                    labelWrapperClass="flex items-center justify-end mb-1.5"
-                    labelActionsWrapperClass="flex flex-wrap gap-1.5"
-                    labelActions={[
-                      {
-                        key: 'cfg-line-comment',
-                        icon: 'fas fa-hashtag text-[10px]',
-                        label: lang === 'en-US' ? 'Line Comment' : '单行注释',
-                        hideLabelOnMobile: true,
-                        title: '切换单行注释 (⌘/ 或 Ctrl+/)',
-                        className: 'px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors flex items-center gap-1',
-                        attrs: { 'x-on:click': "toggleLineComment('configEditor', 'configEditor')" }
-                      },
-                      {
-                        key: 'cfg-block-comment',
-                        icon: 'fas fa-code text-[10px]',
-                        label: lang === 'en-US' ? 'Block /* */' : '多行注释',
-                        hideLabelOnMobile: true,
-                        title: '切换 /* ... */ 多行注释 (Shift+Alt+A)',
-                        className: 'px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors flex items-center gap-1',
-                        attrs: { 'x-on:click': "toggleBlockComment('configEditor', 'configEditor')" }
-                      }
-                    ]}
-                    pasteLabel={t('paste')}
-                    clearLabel={t('clear')}
-                    validation={{
-                      button: {
-                        key: 'validate-config',
-                        label: t('validateConfig'),
-                        className:
-                          'px-2.5 py-1 bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-md text-xs font-medium hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors flex items-center gap-1.5',
-                        attrs: {
-                          'x-on:click': 'validateBaseConfig()'
+                    <ValidatedTextarea
+                      id="configEditor"
+                      name="configEditor"
+                      model="configEditor"
+                      placeholder={isEn ? 'Paste custom base template (supports // # ; and /* */ comments)...' : '在此粘贴自定义基础配置模板（JSON / YAML / INI，支持 // # ; 单行与 /* */ 多行注释）…'}
+                      variant="mono"
+                      cmMode="config"
+                      cmConfigType="singbox"
+                      textareaClass="h-[176px] min-h-[148px]"
+                      textareaAttrs={{
+                        'x-on:keydown': "handleEditorKeydown($event, 'configEditor', 'configEditor')"
+                      }}
+                      labelWrapperClass="flex items-center justify-end mb-1.5"
+                      labelActionsWrapperClass="flex flex-wrap gap-1.5"
+                      labelActions={[
+                        {
+                          key: 'cfg-line-comment',
+                          icon: 'fas fa-hashtag text-[10px]',
+                          label: isEn ? 'Line Comment' : '单行注释',
+                          hideLabelOnMobile: true,
+                          title: '切换单行注释 (⌘/ 或 Ctrl+/)',
+                          className: 'px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors flex items-center gap-1',
+                          attrs: { 'x-on:click': "toggleLineComment('configEditor', 'configEditor')" }
+                        },
+                        {
+                          key: 'cfg-block-comment',
+                          icon: 'fas fa-code text-[10px]',
+                          label: isEn ? 'Block /* */' : '多行注释',
+                          hideLabelOnMobile: true,
+                          title: '切换 /* ... */ 多行注释 (Shift+Alt+A)',
+                          className: 'px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors flex items-center gap-1',
+                          attrs: { 'x-on:click': "toggleBlockComment('configEditor', 'configEditor')" }
                         }
-                      },
-                      success: {
-                        show: "configValidationState === 'success'",
-                        textExpr: 'configValidationMessage'
-                      },
-                      error: {
-                        show: "configValidationState === 'error'",
-                        textExpr: 'configValidationMessage'
-                      }
-                    }}
-                    inlineActionsWrapperClass="absolute bottom-3 right-3 z-20 flex gap-1.5"
-                    preserveLabelSpace={false}
-                  />
+                      ]}
+                      pasteLabel={t('paste')}
+                      clearLabel={t('clear')}
+                      validation={{
+                        button: {
+                          key: 'validate-config',
+                          label: t('validateConfig'),
+                          className:
+                            'px-2.5 py-1 bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-md text-xs font-medium hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors flex items-center gap-1.5',
+                          attrs: {
+                            'x-on:click': 'validateBaseConfig()'
+                          }
+                        },
+                        success: {
+                          show: "configValidationState === 'success'",
+                          textExpr: 'configValidationMessage'
+                        },
+                        error: {
+                          show: "configValidationState === 'error'",
+                          textExpr: 'configValidationMessage'
+                        }
+                      }}
+                      inlineActionsWrapperClass="absolute bottom-3 right-3 z-20 flex gap-1.5"
+                      preserveLabelSpace={false}
+                    />
 
-                  <div class="flex justify-end gap-2 mt-3">
-                    <button
-                      type="button"
-                      x-on:click="saveBaseConfig()"
-                      x-bind:disabled="savingConfig"
-                      class="px-3.5 py-1.5 bg-slate-900 dark:bg-primary-600 text-white rounded-lg hover:bg-slate-800 dark:hover:bg-primary-500 transition-colors font-medium text-xs disabled:opacity-60 flex items-center gap-1.5"
-                    >
-                      <i class="fas text-[11px]" x-bind:class="savingConfig ? 'fa-spinner fa-spin' : 'fa-save'"></i>
-                      <span x-text="savingConfig ? savingConfigText : saveConfigText">{t('saveConfig')}</span>
-                    </button>
-                    <button type="button" x-on:click="clearBaseConfig()" class="px-3.5 py-1.5 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors font-medium text-xs">
-                      {t('clearConfig')}
-                    </button>
+                    <div class="flex justify-end gap-2 mt-3">
+                      <button
+                        type="button"
+                        x-on:click="saveBaseConfig()"
+                        x-bind:disabled="savingConfig"
+                        class="px-3.5 py-1.5 bg-slate-900 dark:bg-primary-600 text-white rounded-lg hover:bg-slate-800 dark:hover:bg-primary-500 transition-colors font-medium text-xs disabled:opacity-60 flex items-center gap-1.5"
+                      >
+                        <i class="fas text-[11px]" x-bind:class="savingConfig ? 'fa-spinner fa-spin' : 'fa-save'"></i>
+                        <span x-text="savingConfig ? savingConfigText : saveConfigText">{t('saveConfig')}</span>
+                      </button>
+                      <button type="button" x-on:click="clearBaseConfig()" class="px-3.5 py-1.5 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors font-medium text-xs">
+                        {t('clearConfig')}
+                      </button>
+                    </div>
                   </div>
-                </div>
 
-                <div class="pt-4 border-t border-slate-200/70 dark:border-slate-800">
-                  <div class="flex items-center justify-between gap-2 mb-1.5">
-                    <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">{t('subconverterConfigTitle')}</span>
-                    <button
-                      type="button"
-                      x-on:click="copySubconverterUrl()"
-                      class="px-2.5 py-1 rounded-md transition-colors font-medium text-xs flex items-center gap-1.5"
-                      x-bind:class="subconverterCopied ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'"
-                    >
-                      <i class="fas text-[10px]" x-bind:class="subconverterCopied ? 'fa-check' : 'fa-copy'"></i>
-                      <span x-text={`subconverterCopied ? '${t('copiedSubconverterUrl')}' : '${t('copySubconverterUrl')}'`}></span>
-                    </button>
-                  </div>
-                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-2">{t('subconverterConfigDesc')}</p>
-                  <div class="px-3 py-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-[#0b101b]">
-                    <p class="font-mono text-xs text-slate-600 dark:text-slate-400 break-all" x-text="getSubconverterUrl()"></p>
+                  <div class="pt-4 border-t border-slate-200/70 dark:border-slate-800">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                      <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">{t('subconverterConfigTitle')}</span>
+                      <button
+                        type="button"
+                        x-on:click="copySubconverterUrl()"
+                        class="px-2.5 py-1 rounded-md transition-colors font-medium text-xs flex items-center gap-1.5"
+                        x-bind:class="subconverterCopied ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'"
+                      >
+                        <i class="fas text-[10px]" x-bind:class="subconverterCopied ? 'fa-check' : 'fa-copy'"></i>
+                        <span x-text={`subconverterCopied ? '${t('copiedSubconverterUrl')}' : '${t('copySubconverterUrl')}'`}></span>
+                      </button>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-2">{t('subconverterConfigDesc')}</p>
+                    <div class="px-3 py-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-[#0b101b]">
+                      <p class="font-mono text-xs text-slate-600 dark:text-slate-400 break-all" x-text="getSubconverterUrl()"></p>
+                    </div>
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* In-Place Apply Footer inside Optional Settings (No need to scroll back to top after tuning rules) */}
+          <div
+            x-cloak
+            x-show="(showAdvanced || showExcludeEditor || linksStale) && input && input.trim()"
+            class="px-4 sm:px-5 py-3 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 flex flex-wrap items-center justify-between gap-2.5"
+          >
+            <span
+              class="text-xs"
+              x-bind:class="linksStale ? 'text-amber-700 dark:text-amber-300 font-medium' : 'text-slate-500 dark:text-slate-400'"
+              x-text="linksStale ? '配置已变更，点击右侧按钮即可同步刷新上方订阅链接' : '调整完过滤或分流规则后，可在此直接应用并生成订阅链接'"
+            ></span>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                x-on:click="previewNodes()"
+                x-bind:disabled="previewLoading || !input.trim()"
+                class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 transition-colors disabled:opacity-50"
+              >
+                预览过滤结果
+              </button>
+              <button
+                type="button"
+                x-on:click="submitForm()"
+                x-bind:disabled="loading || !input.trim()"
+                class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white transition-colors flex items-center gap-1.5 disabled:opacity-60"
+                x-bind:class="linksStale ? 'bg-amber-600 hover:bg-amber-500' : 'bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500'"
+              >
+                <i class="fas fa-bolt text-[10px]"></i>
+                <span x-text="linksStale ? '套用改动并刷新链接' : '套用配置并生成订阅'"></span>
+              </button>
             </div>
           </div>
         </section>
-
-        {/* Action Toolbar */}
-        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-          <button
-            type="submit"
-            class="flex-1 py-3 px-5 bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500 text-white rounded-xl text-sm font-semibold shadow-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
-            x-bind:disabled="loading"
-          >
-            <i class="fas text-xs" x-bind:class="loading ? 'fa-spinner fa-spin' : 'fa-bolt'"></i>
-            <span x-text="loading ? processingText : convertText">{t('convert')}</span>
-          </button>
-
-          <button
-            type="button"
-            x-on:click="previewNodes()"
-            x-bind:disabled="previewLoading || !input.trim()"
-            class="py-3 px-4 bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700/80 rounded-xl text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            <i class="fas text-xs" x-bind:class="previewLoading ? 'fa-spinner fa-spin' : 'fa-magnifying-glass-chart'"></i>
-            <span x-text={`previewLoading ? '${t('previewingNodes')}' : '${t('previewNodes')}'`}>{t('previewNodes')}</span>
-          </button>
-
-          <button
-            type="button"
-            x-on:click="localClashModalOpen = true"
-            class="py-3 px-4 bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700/80 rounded-xl text-sm font-medium hover:bg-primary-50 dark:hover:bg-primary-950/40 hover:border-primary-300 dark:hover:border-primary-800 transition-colors flex items-center justify-center gap-2"
-          >
-            <span
-              class="w-2 h-2 rounded-full"
-              x-bind:class="localClashConnected ? 'bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.2)]' : 'bg-slate-300 dark:bg-slate-600'"
-            ></span>
-            <span>本地 Clash</span>
-          </button>
-
-          <button
-            type="button"
-            x-on:click="clearAll()"
-            class="py-3 px-4 bg-white dark:bg-[#111726] text-slate-500 dark:text-slate-400 border border-slate-200/90 dark:border-slate-700/80 rounded-xl text-sm font-medium hover:text-red-600 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-900/50 transition-colors flex items-center justify-center gap-1.5"
-          >
-            <i class="fas fa-rotate-left text-xs"></i>
-            <span class="sm:hidden lg:inline">{t('clear')}</span>
-          </button>
-        </div>
       </form>
-
-      {/* Multi-Protocol Merged Node Preview & Diagnostics Card */}
-      <section
-        x-cloak
-        x-show="previewData"
-        x-transition:enter="transition ease-out duration-200"
-        x-transition:enter-start="opacity-0 translate-y-2"
-        x-transition:enter-end="opacity-100 translate-y-0"
-        class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 sm:p-5 space-y-4"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <span class="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60 flex items-center justify-center">
-              <i class="fas fa-network-wired text-xs"></i>
-            </span>
-            <div>
-              <h3 class="text-sm font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
-                <span>节点合并概览与源体检</span>
-                <span class="px-2 py-0.5 rounded-full text-xs font-mono tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200" x-text="(previewData?.nodeCount || 0) + ' 个有效节点'"></span>
-                <span
-                  x-show="getRemovableProblemSources().length > 0"
-                  class="px-2 py-0.5 rounded-full text-xs font-medium bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-800/60"
-                  x-text="getRemovableProblemSources().length + ' 个异常源可清理'"
-                ></span>
-              </h3>
-            </div>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              x-show="getRemovableProblemSources().length > 0"
-              x-on:click="removeProblemSources(true)"
-              class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-500 text-white transition-colors flex items-center gap-1.5"
-            >
-              <i class="fas fa-broom text-[11px]"></i>
-              <span x-text="'一键剔除异常源 (' + getRemovableProblemSources().length + ')'"></span>
-            </button>
-            <button
-              type="button"
-              x-show="getDeadRemovableNodes().length > 0"
-              x-on:click="removeDeadProbedNodes()"
-              class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors flex items-center gap-1.5"
-            >
-              <i class="fas fa-trash-can text-[11px]"></i>
-              <span x-text="'剔除实测死节点 (' + getDeadRemovableNodes().length + ')'"></span>
-            </button>
-            <button
-              type="button"
-              x-show="previewData?.nodes?.length > 0"
-              x-on:click="probeNodesViaLocalClash()"
-              x-bind:disabled="localClashProbing"
-              class="px-2.5 py-1 rounded-lg text-xs font-medium bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100 transition-colors flex items-center gap-1.5 disabled:opacity-50"
-              title="通过本机运行中的 Clash / Mihomo 外部控制接口对各节点发起真实握手延迟探测"
-            >
-              <i class="fas text-[10px]" x-bind:class="localClashProbing ? 'fa-spinner fa-spin' : 'fa-heart-pulse'"></i>
-              <span x-text="localClashProbing ? '本机测活中…' : '本机 Clash 测活'"></span>
-            </button>
-            <button
-              type="button"
-              x-show="previewData?.nodes?.length > 0"
-              x-on:click="showPreviewNodesTable = !showPreviewNodesTable"
-              class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-              x-text="showPreviewNodesTable ? '收起节点列表' : '查看节点清单'"
-            ></button>
-            <button
-              type="button"
-              x-on:click="previewData = null"
-              class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-              aria-label={lang === 'en-US' ? 'Close preview' : '关闭预览'}
-            >
-              <i class="fas fa-times text-xs"></i>
-            </button>
-          </div>
-        </div>
-
-        {/* Per-Source Health & Precision Removal Panel */}
-        <div x-show="previewData?.sources?.length > 0" class="space-y-1.5">
-          <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-            <span>输入源健康诊断（点击源可按源筛选节点，失效或到期源可一键精准剔除）</span>
-            <button
-              type="button"
-              x-show="selectedSourceFilter > 0"
-              x-on:click="selectedSourceFilter = 0"
-              class="text-primary-600 dark:text-primary-400 hover:underline font-medium"
-            >
-              显示全部来源节点
-            </button>
-          </div>
-          <div class="max-h-44 overflow-y-auto thin-scroll space-y-1.5 pr-0.5">
-            <template x-for="src in (previewData?.sources || [])" x-bind:key="src.index">
-              <div
-                class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition-colors"
-                x-bind:class="{
-                  'border-red-200/80 dark:border-red-900/70 bg-red-50/60 dark:bg-red-950/30': src.status === 'failed',
-                  'border-amber-200/80 dark:border-amber-800/70 bg-amber-50/60 dark:bg-amber-950/30': src.status === 'info_only',
-                  'border-primary-300 dark:border-primary-700 bg-primary-50/50 dark:bg-primary-950/30': src.status === 'ok' && selectedSourceFilter === src.index,
-                  'border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40': src.status === 'ok' && selectedSourceFilter !== src.index
-                }"
-              >
-                <button
-                  type="button"
-                  x-on:click="selectedSourceFilter = (selectedSourceFilter === src.index ? 0 : src.index); if (src.nodeCount > 0) showPreviewNodesTable = true"
-                  class="flex flex-wrap items-center gap-2 text-left min-w-0 flex-1"
-                >
-                  <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 tabular-nums" x-text="'#' + src.index"></span>
-                  <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400" x-text="src.kindLabel"></span>
-                  <span class="font-mono text-slate-800 dark:text-slate-200 truncate max-w-[220px] sm:max-w-xs" x-text="getSourceSnippet(src)"></span>
-                  <span class="text-[10px] font-mono text-slate-400" x-text="src.startLine === src.endLine ? ('L' + src.startLine) : ('L' + src.startLine + '-L' + src.endLine)"></span>
-                </button>
-
-                <div class="flex items-center gap-2 shrink-0">
-                  <span
-                    x-show="src.status === 'ok'"
-                    class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/50 tabular-nums"
-                    x-text="src.nodeCount + ' 节点' + (src.infoNodeCount > 0 ? ' (含 ' + src.infoNodeCount + ' 提示)' : '')"
-                  ></span>
-                  <span
-                    x-show="src.status === 'info_only'"
-                    class="px-2 py-0.5 rounded-md text-[11px] bg-amber-100/80 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300"
-                    x-text="src.reason || '疑似到期/仅占位节点'"
-                  ></span>
-                  <span
-                    x-show="src.status === 'failed'"
-                    class="px-2 py-0.5 rounded-md text-[11px] bg-red-100/80 dark:bg-red-950/70 text-red-700 dark:text-red-300"
-                    x-text="src.reason || '失效'"
-                  ></span>
-                  <button
-                    type="button"
-                    x-on:click="removeSingleSource(src)"
-                    class="px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors"
-                    x-bind:class="src.status === 'ok'
-                      ? 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-red-600 dark:hover:text-red-400 hover:border-red-200'
-                      : 'bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-300 border-red-200 dark:border-red-800/70 hover:bg-red-100'"
-                  >
-                    移除
-                  </button>
-                </div>
-              </div>
-            </template>
-          </div>
-        </div>
-
-        {/* Protocol & Region Breakdown Chips */}
-        <div class="flex flex-wrap gap-1.5" x-show="previewData && Object.keys(previewData.protocolCounts || {}).length > 0">
-          <template x-for="[proto, cnt] in Object.entries(previewData?.protocolCounts || {})" x-bind:key="proto">
-            <span class="px-2.5 py-1 rounded-lg text-xs font-mono bg-primary-50/80 dark:bg-primary-950/50 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50 tabular-nums">
-              <span x-text="proto"></span>
-              <span class="ml-1 opacity-75" x-text="'×' + cnt"></span>
-            </span>
-          </template>
-          <template x-for="[reg, cnt] in Object.entries(previewData?.regionCounts || {})" x-bind:key="reg">
-            <span class="px-2.5 py-1 rounded-lg text-xs font-mono bg-slate-100/90 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 tabular-nums">
-              <span x-text="reg"></span>
-              <span class="ml-1 opacity-70" x-text="'×' + cnt"></span>
-            </span>
-          </template>
-        </div>
-
-        {/* Compatibility & Source Warnings */}
-        <template x-if="previewData?.warnings?.length > 0">
-          <div class="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200/70 dark:border-amber-800/50 space-y-1">
-            <template x-for="(warn, wIdx) in previewData.warnings" x-bind:key="wIdx">
-              <p class="text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
-                <i class="fas fa-triangle-exclamation text-[11px] mt-0.5 text-amber-500"></i>
-                <span x-text="warn"></span>
-              </p>
-            </template>
-          </div>
-        </template>
-
-        {/* Redacted Node Table with Search & Precision Removal */}
-        <div x-cloak x-show="showPreviewNodesTable && previewData?.nodes?.length > 0" class="border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
-          <div class="px-3 py-2 bg-slate-50/80 dark:bg-slate-900/60 border-b border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-            <div class="relative flex-1 min-w-[180px]">
-              <i class="fas fa-search text-[11px] text-slate-400 absolute left-2.5 top-2"></i>
-              <input
-                type="text"
-                x-model="nodeSearchQuery"
-                placeholder="按节点名、协议、地区检索定位…"
-                class="w-full pl-7 pr-3 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
-              />
-            </div>
-            <span class="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums" x-text="'匹配 ' + getFilteredPreviewNodes().length + ' 项'"></span>
-          </div>
-          <div class="max-h-64 overflow-y-auto thin-scroll">
-            <table class="w-full text-left border-collapse text-xs">
-              <thead class="bg-slate-50 dark:bg-slate-900/90 text-slate-500 dark:text-slate-400 sticky top-0">
-                <tr>
-                  <th class="py-2 px-3 font-medium">#</th>
-                  <th class="py-2 px-3 font-medium">节点名称</th>
-                  <th class="py-2 px-3 font-medium">协议</th>
-                  <th class="py-2 px-3 font-medium">地区</th>
-                  <th class="py-2 px-3 font-medium">来源</th>
-                  <th class="py-2 px-3 font-medium text-right">操作</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono">
-                <template x-for="(node, nIdx) in getFilteredPreviewNodes()" x-bind:key="nIdx">
-                  <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                    <td class="py-1.5 px-3 text-slate-400 tabular-nums" x-text="nIdx + 1"></td>
-                    <td class="py-1.5 px-3 font-sans font-medium text-slate-800 dark:text-slate-200 max-w-[220px]">
-                      <div class="flex items-center gap-1.5">
-                        <span class="truncate" x-text="node.name"></span>
-                        <span x-show="node.isInfoHint" class="shrink-0 px-1.5 py-0.5 rounded text-[10px] bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300">提示占位</span>
-                        <span
-                          x-show="nodeDelayMap[node.name] === 'testing'"
-                          class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-500"
-                        >测速中…</span>
-                        <span
-                          x-show="typeof nodeDelayMap[node.name] === 'number' && nodeDelayMap[node.name] > 0"
-                          class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums"
-                          x-bind:class="nodeDelayMap[node.name] < 350 ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300' : 'bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300'"
-                          x-text="nodeDelayMap[node.name] + 'ms'"
-                        ></span>
-                        <span
-                          x-show="nodeDelayMap[node.name] === -1"
-                          class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300"
-                        >超时不通</span>
-                      </div>
-                    </td>
-                    <td class="py-1.5 px-3">
-                      <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px]" x-text="node.protocol"></span>
-                    </td>
-                    <td class="py-1.5 px-3 text-slate-600 dark:text-slate-400" x-text="node.region"></td>
-                    <td class="py-1.5 px-3 text-slate-500 dark:text-slate-400 text-[11px]" x-text="node.sourceIndex ? ('#' + node.sourceIndex) : '-'"></td>
-                    <td class="py-1.5 px-3 text-right font-sans">
-                      <button
-                        type="button"
-                        x-show="node.removableSingle"
-                        x-on:click="removeSingleNode(node)"
-                        class="px-2 py-0.5 rounded text-[11px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
-                      >
-                        移除该行
-                      </button>
-                      <div x-show="!node.removableSingle" class="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          x-on:click="excludeSingleNode(node)"
-                          class="px-2 py-0.5 rounded text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
-                          title="将该远程订阅内的节点加入动态屏蔽名单"
-                        >
-                          屏蔽节点
-                        </button>
-                        <button
-                          type="button"
-                          x-show="node.sourceIndex"
-                          x-on:click="removeSingleNode(node)"
-                          class="px-1.5 py-0.5 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
-                        >
-                          定位源
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                </template>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      {/* Results & Fixed Subscription Publishing Card */}
-      <section
-        id="subscription-results"
-        x-cloak
-        x-show="generatedLinks"
-        x-data="{ copied: null }"
-        x-transition:enter="transition ease-out duration-250"
-        x-transition:enter-start="opacity-0 translate-y-3"
-        x-transition:enter-end="opacity-100 translate-y-0"
-        class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 sm:p-5 space-y-5"
-      >
-        {/* Header + Inline Fixed Short Link Publisher */}
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/70 dark:border-slate-800">
-          <div class="flex items-center gap-2.5">
-            <span class="w-7 h-7 rounded-lg bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 border border-primary-200/60 dark:border-primary-800/50 flex items-center justify-center">
-              <i class="fas fa-link text-xs"></i>
-            </span>
-            <div>
-              <h2 class="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                <span>{t('subscriptionLinks')}</span>
-                <span
-                  class="px-2 py-0.5 rounded-full text-[11px] font-medium"
-                  x-bind:class="shortenedLinks ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/50' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'"
-                  x-text="shortenedLinks ? '固定短链（客户端可直接导入）' : '实时长链接'"
-                ></span>
-              </h2>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                生成固定短链后，后续增删节点保留同一代码重新发布即可原址更新，无需修改客户端订阅地址。
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Short Link Control Bar */}
-        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800">
-          <div class="flex-1 flex items-center gap-2">
-            <span class="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">{t('customShortCode')}:</span>
-            <input
-              type="text"
-              x-model="customShortCode"
-              placeholder="留空自动生成随机安全短码（私有模式须 24–128 位）"
-              class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
-            />
-            <button
-              type="button"
-              x-on:click="generateRandomShortCode()"
-              class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
-              title="生成全新 32 位随机安全短码（用于新建或轮换令牌）"
-            >
-              随机短码
-            </button>
-          </div>
-          <button
-            type="button"
-            x-on:click="shortenedLinks ? shortenedLinks = null : shortenLinks()"
-            x-bind:disabled="!shortenedLinks && shortening"
-            class="px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0"
-            x-bind:class="shortenedLinks
-              ? 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-              : 'bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-50'"
-          >
-            <i class="fas text-[11px]" x-bind:class="shortenedLinks ? 'fa-expand-alt' : (shortening ? 'fa-spinner fa-spin' : 'fa-bolt')"></i>
-            <span x-text="shortenedLinks ? showFullLinksText : (shortening ? shorteningText : shortenLinksText)"></span>
-          </button>
-        </div>
-
-        {/* Subscription Link Items */}
-        <div class="space-y-3">
-          {LINK_FIELDS.map((field) => (
-            <div key={field.key} x-show={`generatedLinks?.${field.key}`} class="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-[#0c111d]/70 space-y-2">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <span class={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded border ${field.accent}`}>
-                    {field.badge}
-                  </span>
-                  <span class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t(field.labelKey)}</span>
-                </div>
-
-                <div class="flex items-center gap-1">
-                  <button
-                    type="button"
-                    x-on:click={`navigator.clipboard.writeText((shortenedLinks || generatedLinks)?.${field.key}); copied = '${field.key}'; notify('${t('copied')}', 'success'); setTimeout(() => copied = null, 2000)`}
-                    class="px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1"
-                    x-bind:class={`copied === '${field.key}'
-                      ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'`}
-                  >
-                    <i class="fas text-[10px]" x-bind:class={`copied === '${field.key}' ? 'fa-check' : 'fa-copy'`}></i>
-                    <span x-text={`copied === '${field.key}' ? '${t('copied')}' : '复制'`}></span>
-                  </button>
-
-                  <button
-                    type="button"
-                    x-on:click={`openQrModal('${t(field.labelKey)}', '${field.key}')`}
-                    class="px-2.5 py-1 rounded-md text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors flex items-center gap-1"
-                    title="二维码扫码导入（未转短链时将自动生成短链）"
-                  >
-                    <i class="fas fa-qrcode text-xs"></i>
-                    <span class="hidden sm:inline">二维码</span>
-                  </button>
-
-                  {field.clientScheme ? (
-                    <button
-                      type="button"
-                      x-on:click={`importToClient('${field.key}')`}
-                      class="px-2.5 py-1 rounded-md text-xs font-medium bg-primary-600 hover:bg-primary-500 text-white transition-colors inline-flex items-center gap-1"
-                      title="一键唤起本地客户端导入（自动短链防截断）"
-                    >
-                      <i class="fas fa-bolt text-[10px]"></i>
-                      <span>{field.key === 'clash' ? '导入 Clash' : '一键导入'}</span>
-                    </button>
-                  ) : null}
-
-                  {field.key === 'clash' ? (
-                    <button
-                      type="button"
-                      x-on:click="importToClient('clash', 'flclash')"
-                      class="px-2 py-1 rounded-md text-xs font-medium bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100 transition-colors inline-flex items-center gap-1"
-                      title="一键唤起 FlClash 导入订阅"
-                    >
-                      <span>FlClash</span>
-                    </button>
-                  ) : null}
-
-                  {field.key === 'clash' ? (
-                    <button
-                      type="button"
-                      x-on:click="localClashModalOpen = true"
-                      class="px-2 py-1 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 hover:bg-emerald-100 transition-colors inline-flex items-center gap-1"
-                      title="直连本地 Clash / Mihomo 控制接口推送热加载"
-                    >
-                      <i class="fas fa-plug text-[10px]"></i>
-                      <span class="hidden sm:inline">直连本地</span>
-                    </button>
-                  ) : null}
-
-                  <a
-                    x-bind:href={`(shortenedLinks || generatedLinks)?.${field.key}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="px-2 py-1 rounded-md text-xs bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                    title="预览 / 下载配置"
-                  >
-                    <i class="fas fa-arrow-up-right-from-square text-[11px]"></i>
-                  </a>
-                </div>
-              </div>
-
-              <input
-                type="text"
-                readonly
-                x-on:click="$el.select()"
-                x-bind:value={`shortenedLinks ? shortenedLinks?.${field.key} : generatedLinks?.${field.key}`}
-                class="w-full px-3 py-1.5 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#090d16] font-mono text-xs focus:outline-none focus:border-primary-500 transition-colors"
-                x-bind:class="shortenedLinks ? 'text-primary-600 dark:text-primary-400 font-medium' : 'text-slate-600 dark:text-slate-400'"
-              />
-            </div>
-          ))}
-        </div>
-      </section>
 
       {/* Enhanced Multi-Mode QR Code Modal */}
       <div
@@ -1249,7 +1536,7 @@ export const Form = (props) => {
               <input
                 type="password"
                 x-model="localClashSecret"
-                placeholder={lang === 'en-US' ? 'Secret (optional)' : '访问密钥（可选）'}
+                placeholder={isEn ? 'Secret (optional)' : '访问密钥（可选）'}
                 class="px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
               />
             </div>
@@ -1292,6 +1579,166 @@ export const Form = (props) => {
             <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
               需在本地 Clash 设置中开启「外部控制 / External Controller」（如 <code class="font-mono">127.0.0.1:9090</code>）。若配合本地 <code class="font-mono">smart.js</code> 覆写链使用，推荐用上方「方式 1」导入远程固定短链以保留客户端覆写链。
             </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Operation Snapshot History Modal (Reverse Chronological by Date) */}
+      <div
+        x-cloak
+        x-show="snapshotDrawerOpen"
+        {...{ 'x-on:keydown.escape.window': 'snapshotDrawerOpen = false' }}
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+      >
+        <div
+          {...{ 'x-on:click.outside': 'snapshotDrawerOpen = false' }}
+          class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden text-left"
+        >
+          <div class="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 border border-amber-200/70 dark:border-amber-800/60 flex items-center justify-center">
+                <i class="fas fa-clock-rotate-left text-xs"></i>
+              </span>
+              <div>
+                <h3 class="text-sm font-semibold text-slate-900 dark:text-white">操作快照历史（按时间倒序）</h3>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                  仅最终生成转换链接才同步后端 KV（Gzip 压缩）；简单节点预览仅保存在本机浏览器。
+                </p>
+              </div>
+            </div>
+            <button type="button" x-on:click="snapshotDrawerOpen = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1">
+              <i class="fas fa-times text-sm"></i>
+            </button>
+          </div>
+
+          <div class="px-5 py-2.5 border-b border-slate-200/70 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/40 flex flex-wrap items-center justify-between gap-2">
+            <div class="inline-flex bg-slate-200/70 dark:bg-slate-800 rounded-lg p-0.5 text-xs">
+              <button
+                type="button"
+                x-on:click="snapshotFilter = 'all'"
+                x-bind:class="snapshotFilter === 'all' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-semibold shadow-xs' : 'text-slate-500 dark:text-slate-400'"
+                class="px-2.5 py-1 rounded-md transition-all"
+              >
+                <span x-text="'全部 (' + getTotalSnapshotCount() + ')'"></span>
+              </button>
+              <button
+                type="button"
+                x-on:click="snapshotFilter = 'synced'"
+                x-bind:class="snapshotFilter === 'synced' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-semibold shadow-xs' : 'text-slate-500 dark:text-slate-400'"
+                class="px-2.5 py-1 rounded-md transition-all"
+              >
+                <span x-text="'已同步转换 (' + syncedSnapshots.length + ')'"></span>
+              </button>
+              <button
+                type="button"
+                x-on:click="snapshotFilter = 'local'"
+                x-bind:class="snapshotFilter === 'local' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-semibold shadow-xs' : 'text-slate-500 dark:text-slate-400'"
+                class="px-2.5 py-1 rounded-md transition-all"
+              >
+                <span x-text="'本机预览 (' + localSnapshots.length + ')'"></span>
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2 text-xs">
+              <span x-show="!snapshotSyncAvailable" class="text-[11px] text-amber-600 dark:text-amber-400">
+                未绑定 KV，当前仅本机保存
+              </span>
+              <button
+                type="button"
+                x-show="localSnapshots.length > 0"
+                x-on:click="clearLocalSnapshots()"
+                class="px-2 py-1 rounded-md text-[11px] text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+              >
+                清空本机记录
+              </button>
+              <button
+                type="button"
+                x-on:click="loadSyncedSnapshots()"
+                x-bind:disabled="snapshotLoading"
+                class="px-2 py-1 rounded-md text-[11px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 transition-colors flex items-center gap-1"
+              >
+                <i class="fas fa-arrows-rotate text-[10px]" x-bind:class="snapshotLoading ? 'fa-spin' : ''"></i>
+                <span>刷新</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex-1 overflow-y-auto thin-scroll p-5 space-y-5">
+            <div x-show="getSnapshotDateGroups().length === 0" class="py-12 text-center space-y-2">
+              <div class="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
+                <i class="fas fa-clock-rotate-left text-base"></i>
+              </div>
+              <p class="text-xs font-medium text-slate-600 dark:text-slate-300">暂无操作快照</p>
+              <p class="text-[11px] text-slate-400 dark:text-slate-500">
+                点击「生成订阅链接」后将自动压缩并同步快照到后端；点击「预览节点」仅记录在本机。
+              </p>
+            </div>
+
+            <template x-for="group in getSnapshotDateGroups()" x-bind:key="group.dateKey">
+              <div class="space-y-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-mono font-semibold text-slate-700 dark:text-slate-200" x-text="group.dateKey"></span>
+                  <span class="text-[11px] text-slate-400 font-mono tabular-nums" x-text="group.items.length + ' 条'"></span>
+                  <div class="h-px flex-1 bg-slate-200/70 dark:bg-slate-800"></div>
+                </div>
+
+                <div class="space-y-2">
+                  <template x-for="snap in group.items" x-bind:key="snap.id">
+                    <div
+                      class="p-3 rounded-xl border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      x-bind:class="activeSnapshot?.id === snap.id ? 'border-amber-400 dark:border-amber-600 bg-amber-50/70 dark:bg-amber-950/35' : 'border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 hover:border-slate-300 dark:hover:border-slate-700'"
+                    >
+                      <div class="min-w-0 space-y-1">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="font-mono text-xs font-semibold text-slate-800 dark:text-slate-100 tabular-nums" x-text="formatSnapshotTime(snap.createdAt)"></span>
+                          <span
+                            class="px-1.5 py-0.5 rounded text-[10px] font-semibold border"
+                            x-bind:class="snap.scope === 'synced' ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/70' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'"
+                            x-text="snap.scope === 'synced' ? '已同步 · 转换快照' : (snap.kind === 'convert' ? '本机 · 转换快照' : '本机 · 预览记录')"
+                          ></span>
+                          <span
+                            x-show="snap.shortened && snap.shortCode"
+                            class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60"
+                            x-text="'短链: ' + snap.shortCode"
+                          ></span>
+                          <span
+                            x-show="activeSnapshot?.id === snap.id"
+                            class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500 text-white"
+                          >
+                            当前已还原
+                          </span>
+                        </div>
+                        <div class="text-xs text-slate-600 dark:text-slate-300 truncate" x-text="snap.summary || (snap.clashMode === 'inline' ? '完整节点' : '标准转换')"></div>
+                        <div class="flex flex-wrap items-center gap-2 text-[10px] font-mono text-slate-400 dark:text-slate-500">
+                          <span x-text="formatSnapshotCompression(snap)"></span>
+                          <span x-show="snap.linkTargets && snap.linkTargets.length > 0" x-text="'目标: ' + (snap.linkTargets || []).join('/')"></span>
+                        </div>
+                      </div>
+
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          x-on:click="restoreSnapshot(snap)"
+                          class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
+                          x-bind:class="activeSnapshot?.id === snap.id ? 'bg-amber-600 hover:bg-amber-500 text-white' : 'bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500 text-white'"
+                        >
+                          <i class="fas fa-rotate-left text-[10px]"></i>
+                          <span x-text="activeSnapshot?.id === snap.id ? '重新还原' : '还原快照'"></span>
+                        </button>
+                        <button
+                          type="button"
+                          x-on:click="deleteSnapshot(snap)"
+                          class="px-2.5 py-1.5 rounded-lg text-xs text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                          title="删除此条快照"
+                        >
+                          <i class="fas fa-trash-can text-[11px]"></i>
+                        </button>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </template>
           </div>
         </div>
       </div>

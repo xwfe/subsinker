@@ -1,0 +1,1100 @@
+import { Compartment, EditorSelection, EditorState, Transaction } from '@codemirror/state';
+import {
+    EditorView,
+    crosshairCursor,
+    drawSelection,
+    dropCursor,
+    highlightActiveLine,
+    highlightActiveLineGutter,
+    highlightSpecialChars,
+    keymap,
+    lineNumbers,
+    placeholder as cmPlaceholder,
+    rectangularSelection
+} from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import {
+    HighlightStyle,
+    StreamLanguage,
+    bracketMatching,
+    foldGutter,
+    foldKeymap,
+    foldService,
+    indentOnInput,
+    syntaxHighlighting
+} from '@codemirror/language';
+import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
+import { yaml as yamlLang } from '@codemirror/lang-yaml';
+import { tags } from '@lezer/highlight';
+
+const URI_SCHEME_RE = /^([a-z][a-z0-9+.-]*):\/\//i;
+const SURGE_LINE_RE = /^[^=;{\[\r\n]+=\s*(?:ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i;
+const BASE64_BLOCK_RE = /^[A-Za-z0-9+/_-]{20,}={0,2}$/;
+
+function createBlockScannerState() {
+    return {
+        inBlockComment: false,
+        lineStarted: false,
+        hasActiveCode: false,
+        isUriLine: false,
+        isHttpUriLine: false,
+        isExactRuleLine: false,
+        isSurgeLine: false,
+        seenEqualsOnLine: false,
+        inUriFragment: false
+    };
+}
+
+function resetLineFlags(state) {
+    state.lineStarted = true;
+    state.hasActiveCode = false;
+    state.isUriLine = false;
+    state.isHttpUriLine = false;
+    state.isExactRuleLine = false;
+    state.isSurgeLine = false;
+    state.seenEqualsOnLine = false;
+    state.inUriFragment = false;
+}
+
+function consumeBlockComment(stream, state) {
+    while (!stream.eol()) {
+        if (stream.match('*/')) {
+            state.inBlockComment = false;
+            return 'comment';
+        }
+        stream.next();
+    }
+    return 'comment';
+}
+
+function findInlineCommentBoundaryOnFragment(rest) {
+    for (let i = 0; i < rest.length - 1; i++) {
+        const ch = rest[i];
+        if (ch !== ' ' && ch !== '\t') continue;
+        const nextTwo = rest.slice(i + 1, i + 3);
+        if (nextTwo === '//' || nextTwo === '/*') {
+            return i;
+        }
+    }
+    return -1;
+}
+
+const xukerMixedLanguage = StreamLanguage.define({
+    name: 'xuker-mixed',
+    startState: createBlockScannerState,
+    copyState: (s) => ({ ...s }),
+    languageData: {
+        commentTokens: { line: '#', block: { open: '/*', close: '*/' } }
+    },
+    token(stream, state) {
+        if (stream.sol()) {
+            resetLineFlags(state);
+        }
+
+        if (state.inBlockComment) {
+            return consumeBlockComment(stream, state);
+        }
+
+        if (stream.eatSpace()) {
+            return null;
+        }
+
+        const pos = stream.pos;
+        const prevCh = pos > 0 ? stream.string[pos - 1] : '';
+        const rest = stream.string.slice(pos);
+
+        // Multi-line /* ... */ comment opener
+        if (rest.startsWith('/*')) {
+            const canStartBlock = !state.hasActiveCode
+                || (state.isUriLine ? (prevCh === ' ' || prevCh === '\t') : true);
+            if (canStartBlock) {
+                stream.match('/*');
+                state.inBlockComment = true;
+                return consumeBlockComment(stream, state);
+            }
+        }
+
+        // Single-line // comment
+        if (rest.startsWith('//')) {
+            const canStartSlash = !state.hasActiveCode
+                || prevCh === ' '
+                || prevCh === '\t'
+                || (!state.isUriLine && ',}]"\''.includes(prevCh));
+            if (canStartSlash) {
+                stream.skipToEnd();
+                return 'comment';
+            }
+        }
+
+        // INI ; comment at start of active line
+        if (rest[0] === ';' && !state.hasActiveCode) {
+            stream.skipToEnd();
+            return 'comment';
+        }
+
+        // Hash # comment vs URI #fragment node remark
+        if (rest[0] === '#') {
+            let canStartHashComment = false;
+            if (!state.hasActiveCode) {
+                canStartHashComment = true;
+            } else if (state.isExactRuleLine) {
+                canStartHashComment = false;
+            } else if (state.isUriLine) {
+                canStartHashComment = state.isHttpUriLine && (prevCh === ' ' || prevCh === '\t');
+            } else if (state.isSurgeLine && !state.seenEqualsOnLine) {
+                canStartHashComment = false;
+            } else {
+                canStartHashComment = prevCh === ' ' || prevCh === '\t' || ',}]'.includes(prevCh);
+            }
+
+            if (canStartHashComment) {
+                stream.skipToEnd();
+                return 'comment';
+            }
+
+            if (state.isUriLine && !state.isHttpUriLine) {
+                const boundary = findInlineCommentBoundaryOnFragment(rest);
+                if (boundary > 0) {
+                    stream.pos += boundary;
+                } else {
+                    stream.skipToEnd();
+                }
+                return 'labelName';
+            }
+        }
+
+        // Classify first active token on the line
+        if (!state.hasActiveCode) {
+            state.hasActiveCode = true;
+            const uriMatch = rest.match(URI_SCHEME_RE);
+            if (uriMatch) {
+                state.isUriLine = true;
+                const schemeLower = uriMatch[1].toLowerCase();
+                state.isHttpUriLine = schemeLower === 'http' || schemeLower === 'https';
+                stream.pos += uriMatch[0].length;
+                return state.isHttpUriLine ? 'url' : 'keyword';
+            }
+            if (rest.toLowerCase().startsWith('exact:')) {
+                state.isExactRuleLine = true;
+                stream.pos += 6;
+                return 'keyword';
+            }
+            if (SURGE_LINE_RE.test(rest)) {
+                state.isSurgeLine = true;
+                const eqIdx = rest.indexOf('=');
+                if (eqIdx > 0) {
+                    stream.pos += eqIdx;
+                    return 'labelName';
+                }
+            }
+            if (/^\[[^\]\r\n]+\]\s*$/.test(rest)) {
+                stream.skipToEnd();
+                return 'heading';
+            }
+            const trimmedRest = rest.trim();
+            if (BASE64_BLOCK_RE.test(trimmedRest) && !trimmedRest.includes(':')) {
+                stream.pos += trimmedRest.length;
+                return 'atom';
+            }
+        }
+
+        // Inside a URI line: consume until #fragment or whitespace-preceded // or /*
+        if (state.isUriLine) {
+            if (state.isHttpUriLine) {
+                let step = 0;
+                while (pos + step < stream.string.length) {
+                    const c = stream.string[pos + step];
+                    const p = step > 0 ? stream.string[pos + step - 1] : prevCh;
+                    const two = stream.string.slice(pos + step, pos + step + 2);
+                    if ((p === ' ' || p === '\t') && (two === '//' || two === '/*' || c === '#')) {
+                        break;
+                    }
+                    step++;
+                }
+                stream.pos += Math.max(1, step);
+                return 'url';
+            }
+
+            let step = 0;
+            while (pos + step < stream.string.length) {
+                const c = stream.string[pos + step];
+                const p = step > 0 ? stream.string[pos + step - 1] : prevCh;
+                const two = stream.string.slice(pos + step, pos + step + 2);
+                if (c === '#' && step > 0) break;
+                if ((p === ' ' || p === '\t') && (two === '//' || two === '/*')) break;
+                step++;
+            }
+            stream.pos += Math.max(1, step);
+            return 'string';
+        }
+
+        // Surge assignment `=` and protocol type
+        if (state.isSurgeLine && !state.seenEqualsOnLine && rest[0] === '=') {
+            state.seenEqualsOnLine = true;
+            stream.next();
+            return 'operator';
+        }
+
+        // Quoted strings (JSON / YAML)
+        if (rest[0] === '"' || rest[0] === "'") {
+            const quote = rest[0];
+            stream.next();
+            while (!stream.eol()) {
+                const ch = stream.next();
+                if (ch === '\\') {
+                    stream.next();
+                    continue;
+                }
+                if (ch === quote) break;
+            }
+            const after = stream.string.slice(stream.pos);
+            if (/^\s*:/.test(after)) {
+                return 'propertyName';
+            }
+            return 'string';
+        }
+
+        // Unquoted YAML key (e.g. `proxies:`, `- name:`, `server:`)
+        const yamlKeyMatch = rest.match(/^([A-Za-z_][A-Za-z0-9_.-]*)(\s*:)/);
+        if (yamlKeyMatch && (pos === 0 || /[\s{,-]/.test(prevCh))) {
+            stream.pos += yamlKeyMatch[1].length;
+            return 'propertyName';
+        }
+
+        // Numbers & booleans
+        const primMatch = rest.match(/^(?:true|false|null|-?\d+(?:\.\d+)?)(?=$|[\s,}\]:])/i);
+        if (primMatch && (!prevCh || /[\s:\[{,=-]/.test(prevCh))) {
+            stream.pos += primMatch[0].length;
+            return /^(?:true|false|null)$/i.test(primMatch[0]) ? 'bool' : 'number';
+        }
+
+        if ('{}[],:-='.includes(rest[0])) {
+            stream.next();
+            return 'punctuation';
+        }
+
+        stream.next();
+        return null;
+    }
+});
+
+const xukerExcludeLanguage = StreamLanguage.define({
+    name: 'xuker-exclude',
+    startState: () => ({ inBlockComment: false, hasActiveCode: false, isExactLine: false }),
+    copyState: (s) => ({ ...s }),
+    languageData: {
+        commentTokens: { line: '#', block: { open: '/*', close: '*/' } }
+    },
+    token(stream, state) {
+        if (stream.sol()) {
+            state.hasActiveCode = false;
+            state.isExactLine = false;
+        }
+        if (state.inBlockComment) {
+            return consumeBlockComment(stream, state);
+        }
+        if (stream.eatSpace()) return null;
+
+        const pos = stream.pos;
+        const prevCh = pos > 0 ? stream.string[pos - 1] : '';
+        const rest = stream.string.slice(pos);
+
+        if (rest.startsWith('/*') && (!state.hasActiveCode || prevCh === ' ' || prevCh === '\t')) {
+            stream.match('/*');
+            state.inBlockComment = true;
+            return consumeBlockComment(stream, state);
+        }
+        if (rest.startsWith('//') && (!state.hasActiveCode || prevCh === ' ' || prevCh === '\t')) {
+            stream.skipToEnd();
+            return 'comment';
+        }
+        if (rest[0] === ';' && !state.hasActiveCode) {
+            stream.skipToEnd();
+            return 'comment';
+        }
+        if (rest[0] === '#' && (!state.hasActiveCode || (!state.isExactLine && (prevCh === ' ' || prevCh === '\t')))) {
+            stream.skipToEnd();
+            return 'comment';
+        }
+
+        if (!state.hasActiveCode) {
+            state.hasActiveCode = true;
+            if (rest.toLowerCase().startsWith('exact:')) {
+                state.isExactLine = true;
+                stream.pos += 6;
+                return 'deleted';
+            }
+        }
+
+        if (state.isExactLine) {
+            const boundary = findInlineCommentBoundaryOnFragment(rest);
+            if (boundary > 0) {
+                stream.pos += boundary;
+            } else {
+                stream.skipToEnd();
+            }
+            return 'labelName';
+        }
+
+        if ('|()[]^$*+?\\'.includes(rest[0])) {
+            stream.next();
+            return 'regexp';
+        }
+
+        stream.next();
+        return 'string';
+    }
+});
+
+const xukerJsoncLanguage = StreamLanguage.define({
+    name: 'xuker-jsonc',
+    startState: () => ({ inBlockComment: false }),
+    copyState: (s) => ({ ...s }),
+    languageData: {
+        commentTokens: { line: '//', block: { open: '/*', close: '*/' } },
+        closeBrackets: { brackets: ['[', '{', '"'] }
+    },
+    token(stream, state) {
+        if (state.inBlockComment) {
+            return consumeBlockComment(stream, state);
+        }
+        if (stream.eatSpace()) return null;
+
+        const pos = stream.pos;
+        const prevCh = pos > 0 ? stream.string[pos - 1] : '';
+        const rest = stream.string.slice(pos);
+
+        if (rest.startsWith('/*')) {
+            stream.match('/*');
+            state.inBlockComment = true;
+            return consumeBlockComment(stream, state);
+        }
+        if (rest.startsWith('//') || (rest[0] === '#' && (pos === 0 || /[\s,}\]]/.test(prevCh)))) {
+            stream.skipToEnd();
+            return 'comment';
+        }
+        if (rest[0] === '"') {
+            stream.next();
+            while (!stream.eol()) {
+                const ch = stream.next();
+                if (ch === '\\') {
+                    stream.next();
+                    continue;
+                }
+                if (ch === '"') break;
+            }
+            return /^\s*:/.test(stream.string.slice(stream.pos)) ? 'propertyName' : 'string';
+        }
+        const numMatch = rest.match(/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/);
+        if (numMatch) {
+            stream.pos += numMatch[0].length;
+            return 'number';
+        }
+        const kwMatch = rest.match(/^(?:true|false|null)\b/);
+        if (kwMatch) {
+            stream.pos += kwMatch[0].length;
+            return 'bool';
+        }
+        if ('{}[],:'.includes(rest[0])) {
+            stream.next();
+            return 'punctuation';
+        }
+        stream.next();
+        return null;
+    }
+});
+
+const xukerSurgeOrYamlLanguage = StreamLanguage.define({
+    name: 'xuker-surge-yaml',
+    startState: () => ({ inBlockComment: false, hasActiveCode: false }),
+    copyState: (s) => ({ ...s }),
+    languageData: {
+        commentTokens: { line: '#', block: { open: '/*', close: '*/' } }
+    },
+    token(stream, state) {
+        if (stream.sol()) state.hasActiveCode = false;
+        if (state.inBlockComment) return consumeBlockComment(stream, state);
+        if (stream.eatSpace()) return null;
+
+        const pos = stream.pos;
+        const prevCh = pos > 0 ? stream.string[pos - 1] : '';
+        const rest = stream.string.slice(pos);
+
+        if (rest.startsWith('/*')) {
+            stream.match('/*');
+            state.inBlockComment = true;
+            return consumeBlockComment(stream, state);
+        }
+        if (rest.startsWith('//') && (!state.hasActiveCode || prevCh === ' ' || prevCh === '\t' || ',}]"\''.includes(prevCh))) {
+            stream.skipToEnd();
+            return 'comment';
+        }
+        if ((rest[0] === '#' || rest[0] === ';') && (!state.hasActiveCode || prevCh === ' ' || prevCh === '\t')) {
+            stream.skipToEnd();
+            return 'comment';
+        }
+
+        if (!state.hasActiveCode && /^\[[^\]\r\n]+\]\s*$/.test(rest)) {
+            state.hasActiveCode = true;
+            stream.skipToEnd();
+            return 'heading';
+        }
+        state.hasActiveCode = true;
+
+        if (rest[0] === '"' || rest[0] === "'") {
+            const q = rest[0];
+            stream.next();
+            while (!stream.eol()) {
+                const c = stream.next();
+                if (c === '\\') { stream.next(); continue; }
+                if (c === q) break;
+            }
+            return /^\s*:/.test(stream.string.slice(stream.pos)) ? 'propertyName' : 'string';
+        }
+
+        const keyMatch = rest.match(/^([A-Za-z_][A-Za-z0-9_.-]*)(\s*[:=])/);
+        if (keyMatch && (pos === 0 || /[\s{,-]/.test(prevCh))) {
+            stream.pos += keyMatch[1].length;
+            return 'propertyName';
+        }
+
+        const primMatch = rest.match(/^(?:true|false|null|-?\d+(?:\.\d+)?)(?=$|[\s,}\]:])/i);
+        if (primMatch && (!prevCh || /[\s:\[{,=-]/.test(prevCh))) {
+            stream.pos += primMatch[0].length;
+            return /^(?:true|false|null)$/i.test(primMatch[0]) ? 'bool' : 'number';
+        }
+
+        if ('{}[],:=-'.includes(rest[0])) {
+            stream.next();
+            return 'punctuation';
+        }
+
+        stream.next();
+        return null;
+    }
+});
+
+// Code folding for multi-line /* ... */ archives, JSON/YAML { ... } / [ ... ] blocks, and INI [Section] blocks
+const xukerFoldExtension = foldService.of((state, lineStart, lineEnd) => {
+    const line = state.doc.lineAt(lineStart);
+    const text = line.text;
+    const trimmed = text.trim();
+
+    // 1. Multi-line /* ... */ block comments
+    const openCommentIdx = text.indexOf('/*');
+    if (openCommentIdx !== -1 && text.indexOf('*/', openCommentIdx + 2) === -1) {
+        for (let ln = line.number + 1; ln <= Math.min(state.doc.lines, line.number + 2000); ln++) {
+            const candidate = state.doc.line(ln);
+            const closeIdx = candidate.text.indexOf('*/');
+            if (closeIdx !== -1) {
+                return { from: lineStart + openCommentIdx + 2, to: candidate.from + closeIdx };
+            }
+        }
+    }
+
+    // 2. Brace / Bracket blocks { ... } or [ ... ]
+    const lastChar = trimmed.replace(/\/\/.*$|#.*$/, '').trim().slice(-1);
+    if (lastChar === '{' || lastChar === '[') {
+        const openCh = lastChar;
+        const closeCh = openCh === '{' ? '}' : ']';
+        const openCol = text.lastIndexOf(openCh);
+        let depth = 1;
+        for (let ln = line.number + 1; ln <= Math.min(state.doc.lines, line.number + 4000); ln++) {
+            const candidate = state.doc.line(ln);
+            for (let i = 0; i < candidate.text.length; i++) {
+                const c = candidate.text[i];
+                if (c === openCh) depth++;
+                else if (c === closeCh) {
+                    depth--;
+                    if (depth === 0) {
+                        return { from: lineStart + openCol + 1, to: candidate.from + i };
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Indented YAML blocks (e.g., `proxies:`)
+    if (/^\s*[A-Za-z0-9_.-]+\s*:\s*(?:#.*|\/\/.*)?$/.test(text)) {
+        const baseIndent = text.match(/^\s*/)[0].length;
+        let lastFoldLine = null;
+        for (let ln = line.number + 1; ln <= Math.min(state.doc.lines, line.number + 3000); ln++) {
+            const candidate = state.doc.line(ln);
+            if (!candidate.text.trim()) continue;
+            const indent = candidate.text.match(/^\s*/)[0].length;
+            if (indent > baseIndent) {
+                lastFoldLine = candidate;
+            } else {
+                break;
+            }
+        }
+        if (lastFoldLine && lastFoldLine.number > line.number) {
+            return { from: lineEnd, to: lastFoldLine.to };
+        }
+    }
+
+    return null;
+});
+
+const lightHighlightStyle = HighlightStyle.define([
+    { tag: tags.comment, color: '#94a3b8', fontStyle: 'italic' },
+    { tag: tags.url, color: '#0284c7', fontWeight: '600' },
+    { tag: tags.keyword, color: '#059669', fontWeight: '600' },
+    { tag: tags.deleted, color: '#e11d48', fontWeight: '600' },
+    { tag: tags.labelName, color: '#d97706', fontWeight: '500' },
+    { tag: tags.propertyName, color: '#7c3aed', fontWeight: '500' },
+    { tag: tags.string, color: '#047857' },
+    { tag: [tags.number, tags.bool], color: '#d97706' },
+    { tag: tags.atom, color: '#0e7490' },
+    { tag: tags.heading, color: '#4f46e5', fontWeight: '600' },
+    { tag: tags.regexp, color: '#7c3aed', fontWeight: '600' },
+    { tag: [tags.punctuation, tags.operator], color: '#64748b' }
+]);
+
+const darkHighlightStyle = HighlightStyle.define([
+    { tag: tags.comment, color: '#64748b', fontStyle: 'italic' },
+    { tag: tags.url, color: '#38bdf8', fontWeight: '600' },
+    { tag: tags.keyword, color: '#34d399', fontWeight: '600' },
+    { tag: tags.deleted, color: '#fb7185', fontWeight: '600' },
+    { tag: tags.labelName, color: '#fbbf24', fontWeight: '500' },
+    { tag: tags.propertyName, color: '#a78bfa', fontWeight: '500' },
+    { tag: tags.string, color: '#6ee7b7' },
+    { tag: [tags.number, tags.bool], color: '#fbbf24' },
+    { tag: tags.atom, color: '#22d3ee' },
+    { tag: tags.heading, color: '#818cf8', fontWeight: '600' },
+    { tag: tags.regexp, color: '#c084fc', fontWeight: '600' },
+    { tag: [tags.punctuation, tags.operator], color: '#94a3b8' }
+]);
+
+function buildThemeExtension(isDark) {
+    const theme = EditorView.theme({
+        '&': {
+            height: '100%',
+            fontSize: '13px',
+            backgroundColor: 'transparent',
+            color: isDark ? '#e2e8f0' : '#0f172a'
+        },
+        '.cm-scroller': {
+            overflow: 'auto',
+            fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
+            lineHeight: '1.62'
+        },
+        '.cm-content': {
+            padding: '10px 0',
+            caretColor: isDark ? '#38bdf8' : '#0c8ee6'
+        },
+        '.cm-line': {
+            padding: '0 12px'
+        },
+        '.cm-gutters': {
+            backgroundColor: isDark ? 'rgba(15, 23, 42, 0.55)' : 'rgba(241, 245, 249, 0.7)',
+            color: isDark ? '#475569' : '#94a3b8',
+            border: 'none',
+            borderRight: isDark ? '1px solid rgba(51, 65, 85, 0.55)' : '1px solid rgba(226, 232, 240, 0.85)',
+            userSelect: 'none'
+        },
+        '.cm-lineNumbers .cm-gutterElement': {
+            padding: '0 6px 0 10px',
+            minWidth: '30px',
+            fontSize: '11px'
+        },
+        '.cm-foldGutter .cm-gutterElement': {
+            padding: '0 4px',
+            cursor: 'pointer',
+            color: isDark ? '#64748b' : '#94a3b8'
+        },
+        '.cm-activeLineGutter': {
+            backgroundColor: isDark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(12, 142, 230, 0.07)',
+            color: isDark ? '#94a3b8' : '#475569'
+        },
+        '.cm-activeLine': {
+            backgroundColor: isDark ? 'rgba(30, 41, 59, 0.38)' : 'rgba(241, 245, 249, 0.65)'
+        },
+        '&.cm-focused': {
+            outline: 'none'
+        },
+        '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+            backgroundColor: isDark ? 'rgba(12, 142, 230, 0.28) !important' : 'rgba(12, 142, 230, 0.18) !important'
+        },
+        '.cm-matchingBracket': {
+            backgroundColor: isDark ? 'rgba(56, 189, 248, 0.22)' : 'rgba(12, 142, 230, 0.16)',
+            outline: isDark ? '1px solid rgba(56, 189, 248, 0.45)' : '1px solid rgba(12, 142, 230, 0.35)',
+            borderRadius: '2px'
+        },
+        '.cm-placeholder': {
+            color: isDark ? '#64748b' : '#94a3b8',
+            whiteSpace: 'pre-wrap'
+        },
+        '.cm-foldPlaceholder': {
+            backgroundColor: isDark ? '#1e293b' : '#e2e8f0',
+            color: isDark ? '#94a3b8' : '#475569',
+            border: 'none',
+            padding: '0 6px',
+            margin: '0 4px',
+            borderRadius: '4px',
+            fontSize: '11px'
+        },
+        '.cm-panels': {
+            backgroundColor: isDark ? '#0f172a' : '#f8fafc',
+            color: isDark ? '#e2e8f0' : '#0f172a',
+            borderBottom: isDark ? '1px solid #1e293b' : '1px solid #e2e8f0'
+        },
+        '.cm-searchMatch': {
+            backgroundColor: isDark ? 'rgba(251, 191, 36, 0.25)' : 'rgba(251, 191, 36, 0.35)'
+        },
+        '.cm-searchMatch.cm-searchMatch-selected': {
+            backgroundColor: isDark ? 'rgba(16, 185, 129, 0.38)' : 'rgba(16, 185, 129, 0.35)'
+        }
+    }, { dark: isDark });
+
+    return [theme, syntaxHighlighting(isDark ? darkHighlightStyle : lightHighlightStyle)];
+}
+
+function resolveLanguageExtension(mode, configType = '') {
+    if (mode === 'exclude') return xukerExcludeLanguage;
+    if (mode === 'jsonc') return xukerJsoncLanguage;
+    if (mode === 'yaml') return [xukerSurgeOrYamlLanguage, yamlLang().support];
+    if (mode === 'config') {
+        if (configType === 'singbox') return xukerJsoncLanguage;
+        if (configType === 'clash') return xukerSurgeOrYamlLanguage;
+        return xukerSurgeOrYamlLanguage;
+    }
+    return xukerMixedLanguage;
+}
+
+function resolveDefaultLinePrefix(mode, configType = '') {
+    if (mode === 'jsonc' || (mode === 'config' && configType === 'singbox')) {
+        return '// ';
+    }
+    return '# ';
+}
+
+function runTransactionLineComment(view, defaultPrefix = '# ') {
+    const { state } = view;
+    const text = state.doc.toString();
+    if (!text) {
+        view.dispatch({
+            changes: { from: 0, to: 0, insert: defaultPrefix },
+            selection: EditorSelection.cursor(defaultPrefix.length)
+        });
+        view.focus();
+        return true;
+    }
+
+    const mainRange = state.selection.main;
+    const startLine = state.doc.lineAt(mainRange.from);
+    const effTo = (mainRange.to > mainRange.from && state.doc.sliceString(mainRange.to - 1, mainRange.to) === '\n')
+        ? mainRange.to - 1
+        : mainRange.to;
+    const endLine = state.doc.lineAt(effTo);
+
+    const block = state.doc.sliceString(startLine.from, endLine.to);
+    const blockLines = block.split('\n');
+    const nonEmpty = blockLines.filter(l => l.trim().length > 0);
+
+    if (nonEmpty.length === 0) {
+        view.dispatch({
+            changes: { from: startLine.from, to: endLine.to, insert: defaultPrefix },
+            selection: EditorSelection.cursor(startLine.from + defaultPrefix.length)
+        });
+        view.focus();
+        return true;
+    }
+
+    const isSingleCommentLine = (line) => /^\s*(?:\/\/|#|;)/.test(line) && !/^\s*\/\*/.test(line);
+    const allCommented = nonEmpty.every(isSingleCommentLine);
+
+    let updatedLines;
+    if (allCommented) {
+        updatedLines = blockLines.map(line => line.trim() ? line.replace(/^(\s*)(?:\/\/\s?|#\s?|;\s?)/, '$1') : line);
+    } else {
+        const preferDoubleSlash = defaultPrefix.trim() === '//'
+            || nonEmpty.some(l => /^\s*\/\//.test(l))
+            || (/^\s*\/\//m.test(text) && !/^\s*#/m.test(text));
+        const prefix = preferDoubleSlash ? '// ' : '# ';
+        const minIndent = nonEmpty.reduce((min, line) => {
+            const m = line.match(/^[ \t]*/);
+            return Math.min(min, m ? m[0].length : 0);
+        }, Infinity);
+        const indentPos = Number.isFinite(minIndent) ? minIndent : 0;
+        updatedLines = blockLines.map(line => line.trim() ? `${line.slice(0, indentPos)}${prefix}${line.slice(indentPos)}` : line);
+    }
+
+    const updatedBlock = updatedLines.join('\n');
+    const collapsed = mainRange.empty && blockLines.length === 1;
+    const delta = updatedBlock.length - block.length;
+    const nextAnchor = collapsed ? Math.max(startLine.from, mainRange.from + delta) : startLine.from;
+    const nextHead = collapsed ? nextAnchor : (startLine.from + updatedBlock.length);
+
+    view.dispatch({
+        changes: { from: startLine.from, to: endLine.to, insert: updatedBlock },
+        selection: EditorSelection.range(nextAnchor, nextHead)
+    });
+    view.focus();
+    return true;
+}
+
+function runTransactionBlockComment(view) {
+    const { state } = view;
+    const text = state.doc.toString();
+    if (!text) {
+        view.dispatch({
+            changes: { from: 0, to: 0, insert: '/*\n\n*/' },
+            selection: EditorSelection.cursor(3)
+        });
+        view.focus();
+        return true;
+    }
+
+    const mainRange = state.selection.main;
+    let startLine = state.doc.lineAt(mainRange.from);
+    const effTo = (mainRange.to > mainRange.from && state.doc.sliceString(mainRange.to - 1, mainRange.to) === '\n')
+        ? mainRange.to - 1
+        : mainRange.to;
+    let endLine = state.doc.lineAt(effTo);
+
+    const selectedText = state.doc.sliceString(mainRange.from, mainRange.to);
+    const isInlinePartial = !mainRange.empty
+        && !selectedText.includes('\n')
+        && (mainRange.from > startLine.from || mainRange.to < endLine.to);
+
+    if (isInlinePartial) {
+        const trimmed = selectedText.trim();
+        const replacement = (trimmed.startsWith('/*') && trimmed.endsWith('*/') && trimmed.length >= 4)
+            ? selectedText.replace(/^(\s*)\/\*\s?/, '$1').replace(/\s?\*\/(\s*)$/, '$1')
+            : `/* ${selectedText} */`;
+        view.dispatch({
+            changes: { from: mainRange.from, to: mainRange.to, insert: replacement },
+            selection: EditorSelection.range(mainRange.from, mainRange.from + replacement.length)
+        });
+        view.focus();
+        return true;
+    }
+
+    if (startLine.number > 1 && endLine.number < state.doc.lines) {
+        const prevLine = state.doc.line(startLine.number - 1);
+        const nextLine = state.doc.line(endLine.number + 1);
+        if (prevLine.text.trim() === '/*' && nextLine.text.trim() === '*/') {
+            startLine = prevLine;
+            endLine = nextLine;
+        }
+    }
+
+    const block = state.doc.sliceString(startLine.from, endLine.to);
+    const trimmedBlock = block.trim();
+    let updatedBlock;
+
+    if (trimmedBlock.startsWith('/*') && trimmedBlock.endsWith('*/') && trimmedBlock.length >= 4) {
+        updatedBlock = block
+            .replace(/^(\s*)\/\*[ \t]*\r?\n?/, '$1')
+            .replace(/\r?\n?[ \t]*\*\/(\s*)$/, '$1');
+        if (updatedBlock === block) {
+            updatedBlock = block.replace(/\/\*\s?/, '').replace(/\s?\*\//, '');
+        }
+    } else {
+        updatedBlock = `/*\n${block}\n*/`;
+    }
+
+    view.dispatch({
+        changes: { from: startLine.from, to: endLine.to, insert: updatedBlock },
+        selection: EditorSelection.range(startLine.from, startLine.from + updatedBlock.length)
+    });
+    view.focus();
+    return true;
+}
+
+const registry = new Map();
+
+function isDarkActive() {
+    return typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+}
+
+function syncTextareaFromCm(textarea, nextValue, entry) {
+    if (textarea.value === nextValue) return;
+    entry.syncingFromCm = true;
+    textarea.value = nextValue;
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    textarea.dispatchEvent(new Event('change', { bubbles: true }));
+    entry.syncingFromCm = false;
+}
+
+function mountEditorContainer(container) {
+    const targetId = container.getAttribute('data-cm-target');
+    if (!targetId || registry.has(targetId)) return;
+
+    const textarea = document.getElementById(targetId);
+    if (!textarea) return;
+
+    const mode = container.getAttribute('data-xuker-cm') || 'mixed';
+    const initialConfigType = container.getAttribute('data-cm-config-type') || 'singbox';
+    const placeholderText = textarea.getAttribute('placeholder') || '';
+
+    const langCompartment = new Compartment();
+    const themeCompartment = new Compartment();
+
+    const entry = {
+        id: targetId,
+        mode,
+        configType: initialConfigType,
+        container,
+        textarea,
+        langCompartment,
+        themeCompartment,
+        view: null,
+        syncingFromCm: false
+    };
+
+    const customCommentKeymap = keymap.of([
+        {
+            key: 'Mod-/',
+            run: (view) => runTransactionLineComment(view, resolveDefaultLinePrefix(entry.mode, entry.configType))
+        },
+        {
+            key: 'Shift-Alt-a',
+            run: (view) => runTransactionBlockComment(view)
+        },
+        {
+            key: 'Mod-Shift-/',
+            run: (view) => runTransactionBlockComment(view)
+        }
+    ]);
+
+    const state = EditorState.create({
+        doc: textarea.value || '',
+        extensions: [
+            lineNumbers(),
+            highlightActiveLineGutter(),
+            highlightSpecialChars(),
+            history(),
+            foldGutter({ openText: '▾', closedText: '▸' }),
+            xukerFoldExtension,
+            drawSelection(),
+            dropCursor(),
+            EditorState.allowMultipleSelections.of(true),
+            indentOnInput(),
+            bracketMatching(),
+            rectangularSelection(),
+            crosshairCursor(),
+            highlightActiveLine(),
+            highlightSelectionMatches(),
+            EditorView.lineWrapping,
+            placeholderText ? cmPlaceholder(placeholderText) : [],
+            customCommentKeymap,
+            keymap.of([
+                ...defaultKeymap,
+                ...historyKeymap,
+                ...foldKeymap,
+                ...searchKeymap,
+                indentWithTab
+            ]),
+            langCompartment.of(resolveLanguageExtension(mode, initialConfigType)),
+            themeCompartment.of(buildThemeExtension(isDarkActive())),
+            EditorView.updateListener.of((update) => {
+                if (update.docChanged) {
+                    syncTextareaFromCm(textarea, update.state.doc.toString(), entry);
+                }
+            })
+        ]
+    });
+
+    const mountPoint = container.querySelector('[data-cm-mount]') || container;
+    const view = new EditorView({
+        state,
+        parent: mountPoint
+    });
+    entry.view = view;
+
+    // Hide fallback textarea visually while keeping it in DOM for Alpine x-model & form accessibility
+    if (textarea.hasAttribute('required')) {
+        textarea.dataset.cmRequired = 'true';
+        textarea.removeAttribute('required');
+    }
+    textarea.classList.add('sr-only');
+    textarea.setAttribute('tabindex', '-1');
+    textarea.setAttribute('aria-hidden', 'true');
+    mountPoint.classList.remove('hidden');
+
+    registry.set(targetId, entry);
+
+    // Sync any initial value Alpine populates right after mount
+    const syncExternalValue = (addToHistory = false) => {
+        if (entry.syncingFromCm) return;
+        const currentDoc = entry.view.state.doc.toString();
+        const domVal = textarea.value || '';
+        if (domVal !== currentDoc) {
+            entry.view.dispatch({
+                changes: { from: 0, to: currentDoc.length, insert: domVal },
+                annotations: addToHistory ? [] : [Transaction.addToHistory.of(false)]
+            });
+        }
+    };
+
+    // Observe external Alpine x-model updates via polling-free event + microtask check
+    textarea.addEventListener('xuker:sync', (e) => {
+        syncExternalValue(Boolean(e?.detail?.addToHistory));
+    });
+
+    // Intercept programmatic `.value = ...` assignments initiated by Alpine's x-model
+    const proto = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+    if (proto && proto.get && proto.set) {
+        Object.defineProperty(textarea, 'value', {
+            configurable: true,
+            get() {
+                return proto.get.call(this);
+            },
+            set(next) {
+                proto.set.call(this, next);
+                if (!entry.syncingFromCm) {
+                    const normalized = String(next ?? '');
+                    const currentDoc = entry.view.state.doc.toString();
+                    if (normalized !== currentDoc) {
+                        entry.view.dispatch({
+                            changes: { from: 0, to: currentDoc.length, insert: normalized }
+                        });
+                    }
+                }
+            }
+        });
+    }
+
+    // Re-measure when parent hidden container (drawer / tab) becomes visible
+    if (typeof IntersectionObserver === 'function') {
+        const io = new IntersectionObserver((entries) => {
+            for (const item of entries) {
+                if (item.isIntersecting) {
+                    entry.view.requestMeasure();
+                }
+            }
+        });
+        io.observe(container);
+    }
+}
+
+function mountAllEditors() {
+    if (typeof document === 'undefined') return;
+    const nodes = document.querySelectorAll('[data-xuker-cm]');
+    nodes.forEach(mountEditorContainer);
+}
+
+function refreshAllThemes() {
+    const dark = isDarkActive();
+    for (const entry of registry.values()) {
+        entry.view.dispatch({
+            effects: entry.themeCompartment.reconfigure(buildThemeExtension(dark))
+        });
+    }
+}
+
+const XukerEditor = {
+    mountAll: mountAllEditors,
+
+    has(id) {
+        return registry.has(id);
+    },
+
+    getView(id) {
+        return registry.get(id)?.view || null;
+    },
+
+    setValue(id, nextText, options = {}) {
+        const entry = registry.get(id);
+        const normalized = String(nextText ?? '');
+        if (!entry) return false;
+        const current = entry.view.state.doc.toString();
+        if (current === normalized) return true;
+        const addToHistory = options.addToHistory !== false;
+        entry.view.dispatch({
+            changes: { from: 0, to: current.length, insert: normalized },
+            annotations: addToHistory ? [] : [Transaction.addToHistory.of(false)]
+        });
+        if (options.focus) {
+            entry.view.focus();
+        }
+        return true;
+    },
+
+    toggleLineComment(id, explicitPrefix = '') {
+        const entry = registry.get(id);
+        if (!entry) return false;
+        const prefix = explicitPrefix || resolveDefaultLinePrefix(entry.mode, entry.configType);
+        return runTransactionLineComment(entry.view, prefix);
+    },
+
+    toggleBlockComment(id) {
+        const entry = registry.get(id);
+        if (!entry) return false;
+        return runTransactionBlockComment(entry.view);
+    },
+
+    setConfigType(id, configType) {
+        const entry = registry.get(id);
+        if (!entry) return false;
+        entry.configType = configType || 'singbox';
+        entry.view.dispatch({
+            effects: entry.langCompartment.reconfigure(resolveLanguageExtension(entry.mode, entry.configType))
+        });
+        return true;
+    },
+
+    jumpToLine(id, startLineNumber, endLineNumber = startLineNumber) {
+        const entry = registry.get(id);
+        if (!entry) return false;
+        const { state } = entry.view;
+        const safeStart = Math.max(1, Math.min(state.doc.lines, Number(startLineNumber) || 1));
+        const safeEnd = Math.max(safeStart, Math.min(state.doc.lines, Number(endLineNumber) || safeStart));
+        const fromPos = state.doc.line(safeStart).from;
+        const toPos = state.doc.line(safeEnd).to;
+        entry.view.dispatch({
+            selection: EditorSelection.range(fromPos, toPos),
+            effects: EditorView.scrollIntoView(fromPos, { y: 'center' })
+        });
+        entry.view.focus();
+        return true;
+    }
+};
+
+export {
+    xukerMixedLanguage,
+    xukerExcludeLanguage,
+    xukerJsoncLanguage,
+    xukerSurgeOrYamlLanguage,
+    xukerFoldExtension,
+    XukerEditor
+};
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    window.XukerEditor = XukerEditor;
+
+    const boot = () => {
+        mountAllEditors();
+
+        // Watch `<html class="dark">` toggles and dynamically added editors
+        const htmlObserver = new MutationObserver(() => refreshAllThemes());
+        htmlObserver.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['class']
+        });
+
+        // Re-sync right after Alpine finishes x-inithydration
+        setTimeout(() => {
+            mountAllEditors();
+            for (const entry of registry.values()) {
+                const domVal = entry.textarea.value || '';
+                const cmVal = entry.view.state.doc.toString();
+                if (domVal !== cmVal) {
+                    entry.view.dispatch({
+                        changes: { from: 0, to: cmVal.length, insert: domVal },
+                        annotations: [Transaction.addToHistory.of(false)]
+                    });
+                }
+            }
+        }, 0);
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
+    }
+    document.addEventListener('alpine:initialized', mountAllEditors);
+}

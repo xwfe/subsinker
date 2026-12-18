@@ -9,7 +9,7 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
 
     return (
         <nav class="fixed top-0 inset-x-0 h-14 bg-white/75 dark:bg-[#090d16]/75 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 z-50">
-            <div class="max-w-4xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between">
+            <div class="max-w-5xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between">
                 <a href="/" class="flex items-center gap-2.5 text-sm font-semibold text-slate-900 dark:text-white hover:opacity-85 transition-opacity">
                     <span class="w-7 h-7 rounded-lg bg-slate-900 dark:bg-white/10 border border-slate-800 dark:border-white/10 flex items-center justify-center shadow-sm">
                         <img src="/favicon.ico" alt={`${APP_NAME} logo`} class="w-4 h-4" />
