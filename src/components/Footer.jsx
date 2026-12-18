@@ -9,7 +9,7 @@ export const Footer = ({ t, lang = 'zh-CN' } = {}) => {
 
     return (
         <footer class="mt-auto py-6 border-t border-slate-200/70 dark:border-slate-800/80">
-            <div class="max-w-4xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400 dark:text-slate-500">
+            <div class="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400 dark:text-slate-500">
                 <div class="flex items-center gap-2.5">
                     <span>© {currentYear} {APP_NAME}</span>
                     <span class="text-slate-300 dark:text-slate-700">·</span>
@@ -29,19 +29,21 @@ export const Footer = ({ t, lang = 'zh-CN' } = {}) => {
                         href={DOCS_URL}
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="hover:text-slate-700 dark:hover:text-slate-300 transition-colors"
+                        class="hover:text-slate-700 dark:hover:text-slate-300 transition-colors flex items-center gap-1.5"
                         aria-label={docsLabel}
                     >
-                        {docsLabel}
+                        <i class="fas fa-book-open text-[11px] opacity-75"></i>
+                        <span>{docsLabel}</span>
                     </a>
                     <a
                         href={GITHUB_REPO}
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="hover:text-slate-700 dark:hover:text-slate-300 transition-colors"
+                        class="hover:text-slate-700 dark:hover:text-slate-300 transition-colors flex items-center gap-1.5"
                         aria-label="GitHub"
                     >
-                        GitHub
+                        <i class="fab fa-github text-xs opacity-80"></i>
+                        <span>GitHub</span>
                     </a>
                 </div>
             </div>

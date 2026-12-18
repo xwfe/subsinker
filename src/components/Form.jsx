@@ -94,7 +94,7 @@ export const Form = (props) => {
         </div>
       </div>
 
-      {/* Compact Workbench Header + Global Workspace Utilities (Independent of Form Steps) */}
+      {/* Compact Workbench Header + Global Operation Snapshots Utility */}
       <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2 mb-1.5">
@@ -119,7 +119,7 @@ export const Form = (props) => {
           </div>
         </div>
 
-        {/* Global Workspace Utilities: Accessible immediately anytime without configuring form settings */}
+        {/* Global Workspace Utility: Operation Snapshots */}
         <div class="flex items-center gap-2 shrink-0">
           <button
             type="button"
@@ -128,7 +128,7 @@ export const Form = (props) => {
             x-bind:class="activeSnapshot
               ? 'border-amber-400 dark:border-amber-600 text-amber-800 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/50'
               : 'bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 border-slate-200/90 dark:border-slate-700/80 hover:bg-slate-50 dark:hover:bg-slate-800/70'"
-            title={isEn ? 'View or restore historical operation snapshots' : '查看或一键还原历史转换快照与本机预览记录'}
+            title={isEn ? 'View or restore historical operation snapshots' : '查看或一键还原历史订阅快照与本机体检记录'}
           >
             <i class="fas fa-clock-rotate-left text-[11px]"></i>
             <span>{isEn ? 'Snapshots' : '操作快照'}</span>
@@ -138,19 +138,6 @@ export const Form = (props) => {
               class="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
               x-text="getTotalSnapshotCount()"
             ></span>
-          </button>
-
-          <button
-            type="button"
-            x-on:click="localClashModalOpen = true"
-            class="px-3 py-2 bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700/80 rounded-xl text-xs font-medium hover:bg-primary-50 dark:hover:bg-primary-950/40 hover:border-primary-300 dark:hover:border-primary-800 transition-colors flex items-center gap-1.5 shadow-2xs"
-            title={isEn ? 'Connect or push profile directly to local Clash / Mihomo' : '直连本地 Clash / Mihomo 客户端热加载或实测节点死活'}
-          >
-            <span
-              class="w-2 h-2 rounded-full"
-              x-bind:class="localClashConnected ? 'bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.2)]' : 'bg-slate-300 dark:bg-slate-600'"
-            ></span>
-            <span>{isEn ? 'Local Clash' : '本地 Clash'}</span>
           </button>
         </div>
       </header>
@@ -179,7 +166,7 @@ export const Form = (props) => {
                 <span
                   class="px-2 py-0.5 rounded-md text-[11px] font-medium border"
                   x-bind:class="activeSnapshot?.scope === 'synced' ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'"
-                  x-text="activeSnapshot?.scope === 'synced' ? '云端同步 · 转换快照' : (activeSnapshot?.kind === 'convert' ? '本机 · 转换快照' : '本机 · 预览记录')"
+                  x-text="activeSnapshot?.scope === 'synced' ? '云端同步 · 订阅快照' : (activeSnapshot?.kind === 'convert' ? '本机 · 订阅快照' : '本机 · 体检记录')"
                 ></span>
                 <span
                   x-show="activeSnapshot?.dirty"
@@ -222,7 +209,7 @@ export const Form = (props) => {
       </div>
 
       <form novalidate {...{'x-on:submit.prevent': 'handleFormSubmit()'}} class="space-y-4">
-        {/* Zone 1: Unified "Paste & Go" Primary Workbench Card (Input + Mode + Immediate Actions) */}
+        {/* Zone 1: Unified "Paste & Go" Primary Workbench Card (18-Line Editor + Mode + Immediate Actions) */}
         <section
           id="primary-workbench-card"
           class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 sm:p-5 transition-all"
@@ -231,10 +218,11 @@ export const Form = (props) => {
           <TextareaWithActions
             id="input"
             name="input"
+            rows={18}
             label={t('shareUrls')}
             variant="mono"
             cmMode="mixed"
-            textareaClass="h-[208px] sm:h-[228px] min-h-[164px]"
+            textareaClass="h-[402px] min-h-[402px]"
             textareaAttrs={{
               'x-on:keydown': "handleEditorKeydown($event, 'input', 'input')"
             }}
@@ -360,7 +348,7 @@ export const Form = (props) => {
             </div>
           </TextareaWithActions>
 
-          {/* Integrated Mode Selector + Immediate Primary Execution Footer (No Intermediate Settings Required) */}
+          {/* Integrated Mode Selector + Primary Execution Footer */}
           <div class="mt-3.5 pt-3.5 border-t border-slate-200/70 dark:border-slate-800/80 space-y-3">
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div class="flex flex-col sm:flex-row sm:items-center gap-2.5 min-w-0">
@@ -404,15 +392,16 @@ export const Form = (props) => {
               </div>
 
               <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                {/* Danger-Red Full Reset Button (Clears all inputs & custom configurations) */}
                 <button
                   type="button"
                   x-cloak
-                  x-show="input || generatedLinks || previewData || excludeNodes"
+                  x-show="hasResettableState()"
                   x-on:click="clearAll()"
-                  class="py-2.5 px-3 bg-slate-50 dark:bg-slate-900/70 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80 rounded-xl text-xs font-medium hover:text-red-600 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-900/50 transition-colors flex items-center justify-center gap-1.5"
-                  title={t('clear')}
+                  class="py-2.5 px-3.5 bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/80 rounded-xl text-xs sm:text-sm font-semibold hover:bg-red-600 hover:text-white dark:hover:bg-red-600 dark:hover:text-white hover:border-red-600 transition-colors flex items-center justify-center gap-1.5"
+                  title={isEn ? 'Reset and clear all input sources and custom configurations' : '重置并清空所有输入源与自定义配置'}
                 >
-                  <i class="fas fa-rotate-left text-[11px]"></i>
+                  <i class="fas fa-trash-can text-xs"></i>
                   <span>{isEn ? 'Reset' : '重置'}</span>
                 </button>
 
@@ -422,7 +411,7 @@ export const Form = (props) => {
                   x-bind:disabled="previewLoading || !input.trim()"
                   class="flex-1 sm:flex-initial py-2.5 px-4 bg-white dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700 rounded-xl text-xs sm:text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
                 >
-                  <i class="fas text-xs" x-bind:class="previewLoading ? 'fa-spinner fa-spin' : 'fa-magnifying-glass-chart'"></i>
+                  <i class="fas text-xs" x-bind:class="previewLoading ? 'fa-spinner fa-spin' : 'fa-heart-pulse'"></i>
                   <span x-text={`previewLoading ? '${t('previewingNodes')}' : '${t('previewNodes')}'`}>{t('previewNodes')}</span>
                 </button>
 
@@ -449,7 +438,7 @@ export const Form = (props) => {
           </div>
         </section>
 
-        {/* Zone 2: Immediate Output & Diagnostics Dock (Appears Right Below Input — Zero Bottom Scrolling) */}
+        {/* Zone 2: Unified Output & Diagnostics Dock (Subscription Links + Integrated Local Clash | Node Health Check) */}
         <div
           id="workbench-output"
           x-cloak
@@ -459,21 +448,19 @@ export const Form = (props) => {
           x-transition:enter-end="opacity-100 translate-y-0"
           class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-primary-200/80 dark:border-primary-800/70 ring-1 ring-primary-500/10 shadow-sm overflow-hidden"
         >
-          {/* Unified Tab Bar when BOTH Subscription Links and Node Preview are active */}
-          <div
-            x-show="generatedLinks && previewData"
-            class="px-4 sm:px-5 pt-2.5 bg-slate-50/80 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2"
-          >
+          {/* Always-Visible Unified Output Tab Bar (Eliminates Duplicate Action Buttons Inside Sub-Panels) */}
+          <div class="px-4 sm:px-5 pt-2.5 bg-slate-50/80 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-1">
               <button
                 type="button"
-                x-on:click="outputTab = 'links'"
+                x-on:click="switchOutputTab('links')"
+                x-bind:disabled="loading"
                 x-bind:class="getActiveOutputTab() === 'links'
                   ? 'border-primary-500 text-primary-600 dark:text-primary-400 font-semibold bg-white dark:bg-[#111726]'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'"
-                class="px-3.5 py-2 text-xs rounded-t-xl border-b-2 transition-colors flex items-center gap-2 -mb-px"
+                class="px-3.5 py-2 text-xs rounded-t-xl border-b-2 transition-colors flex items-center gap-2 -mb-px disabled:opacity-60"
               >
-                <i class="fas fa-link text-[11px]"></i>
+                <i class="fas text-[11px]" x-bind:class="loading ? 'fa-spinner fa-spin' : 'fa-link'"></i>
                 <span>{t('subscriptionLinks')}</span>
                 <span
                   x-show="linksStale"
@@ -485,15 +472,17 @@ export const Form = (props) => {
 
               <button
                 type="button"
-                x-on:click="outputTab = 'preview'"
+                x-on:click="switchOutputTab('preview')"
+                x-bind:disabled="previewLoading"
                 x-bind:class="getActiveOutputTab() === 'preview'
                   ? 'border-primary-500 text-primary-600 dark:text-primary-400 font-semibold bg-white dark:bg-[#111726]'
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'"
-                class="px-3.5 py-2 text-xs rounded-t-xl border-b-2 transition-colors flex items-center gap-2 -mb-px"
+                class="px-3.5 py-2 text-xs rounded-t-xl border-b-2 transition-colors flex items-center gap-2 -mb-px disabled:opacity-60"
               >
-                <i class="fas fa-network-wired text-[11px]"></i>
-                <span>节点体检与清理</span>
+                <i class="fas text-[11px]" x-bind:class="previewLoading ? 'fa-spinner fa-spin' : 'fa-heart-pulse'"></i>
+                <span>{t('previewNodes')}</span>
                 <span
+                  x-show="previewData"
                   class="px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
                   x-text="(previewData?.nodeCount || 0) + ' 节点'"
                 ></span>
@@ -507,14 +496,16 @@ export const Form = (props) => {
 
             <button
               type="button"
-              x-on:click="generatedLinks = null; shortenedLinks = null; linksStale = false; previewData = null"
-              class="mb-1.5 px-2 py-1 rounded-lg text-[11px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+              x-on:click="generatedLinks = null; shortenedLinks = null; linksStale = false; previewData = null; localClashOpen = false"
+              class="mb-1.5 px-2.5 py-1 rounded-lg text-[11px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors flex items-center gap-1"
+              aria-label={isEn ? 'Close output dock' : '收起输出面板'}
             >
-              收起结果面板
+              <i class="fas fa-times text-[10px]"></i>
+              <span>{isEn ? 'Collapse' : '收起面板'}</span>
             </button>
           </div>
 
-          {/* Panel A: Subscription Links & Fixed Short Link Publishing */}
+          {/* Panel A: Subscription Links + Integrated Local Clash Client & API Hub */}
           <section
             id="subscription-results"
             x-show="generatedLinks && getActiveOutputTab() === 'links'"
@@ -529,7 +520,7 @@ export const Form = (props) => {
             >
               <div class="flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200 font-medium">
                 <i class="fas fa-rotate text-amber-500 text-xs"></i>
-                <span>下方过滤或分流配置已修改，当前链接尚未包含最新改动。</span>
+                <span>下方过滤或分流配置已修改，当前订阅链接尚未包含最新改动。</span>
               </div>
               <button
                 type="button"
@@ -538,12 +529,12 @@ export const Form = (props) => {
                 class="px-3 py-1 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition-colors flex items-center gap-1.5 shrink-0"
               >
                 <i class="fas fa-bolt text-[10px]"></i>
-                <span>立即刷新订阅链接</span>
+                <span>立即刷新订阅</span>
               </button>
             </div>
 
             {/* Header */}
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-200/70 dark:border-slate-800">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-slate-800">
               <div class="flex items-center gap-2.5">
                 <span class="w-7 h-7 rounded-lg bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 border border-primary-200/60 dark:border-primary-800/50 flex items-center justify-center shrink-0">
                   <i class="fas fa-link text-xs"></i>
@@ -558,31 +549,9 @@ export const Form = (props) => {
                     ></span>
                   </h2>
                   <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    生成固定短链后，后续增删节点保留同一代码重新发布即可原址更新，无需修改客户端订阅地址。
+                    生成固定短链后，相同订阅链接自动复用已有短码不重复占用空间；后续增删节点保留同一短码重新发布即可原址更新。
                   </p>
                 </div>
-              </div>
-
-              <div class="flex items-center gap-2 self-end sm:self-center shrink-0">
-                <button
-                  type="button"
-                  x-show="!previewData && input.trim()"
-                  x-on:click="previewNodes()"
-                  x-bind:disabled="previewLoading"
-                  class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5"
-                >
-                  <i class="fas text-[10px]" x-bind:class="previewLoading ? 'fa-spinner fa-spin' : 'fa-magnifying-glass-chart'"></i>
-                  <span>节点体检</span>
-                </button>
-                <button
-                  type="button"
-                  x-show="!previewData"
-                  x-on:click="generatedLinks = null; shortenedLinks = null; linksStale = false"
-                  class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  aria-label="收起订阅结果"
-                >
-                  <i class="fas fa-times text-xs"></i>
-                </button>
               </div>
             </div>
 
@@ -593,7 +562,7 @@ export const Form = (props) => {
                 <input
                   type="text"
                   x-model="customShortCode"
-                  placeholder="留空自动生成随机安全短码（私有模式须 24–128 位）"
+                  placeholder="留空自动生成或复用随机安全短码（私有模式须 24–128 位）"
                   class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
                 />
                 <button
@@ -619,14 +588,14 @@ export const Form = (props) => {
               </button>
             </div>
 
-            {/* Compact 2-Column Responsive Grid for 4-Target Links */}
+            {/* Compact 2-Column Responsive Grid for 4-Target Links (Clash Card Integrates Local Clash Wake-up & API Push) */}
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
               {LINK_FIELDS.map((field) => (
                 <div
                   key={field.key}
                   x-show={`generatedLinks?.${field.key}`}
-                  x-bind:class={field.key === 'clash' ? "clashMode !== 'standard' ? 'lg:col-span-2' : ''" : undefined}
-                  class="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-[#0c111d]/70 space-y-2"
+                  x-bind:class={field.key === 'clash' ? "(clashMode !== 'standard' || localClashOpen) ? 'lg:col-span-2' : ''" : undefined}
+                  class="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-[#0c111d]/70 space-y-2.5"
                 >
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex items-center gap-2">
@@ -664,10 +633,21 @@ export const Form = (props) => {
                           type="button"
                           x-on:click={`importToClient('${field.key}')`}
                           class="px-2.5 py-1 rounded-md text-xs font-medium bg-primary-600 hover:bg-primary-500 text-white transition-colors inline-flex items-center gap-1"
-                          title="一键唤起本地客户端导入（自动短链防截断）"
+                          title={field.key === 'clash' ? '一键唤起 Clash Party / Clash Verge 导入远程订阅（自动短链防截断）' : '一键唤起本地客户端导入（自动短链防截断）'}
                         >
                           <i class="fas fa-bolt text-[10px]"></i>
                           <span>{field.key === 'clash' ? '导入 Clash' : '一键导入'}</span>
+                        </button>
+                      ) : null}
+
+                      {field.key === 'clash' ? (
+                        <button
+                          type="button"
+                          x-on:click="importToClient('clash', 'mihomo')"
+                          class="px-2 py-1 rounded-md text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1"
+                          title="一键唤起 Mihomo Party 导入订阅"
+                        >
+                          <span>Mihomo</span>
                         </button>
                       ) : null}
 
@@ -685,12 +665,18 @@ export const Form = (props) => {
                       {field.key === 'clash' ? (
                         <button
                           type="button"
-                          x-on:click="localClashModalOpen = true"
-                          class="px-2 py-1 rounded-md text-xs font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60 hover:bg-emerald-100 transition-colors inline-flex items-center gap-1"
-                          title="直连本地 Clash / Mihomo 控制接口推送热加载"
+                          x-on:click="localClashOpen = !localClashOpen"
+                          x-bind:class="localClashOpen
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-800/60 hover:bg-emerald-100'"
+                          class="px-2.5 py-1 rounded-md text-xs font-medium border transition-colors inline-flex items-center gap-1.5"
+                          title="展开本地 Clash / Mihomo 控制接口：支持直推内核热加载与实测节点死活"
                         >
-                          <i class="fas fa-plug text-[10px]"></i>
-                          <span class="hidden sm:inline">直连</span>
+                          <span
+                            class="w-1.5 h-1.5 rounded-full"
+                            x-bind:class="localClashConnected ? (localClashOpen ? 'bg-white' : 'bg-emerald-500') : (localClashOpen ? 'bg-emerald-200' : 'bg-slate-400')"
+                          ></span>
+                          <span>本地内核</span>
                         </button>
                       ) : null}
 
@@ -699,7 +685,7 @@ export const Form = (props) => {
                         target="_blank"
                         rel="noopener noreferrer"
                         class="px-2 py-1 rounded-md text-xs bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                        title="预览 / 下载配置"
+                        title="在新窗口打开 / 下载配置"
                       >
                         <i class="fas fa-arrow-up-right-from-square text-[11px]"></i>
                       </a>
@@ -714,12 +700,105 @@ export const Form = (props) => {
                     class="w-full px-3 py-1.5 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#090d16] font-mono text-xs focus:outline-none focus:border-primary-500 transition-colors"
                     x-bind:class="shortenedLinks ? 'text-primary-600 dark:text-primary-400 font-medium' : 'text-slate-600 dark:text-slate-400'"
                   />
+
+                  {/* Merged Inline Local Clash / Mihomo External Controller Hub inside Clash Card */}
+                  {field.key === 'clash' ? (
+                    <div
+                      id="inline-local-clash-panel"
+                      x-cloak
+                      x-show="localClashOpen"
+                      class="pt-2.5 mt-1 border-t border-slate-200/80 dark:border-slate-800/90 space-y-2.5"
+                    >
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                          <i class="fas fa-plug text-emerald-500 text-[11px]"></i>
+                          <span>直连本地 Clash / Mihomo 控制接口（API 热加载与节点测活）</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                          <span
+                            x-show="localClashStatusText"
+                            class="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[260px]"
+                            x-text="localClashStatusText"
+                          ></span>
+                          <span
+                            class="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                            x-bind:class="localClashConnected ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60' : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500'"
+                            x-text="localClashConnected ? '已连接' : '未连接'"
+                          ></span>
+                        </div>
+                      </div>
+
+                      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                        <div class="sm:col-span-6 flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            x-model="localClashApiUrl"
+                            placeholder="http://127.0.0.1:9090"
+                            class="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                          />
+                          <button
+                            type="button"
+                            x-on:click="localClashApiUrl = 'http://127.0.0.1:9090'"
+                            class="px-2 py-1.5 rounded-lg text-[11px] font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-primary-600 shrink-0"
+                            title="填入默认 9090 控制端口"
+                          >
+                            :9090
+                          </button>
+                          <button
+                            type="button"
+                            x-on:click="localClashApiUrl = 'http://127.0.0.1:9097'"
+                            class="px-2 py-1.5 rounded-lg text-[11px] font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-primary-600 shrink-0"
+                            title="填入 Clash Party / Verge 常用 9097 控制端口"
+                          >
+                            :9097
+                          </button>
+                        </div>
+
+                        <div class="sm:col-span-6 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+                          <input
+                            type="password"
+                            x-model="localClashSecret"
+                            placeholder={isEn ? 'Secret (optional)' : '访问密钥 Secret（可选）'}
+                            class="flex-1 min-w-[120px] px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                          />
+                          <button
+                            type="button"
+                            x-on:click="connectLocalClash()"
+                            x-bind:disabled="localClashConnecting"
+                            class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 transition-colors whitespace-nowrap"
+                          >
+                            <span x-text="localClashConnecting ? '连接中…' : '测试连接'"></span>
+                          </button>
+                          <button
+                            type="button"
+                            x-on:click="pushConfigToLocalClash()"
+                            x-bind:disabled="localClashPushing || !input.trim()"
+                            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors disabled:opacity-50 whitespace-nowrap"
+                          >
+                            <span x-text="localClashPushing ? '推送中…' : '直推内核热加载'"></span>
+                          </button>
+                          <button
+                            type="button"
+                            x-on:click="probeNodesViaLocalClash()"
+                            x-bind:disabled="localClashProbing || !input.trim()"
+                            class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100 transition-colors disabled:opacity-50 whitespace-nowrap"
+                          >
+                            <span x-text="localClashProbing ? '测活中…' : '实测节点死活'"></span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                        提示：配合本地 <code class="font-mono">smart.js</code> 覆写链持久化使用时，推荐直接点击上方「导入 Clash / Mihomo / FlClash」添加远程固定短链；临时调试或本机批量测活可直连外部控制接口（如 <code class="font-mono">127.0.0.1:9090</code> / <code class="font-mono">:9097</code>）。
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>
           </section>
 
-          {/* Panel B: Multi-Protocol Merged Node Preview & Diagnostics */}
+          {/* Panel B: Multi-Protocol Node Health Check & Source Diagnostics */}
           <section
             id="node-preview-panel"
             x-show="previewData && getActiveOutputTab() === 'preview'"
@@ -728,11 +807,11 @@ export const Form = (props) => {
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-2.5">
                 <span class="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60 flex items-center justify-center">
-                  <i class="fas fa-network-wired text-xs"></i>
+                  <i class="fas fa-heart-pulse text-xs"></i>
                 </span>
                 <div>
                   <h3 class="text-sm font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
-                    <span>节点合并概览与源体检</span>
+                    <span>节点体检与源健康诊断</span>
                     <span class="px-2 py-0.5 rounded-full text-xs font-mono tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200" x-text="(previewData?.nodeCount || 0) + ' 个有效节点'"></span>
                     <span
                       x-show="getRemovableProblemSources().length > 0"
@@ -762,17 +841,26 @@ export const Form = (props) => {
                   <i class="fas fa-trash-can text-[11px]"></i>
                   <span x-text="'剔除实测死节点 (' + getDeadRemovableNodes().length + ')'"></span>
                 </button>
-                <button
-                  type="button"
-                  x-show="previewData?.nodes?.length > 0"
-                  x-on:click="probeNodesViaLocalClash()"
-                  x-bind:disabled="localClashProbing"
-                  class="px-2.5 py-1 rounded-lg text-xs font-medium bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100 transition-colors flex items-center gap-1.5 disabled:opacity-50"
-                  title="通过本机运行中的 Clash / Mihomo 外部控制接口对各节点发起真实握手延迟探测"
-                >
-                  <i class="fas text-[10px]" x-bind:class="localClashProbing ? 'fa-spinner fa-spin' : 'fa-heart-pulse'"></i>
-                  <span x-text="localClashProbing ? '本机测活中…' : '本机 Clash 测活'"></span>
-                </button>
+                <div x-show="previewData?.nodes?.length > 0" class="inline-flex items-center rounded-lg border border-primary-200/70 dark:border-primary-800/60 overflow-hidden">
+                  <button
+                    type="button"
+                    x-on:click="probeNodesViaLocalClash()"
+                    x-bind:disabled="localClashProbing"
+                    class="px-2.5 py-1 text-xs font-medium bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 hover:bg-primary-100 transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                    title="通过本机运行中的 Clash / Mihomo 外部控制接口对各节点发起真实握手延迟探测"
+                  >
+                    <i class="fas text-[10px]" x-bind:class="localClashProbing ? 'fa-spinner fa-spin' : 'fa-heart-pulse'"></i>
+                    <span x-text="localClashProbing ? '本机测活中…' : '本机 Clash 测活'"></span>
+                  </button>
+                  <button
+                    type="button"
+                    x-on:click="previewClashConfigOpen = !previewClashConfigOpen"
+                    class="px-2 py-1 text-xs bg-primary-50/70 dark:bg-primary-950/40 text-primary-600 dark:text-primary-400 border-l border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100 transition-colors"
+                    title="设置本地 Clash 控制接口地址与密钥"
+                  >
+                    <i class="fas fa-sliders text-[10px]"></i>
+                  </button>
+                </div>
                 <button
                   type="button"
                   x-show="previewData?.nodes?.length > 0"
@@ -780,24 +868,46 @@ export const Form = (props) => {
                   class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
                   x-text="showPreviewNodesTable ? '收起节点列表' : '查看节点清单'"
                 ></button>
-                <button
-                  type="button"
-                  x-on:click="submitForm()"
-                  x-bind:disabled="loading || !input.trim()"
-                  class="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500 text-white transition-colors flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  <i class="fas fa-bolt text-[10px]"></i>
-                  <span>生成订阅链接</span>
-                </button>
-                <button
-                  type="button"
-                  x-on:click="previewData = null; if (generatedLinks) outputTab = 'links'"
-                  class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  aria-label={isEn ? 'Close preview' : '关闭预览'}
-                >
-                  <i class="fas fa-times text-xs"></i>
-                </button>
               </div>
+            </div>
+
+            {/* Optional Compact Local Clash Controller Bar when tuning API endpoint directly inside Node Health Check */}
+            <div
+              x-cloak
+              x-show="previewClashConfigOpen"
+              class="p-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs"
+            >
+              <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">本地控制接口:</span>
+              <input
+                type="text"
+                x-model="localClashApiUrl"
+                placeholder="http://127.0.0.1:9090"
+                class="w-44 px-2.5 py-1 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+              />
+              <button type="button" x-on:click="localClashApiUrl = 'http://127.0.0.1:9090'" class="px-1.5 py-1 rounded bg-slate-200/70 dark:bg-slate-800 font-mono text-[11px] hover:text-primary-600">:9090</button>
+              <button type="button" x-on:click="localClashApiUrl = 'http://127.0.0.1:9097'" class="px-1.5 py-1 rounded bg-slate-200/70 dark:bg-slate-800 font-mono text-[11px] hover:text-primary-600">:9097</button>
+              <input
+                type="password"
+                x-model="localClashSecret"
+                placeholder="Secret（可选）"
+                class="w-32 px-2.5 py-1 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+              />
+              <button
+                type="button"
+                x-on:click="connectLocalClash()"
+                x-bind:disabled="localClashConnecting"
+                class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100"
+              >
+                <span x-text="localClashConnecting ? '连接中…' : '测试连接'"></span>
+              </button>
+              <button
+                type="button"
+                x-on:click="pushConfigToLocalClash()"
+                x-bind:disabled="localClashPushing || !input.trim()"
+                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50"
+              >
+                <span x-text="localClashPushing ? '推送中…' : '直推内核热加载'"></span>
+              </button>
             </div>
 
             {/* Per-Source Health & Precision Removal Panel */}
@@ -992,7 +1102,7 @@ export const Form = (props) => {
           </section>
         </div>
 
-        {/* Zone 3: Optional Filtering & Routing Customization (Explicitly Optional — Never Blocks Primary Conversion) */}
+        {/* Zone 3: Optional Filtering & Routing Customization (Explicitly Optional — Single In-Place Apply Button) */}
         <section
           id="optional-settings-card"
           class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-hidden"
@@ -1353,7 +1463,7 @@ export const Form = (props) => {
             </div>
           </div>
 
-          {/* In-Place Apply Footer inside Optional Settings (No need to scroll back to top after tuning rules) */}
+          {/* Single In-Place Apply Footer inside Optional Settings (No Duplicate Preview Button) */}
           <div
             x-cloak
             x-show="(showAdvanced || showExcludeEditor || linksStale) && input && input.trim()"
@@ -1362,28 +1472,18 @@ export const Form = (props) => {
             <span
               class="text-xs"
               x-bind:class="linksStale ? 'text-amber-700 dark:text-amber-300 font-medium' : 'text-slate-500 dark:text-slate-400'"
-              x-text="linksStale ? '配置已变更，点击右侧按钮即可同步刷新上方订阅链接' : '调整完过滤或分流规则后，可在此直接应用并生成订阅链接'"
+              x-text="linksStale ? '配置已变更，点击右侧按钮即可同步刷新上方订阅链接' : '调整完过滤或分流规则后，可在此直接套用并生成订阅'"
             ></span>
-            <div class="flex items-center gap-2">
-              <button
-                type="button"
-                x-on:click="previewNodes()"
-                x-bind:disabled="previewLoading || !input.trim()"
-                class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 transition-colors disabled:opacity-50"
-              >
-                预览过滤结果
-              </button>
-              <button
-                type="button"
-                x-on:click="submitForm()"
-                x-bind:disabled="loading || !input.trim()"
-                class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white transition-colors flex items-center gap-1.5 disabled:opacity-60"
-                x-bind:class="linksStale ? 'bg-amber-600 hover:bg-amber-500' : 'bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500'"
-              >
-                <i class="fas fa-bolt text-[10px]"></i>
-                <span x-text="linksStale ? '套用改动并刷新链接' : '套用配置并生成订阅'"></span>
-              </button>
-            </div>
+            <button
+              type="button"
+              x-on:click="submitForm()"
+              x-bind:disabled="loading || !input.trim()"
+              class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white transition-colors flex items-center gap-1.5 disabled:opacity-60"
+              x-bind:class="linksStale ? 'bg-amber-600 hover:bg-amber-500' : 'bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500'"
+            >
+              <i class="fas fa-bolt text-[10px]"></i>
+              <span x-text="linksStale ? '套用改动并刷新链接' : '套用配置并生成订阅'"></span>
+            </button>
           </div>
         </section>
       </form>
@@ -1465,124 +1565,6 @@ export const Form = (props) => {
         </div>
       </div>
 
-      {/* Local Clash Direct Connection & Push Modal */}
-      <div
-        x-cloak
-        x-show="localClashModalOpen"
-        {...{ 'x-on:keydown.escape.window': 'localClashModalOpen = false' }}
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
-      >
-        <div
-          {...{ 'x-on:click.outside': 'localClashModalOpen = false' }}
-          class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl max-w-lg w-full p-5 space-y-4 text-left"
-        >
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <span class="w-7 h-7 rounded-lg bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 flex items-center justify-center">
-                <i class="fas fa-plug text-xs"></i>
-              </span>
-              <h3 class="text-sm font-semibold text-slate-900 dark:text-white">直连本地 Clash 软件导入与测活</h3>
-            </div>
-            <button type="button" x-on:click="localClashModalOpen = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
-              <i class="fas fa-times text-sm"></i>
-            </button>
-          </div>
-
-          <div class="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-3">
-            <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">1. 一键唤起客户端添加远程订阅（推荐持久化，自动转固定短链）</div>
-            <div class="flex flex-wrap gap-2">
-              <button
-                type="button"
-                x-on:click="(!generatedLinks ? submitForm() : Promise.resolve()).then(() => importToClient('clash'))"
-                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white transition-colors flex items-center gap-1.5"
-              >
-                <i class="fas fa-bolt text-[11px]"></i>
-                <span>唤起 Clash Party / Verge</span>
-              </button>
-              <button
-                type="button"
-                x-on:click="(!generatedLinks ? submitForm() : Promise.resolve()).then(() => importToClient('clash', 'mihomo'))"
-                class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 transition-colors"
-              >
-                唤起 Mihomo Party
-              </button>
-              <button
-                type="button"
-                x-on:click="(!generatedLinks ? submitForm() : Promise.resolve()).then(() => importToClient('clash', 'flclash'))"
-                class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 transition-colors"
-              >
-                唤起 FlClash
-              </button>
-            </div>
-          </div>
-
-          <div class="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold text-slate-800 dark:text-slate-200">2. 直连本地 Mihomo 控制接口（API 热加载 / 实测节点死活）</span>
-              <span
-                class="px-2 py-0.5 rounded-full text-[11px] font-medium"
-                x-bind:class="localClashConnected ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300' : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500'"
-                x-text="localClashConnected ? '已连接' : '未连接'"
-              ></span>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input
-                type="text"
-                x-model="localClashApiUrl"
-                placeholder="http://127.0.0.1:9090"
-                class="sm:col-span-2 px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
-              />
-              <input
-                type="password"
-                x-model="localClashSecret"
-                placeholder={isEn ? 'Secret (optional)' : '访问密钥（可选）'}
-                class="px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
-              />
-            </div>
-
-            <div class="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-              <div class="flex items-center gap-1.5">
-                <span>常用端口:</span>
-                <button type="button" x-on:click="localClashApiUrl = 'http://127.0.0.1:9090'" class="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 font-mono hover:text-primary-600">:9090</button>
-                <button type="button" x-on:click="localClashApiUrl = 'http://127.0.0.1:9097'" class="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 font-mono hover:text-primary-600">:9097</button>
-              </div>
-              <span x-show="localClashStatusText" class="font-mono truncate max-w-[240px]" x-text="localClashStatusText"></span>
-            </div>
-
-            <div class="flex flex-wrap gap-2 pt-1">
-              <button
-                type="button"
-                x-on:click="connectLocalClash()"
-                x-bind:disabled="localClashConnecting"
-                class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 transition-colors"
-              >
-                <span x-text="localClashConnecting ? '连接中…' : '测试连接'"></span>
-              </button>
-              <button
-                type="button"
-                x-on:click="pushConfigToLocalClash()"
-                x-bind:disabled="localClashPushing || !input.trim()"
-                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors disabled:opacity-50"
-              >
-                <span x-text="localClashPushing ? '正在推送热加载…' : '直推配置到本地内核热加载'"></span>
-              </button>
-              <button
-                type="button"
-                x-on:click="localClashModalOpen = false; probeNodesViaLocalClash()"
-                x-bind:disabled="localClashProbing || !input.trim()"
-                class="px-3 py-1.5 rounded-lg text-xs font-medium bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100 transition-colors disabled:opacity-50"
-              >
-                实测节点死活并清理
-              </button>
-            </div>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              需在本地 Clash 设置中开启「外部控制 / External Controller」（如 <code class="font-mono">127.0.0.1:9090</code>）。若配合本地 <code class="font-mono">smart.js</code> 覆写链使用，推荐用上方「方式 1」导入远程固定短链以保留客户端覆写链。
-            </p>
-          </div>
-        </div>
-      </div>
-
       {/* Operation Snapshot History Modal (Reverse Chronological by Date) */}
       <div
         x-cloak
@@ -1602,7 +1584,7 @@ export const Form = (props) => {
               <div>
                 <h3 class="text-sm font-semibold text-slate-900 dark:text-white">操作快照历史（按时间倒序）</h3>
                 <p class="text-[11px] text-slate-500 dark:text-slate-400">
-                  仅最终生成转换链接才同步后端 KV（Gzip 压缩）；简单节点预览仅保存在本机浏览器。
+                  仅生成最终订阅链接才同步后端 KV（Gzip 压缩，相同订阅链接自动去重不重复占用空间）；节点体检仅保存在本机。
                 </p>
               </div>
             </div>
@@ -1627,7 +1609,7 @@ export const Form = (props) => {
                 x-bind:class="snapshotFilter === 'synced' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-semibold shadow-xs' : 'text-slate-500 dark:text-slate-400'"
                 class="px-2.5 py-1 rounded-md transition-all"
               >
-                <span x-text="'已同步转换 (' + syncedSnapshots.length + ')'"></span>
+                <span x-text="'已同步订阅 (' + syncedSnapshots.length + ')'"></span>
               </button>
               <button
                 type="button"
@@ -1635,7 +1617,7 @@ export const Form = (props) => {
                 x-bind:class="snapshotFilter === 'local' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-semibold shadow-xs' : 'text-slate-500 dark:text-slate-400'"
                 class="px-2.5 py-1 rounded-md transition-all"
               >
-                <span x-text="'本机预览 (' + localSnapshots.length + ')'"></span>
+                <span x-text="'本机体检 (' + localSnapshots.length + ')'"></span>
               </button>
             </div>
 
@@ -1670,7 +1652,7 @@ export const Form = (props) => {
               </div>
               <p class="text-xs font-medium text-slate-600 dark:text-slate-300">暂无操作快照</p>
               <p class="text-[11px] text-slate-400 dark:text-slate-500">
-                点击「生成订阅链接」后将自动压缩并同步快照到后端；点击「预览节点」仅记录在本机。
+                点击「生成订阅」后将自动压缩并同步快照到后端；点击「节点体检」仅记录在本机。
               </p>
             </div>
 
@@ -1694,7 +1676,7 @@ export const Form = (props) => {
                           <span
                             class="px-1.5 py-0.5 rounded text-[10px] font-semibold border"
                             x-bind:class="snap.scope === 'synced' ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/70' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'"
-                            x-text="snap.scope === 'synced' ? '已同步 · 转换快照' : (snap.kind === 'convert' ? '本机 · 转换快照' : '本机 · 预览记录')"
+                            x-text="snap.scope === 'synced' ? '已同步 · 订阅快照' : (snap.kind === 'convert' ? '本机 · 订阅快照' : '本机 · 体检记录')"
                           ></span>
                           <span
                             x-show="snap.shortened && snap.shortCode"
@@ -1708,7 +1690,7 @@ export const Form = (props) => {
                             当前已还原
                           </span>
                         </div>
-                        <div class="text-xs text-slate-600 dark:text-slate-300 truncate" x-text="snap.summary || (snap.clashMode === 'inline' ? '完整节点' : '标准转换')"></div>
+                        <div class="text-xs text-slate-600 dark:text-slate-300 truncate" x-text="snap.summary || (snap.clashMode === 'inline' ? '完整节点' : '标准订阅')"></div>
                         <div class="flex flex-wrap items-center gap-2 text-[10px] font-mono text-slate-400 dark:text-slate-500">
                           <span x-text="formatSnapshotCompression(snap)"></span>
                           <span x-show="snap.linkTargets && snap.linkTargets.length > 0" x-text="'目标: ' + (snap.linkTargets || []).join('/')"></span>

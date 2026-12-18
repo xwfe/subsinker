@@ -180,7 +180,7 @@ export function createApp(bindings = {}) {
             }
             const body = await c.req.json();
             const item = await services.snapshotHistory.saveConversionSnapshot(body);
-            return c.json({ ok: true, synced: true, item }, 201);
+            return c.json({ ok: true, synced: true, deduped: Boolean(item.deduped), item }, item.deduped ? 200 : 201);
         } catch (error) {
             if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
             return handleError(c, error, runtime.logger);

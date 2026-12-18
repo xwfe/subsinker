@@ -156,6 +156,22 @@ describe('SnapshotHistoryService', () => {
         const deleted = await service.deleteSnapshot(second.id);
         expect(deleted).toBe(true);
         expect(await service.getSnapshot(second.id)).toBeNull();
+
+        // Regenerating identical subscription link on a later date reuses existing snapshot ID with zero KV writes
+        const putSpy = vi.spyOn(kv, 'put');
+        const sizeBeforeRepeat = kv.store.size;
+        const repeatedCrossDay = await service.saveConversionSnapshot({
+            kind: 'convert',
+            createdAt: Date.parse('2026-12-18T12:00:00Z'),
+            dateKey: '2026-12-18',
+            input: `${HTTPS_PREFIX}sub-c.test/feed`,
+            config: { clashMode: 'standard' },
+            linkTargets: ['xray', 'clash']
+        });
+        expect(repeatedCrossDay.id).toBe(third.id);
+        expect(repeatedCrossDay.deduped).toBe(true);
+        expect(putSpy).not.toHaveBeenCalled();
+        expect(kv.store.size).toBe(sizeBeforeRepeat);
     });
 });
 
@@ -179,6 +195,23 @@ describe('/api/snapshots routes', () => {
         const created = await createRes.json();
         expect(created.item.scope).toBe('synced');
         expect(created.item.dateKey).toBe('2026-12-17');
+
+        // Duplicate POST with identical subscription link returns 200 deduped:true without adding a second record
+        const dupRes = await app.request(`${LOCAL_ORIGIN}/api/snapshots`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                kind: 'convert',
+                dateKey: '2026-12-18',
+                input: `${VLESS_PREFIX}11111111-1111-4111-8111-111111111111@node.test:443#JP`,
+                config: { clashMode: 'standard', excludeNodes: '过期' },
+                linkTargets: ['xray', 'surge', 'singbox', 'clash']
+            })
+        });
+        expect(dupRes.status).toBe(200);
+        const dupBody = await dupRes.json();
+        expect(dupBody.deduped).toBe(true);
+        expect(dupBody.item.id).toBe(created.item.id);
 
         const listRes = await app.request(`${LOCAL_ORIGIN}/api/snapshots`);
         expect(listRes.status).toBe(200);

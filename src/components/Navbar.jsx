@@ -1,6 +1,6 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource hono/jsx */
-import { APP_NAME, GITHUB_REPO, DOCS_URL } from '../constants.js';
+import { APP_NAME } from '../constants.js';
 
 export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
     const nextLang = lang === 'zh-CN' ? 'en-US' : 'zh-CN';
@@ -18,25 +18,6 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                 </a>
 
                 <div class="flex items-center gap-1.5">
-                    <a
-                        href={DOCS_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="px-3 py-1.5 text-slate-600 dark:text-slate-300 text-xs font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors flex items-center gap-1.5"
-                    >
-                        <i class="fas fa-book-open text-[11px] opacity-75"></i>
-                        <span class="hidden sm:inline">{t('navDocs')}</span>
-                    </a>
-                    <a
-                        href={GITHUB_REPO}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="px-3 py-1.5 text-slate-600 dark:text-slate-300 text-xs font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors flex items-center gap-1.5"
-                    >
-                        <i class="fab fa-github text-xs opacity-80"></i>
-                        <span class="hidden sm:inline">GitHub</span>
-                    </a>
-                    <div class="w-px h-4 bg-slate-200 dark:bg-slate-800 mx-0.5"></div>
                     <a
                         href={`/?lang=${nextLang}`}
                         class="px-2.5 py-1 text-[11px] font-mono font-medium text-slate-500 dark:text-slate-400 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white transition-colors"

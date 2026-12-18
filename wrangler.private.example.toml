@@ -7,6 +7,11 @@ workers_dev = true
 preview_urls = false
 send_metrics = false
 
+# Optional: bind a Cloudflare Custom Domain directly to this Worker
+# routes = [
+#   { pattern = "sub.your-domain.com", custom_domain = true }
+# ]
+
 kv_namespaces = [
   { binding = "XUKER_KV", id = "REPLACE_WITH_YOUR_KV_ID" }
 ]

@@ -46,6 +46,36 @@ function sanitizeConfigSnapshot(rawConfig = {}) {
     };
 }
 
+function buildEffectiveLinkDescriptor(input, config, linkTargets) {
+    const normalizedInput = String(input || '').replace(/\r\n/g, '\n').trim();
+    const normalizedTargets = [...linkTargets].sort();
+    const base = {
+        input: normalizedInput,
+        targets: normalizedTargets,
+        clashMode: config.clashMode,
+        dedupeNodes: config.dedupeNodes,
+        filterInfoNodes: config.filterInfoNodes,
+        excludeNodes: String(config.excludeNodes || '').replace(/\r\n/g, '\n').trim()
+    };
+    if (config.clashMode === 'standard') {
+        return JSON.stringify({
+            ...base,
+            selectedRules: [...(config.selectedRules || [])].sort(),
+            selectedPredefinedRule: config.selectedPredefinedRule,
+            customRules: config.customRules || [],
+            groupByCountry: config.groupByCountry,
+            includeAutoSelect: config.includeAutoSelect,
+            expandProviders: config.expandProviders,
+            enableClashUI: config.enableClashUI,
+            externalController: config.externalController,
+            externalUiDownloadUrl: config.externalUiDownloadUrl,
+            customUA: config.customUA,
+            currentConfigId: config.currentConfigId
+        });
+    }
+    return JSON.stringify(base);
+}
+
 function sanitizeLinkTargets(targets) {
     if (!Array.isArray(targets)) return [];
     const seen = new Set();
@@ -117,17 +147,21 @@ export class SnapshotHistoryService {
             throw new InvalidPayloadError('Snapshot input source cannot be empty');
         }
 
-        const config = sanitizeConfigSnapshot(body.config);
+        const shortCode = typeof body.shortCode === 'string' ? body.shortCode.trim().slice(0, 128) : '';
+        const shortened = Boolean(body.shortened && shortCode);
+        const config = sanitizeConfigSnapshot({
+            ...(body.config && typeof body.config === 'object' ? body.config : {}),
+            ...(shortCode ? { customShortCode: shortCode } : {})
+        });
         const payload = { input, config };
         const serializedPayload = JSON.stringify(payload);
         if (new TextEncoder().encode(serializedPayload).byteLength > MAX_RAW_PAYLOAD_BYTES) {
             throw new InvalidPayloadError('Snapshot payload exceeds size limit (512 KiB)');
         }
 
-        const [compressed, fingerprint] = await Promise.all([
-            compressSnapshotPayload(serializedPayload),
-            computePayloadFingerprint(serializedPayload)
-        ]);
+        // Fingerprint represents the effective generated subscription link across all dates.
+        const effectiveDescriptor = buildEffectiveLinkDescriptor(input, config, linkTargets);
+        const fingerprint = await computePayloadFingerprint(effectiveDescriptor);
 
         const now = Number.isFinite(Number(body.createdAt)) && Number(body.createdAt) > 0
             ? Number(body.createdAt)
@@ -138,56 +172,44 @@ export class SnapshotHistoryService {
 
         const sourceCount = Number.isFinite(Number(body.sourceCount)) ? Math.max(0, Math.floor(Number(body.sourceCount))) : 0;
         const nodeCount = Number.isFinite(Number(body.nodeCount)) ? Math.max(0, Math.floor(Number(body.nodeCount))) : 0;
-        const shortCode = typeof body.shortCode === 'string' ? body.shortCode.trim().slice(0, 128) : '';
-        const shortened = Boolean(body.shortened && shortCode);
         const summary = typeof body.summary === 'string' && body.summary.trim()
             ? body.summary.trim().slice(0, 160)
-            : `${config.clashMode === 'inline' ? '完整节点' : '标准转换'}${sourceCount > 0 ? ` · ${sourceCount} 源` : ''}${nodeCount > 0 ? ` · ${nodeCount} 节点` : ''}`;
+            : `${config.clashMode === 'inline' ? '完整节点' : '标准订阅'}${sourceCount > 0 ? ` · ${sourceCount} 源` : ''}${nodeCount > 0 ? ` · ${nodeCount} 节点` : ''}`;
 
         const index = await this.readIndex();
-        const existingIdx = index.findIndex(item => item.dateKey === dateKey && item.fingerprint === fingerprint);
-
+        // Match across ALL dates so regenerating an identical subscription link never duplicates KV items.
+        const existingIdx = index.findIndex(item => item.fingerprint === fingerprint);
         const putOptions = this.ttlSeconds ? { expirationTtl: this.ttlSeconds } : undefined;
-        let record;
 
         if (existingIdx >= 0) {
             const existing = index[existingIdx];
-            record = {
+            const itemKey = `${SNAPSHOT_ITEM_PREFIX}${existing.id}`;
+            const mergedShortCode = shortCode || existing.shortCode || '';
+            const mergedShortened = Boolean(shortened || existing.shortened);
+            const hasNewShortMeta = mergedShortCode !== (existing.shortCode || '')
+                || mergedShortened !== Boolean(existing.shortened);
+            const hasNewCounts = (nodeCount > 0 && nodeCount !== existing.nodeCount)
+                || (sourceCount > 0 && sourceCount !== existing.sourceCount);
+            const existingStored = await kv.get(itemKey);
+
+            // Zero-write fast path: identical link is already at the top with no new metadata and valid KV payload.
+            if (existingIdx === 0 && !hasNewShortMeta && !hasNewCounts && existingStored && !this.ttlSeconds) {
+                return { ...existing, deduped: true };
+            }
+
+            const compressed = await compressSnapshotPayload(serializedPayload);
+            const record = {
                 ...existing,
-                createdAt: now,
-                dateKey,
+                createdAt: existingIdx === 0 && !hasNewShortMeta ? existing.createdAt : now,
+                dateKey: existingIdx === 0 && !hasNewShortMeta ? existing.dateKey : dateKey,
                 scope: 'synced',
                 kind: 'convert',
                 clashMode: config.clashMode,
                 linkTargets,
                 sourceCount: sourceCount || existing.sourceCount || 0,
                 nodeCount: nodeCount || existing.nodeCount || 0,
-                shortCode: shortCode || existing.shortCode || '',
-                shortened: shortened || existing.shortened || false,
-                encoding: compressed.encoding,
-                rawBytes: compressed.rawBytes,
-                storedBytes: compressed.storedBytes,
-                savedRatio: compressed.savedRatio,
-                summary
-            };
-            index.splice(existingIdx, 1);
-            index.unshift(record);
-            // Refresh item payload in case TTL or compression changed.
-            await kv.put(`${SNAPSHOT_ITEM_PREFIX}${record.id}`, compressed.encoded, putOptions);
-        } else {
-            const id = `snap_${dateKey.replace(/-/g, '')}_${generateWebPath(8)}`;
-            record = {
-                id,
-                createdAt: now,
-                dateKey,
-                scope: 'synced',
-                kind: 'convert',
-                clashMode: config.clashMode,
-                linkTargets,
-                sourceCount,
-                nodeCount,
-                shortCode,
-                shortened,
+                shortCode: mergedShortCode,
+                shortened: mergedShortened,
                 fingerprint,
                 encoding: compressed.encoding,
                 rawBytes: compressed.rawBytes,
@@ -195,9 +217,53 @@ export class SnapshotHistoryService {
                 savedRatio: compressed.savedRatio,
                 summary
             };
-            await kv.put(`${SNAPSHOT_ITEM_PREFIX}${id}`, compressed.encoded, putOptions);
+
+            // Remove ALL entries sharing this fingerprint (in case older history had multi-day duplicates)
+            const duplicateIds = [];
+            for (let i = index.length - 1; i >= 0; i--) {
+                if (index[i].fingerprint === fingerprint) {
+                    if (index[i].id !== existing.id) {
+                        duplicateIds.push(index[i].id);
+                    }
+                    index.splice(i, 1);
+                }
+            }
             index.unshift(record);
+
+            if (!existingStored || existingStored !== compressed.encoded || this.ttlSeconds) {
+                await kv.put(itemKey, compressed.encoded, putOptions);
+            }
+            await this.writeIndex(index);
+
+            if (duplicateIds.length > 0 && typeof kv.delete === 'function') {
+                await Promise.allSettled(duplicateIds.map(dupId => kv.delete(`${SNAPSHOT_ITEM_PREFIX}${dupId}`)));
+            }
+            return { ...record, deduped: true };
         }
+
+        const compressed = await compressSnapshotPayload(serializedPayload);
+        const id = `snap_${dateKey.replace(/-/g, '')}_${generateWebPath(8)}`;
+        const record = {
+            id,
+            createdAt: now,
+            dateKey,
+            scope: 'synced',
+            kind: 'convert',
+            clashMode: config.clashMode,
+            linkTargets,
+            sourceCount,
+            nodeCount,
+            shortCode,
+            shortened,
+            fingerprint,
+            encoding: compressed.encoding,
+            rawBytes: compressed.rawBytes,
+            storedBytes: compressed.storedBytes,
+            savedRatio: compressed.savedRatio,
+            summary
+        };
+        await kv.put(`${SNAPSHOT_ITEM_PREFIX}${id}`, compressed.encoded, putOptions);
+        index.unshift(record);
 
         // Prune excess snapshots and clean up orphaned payload keys.
         const evicted = index.length > this.maxEntries ? index.splice(this.maxEntries) : [];
