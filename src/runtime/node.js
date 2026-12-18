@@ -5,6 +5,7 @@ import { MemoryKVAdapter } from '../adapters/kv/memoryKv.js';
 import { RedisKVAdapter } from '../adapters/kv/redisKv.js';
 
 export function createNodeRuntime(env = process.env) {
+    const hasAdminPassword = typeof env.ADMIN_PASSWORD === 'string' && env.ADMIN_PASSWORD.trim().length > 0;
     return {
         kv: resolveKv(env),
         assetFetcher: createFileAssetFetcher(env.STATIC_DIR || 'public'),
@@ -12,7 +13,7 @@ export function createNodeRuntime(env = process.env) {
         config: {
             configTtlSeconds: parseNumber(env.CONFIG_TTL_SECONDS) ?? undefined,
             shortLinkTtlSeconds: parseNumber(env.SHORT_LINK_TTL_SECONDS) || null,
-            privateMode: env.PRIVATE_MODE === 'true',
+            privateMode: env.PRIVATE_MODE === 'true' || (env.PRIVATE_MODE !== 'false' && hasAdminPassword),
             adminUsername: env.ADMIN_USERNAME,
             adminPassword: env.ADMIN_PASSWORD,
             ...(env.TURNSTILE_SITE_KEY ? { turnstileSiteKey: env.TURNSTILE_SITE_KEY } : {}),

@@ -2,8 +2,9 @@ import { CloudflareKVAdapter } from '../adapters/kv/cloudflareKv.js';
 
 export function createCloudflareRuntime(env) {
     const kvNamespace = env?.XUKER_KV || env?.SUBLINK_KV;
+    const hasAdminPassword = typeof env?.ADMIN_PASSWORD === 'string' && env.ADMIN_PASSWORD.trim().length > 0;
     const config = {
-        privateMode: env?.PRIVATE_MODE === 'true',
+        privateMode: env?.PRIVATE_MODE === 'true' || (env?.PRIVATE_MODE !== 'false' && hasAdminPassword),
         adminUsername: env?.ADMIN_USERNAME,
         adminPassword: env?.ADMIN_PASSWORD
     };

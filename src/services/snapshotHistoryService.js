@@ -25,7 +25,7 @@ function sanitizeConfigSnapshot(rawConfig = {}) {
         return {};
     }
     return {
-        clashMode: rawConfig.clashMode === 'inline' ? 'inline' : 'standard',
+        clashMode: (rawConfig.clashMode === 'inline' || rawConfig.clashMode === 'smart') ? 'inline' : 'custom',
         dedupeNodes: rawConfig.dedupeNodes !== false,
         filterInfoNodes: Boolean(rawConfig.filterInfoNodes),
         excludeNodes: typeof rawConfig.excludeNodes === 'string' ? rawConfig.excludeNodes : '',
@@ -57,7 +57,7 @@ function buildEffectiveLinkDescriptor(input, config, linkTargets) {
         filterInfoNodes: config.filterInfoNodes,
         excludeNodes: String(config.excludeNodes || '').replace(/\r\n/g, '\n').trim()
     };
-    if (config.clashMode === 'standard') {
+    if (config.clashMode !== 'inline') {
         return JSON.stringify({
             ...base,
             selectedRules: [...(config.selectedRules || [])].sort(),
@@ -174,7 +174,7 @@ export class SnapshotHistoryService {
         const nodeCount = Number.isFinite(Number(body.nodeCount)) ? Math.max(0, Math.floor(Number(body.nodeCount))) : 0;
         const summary = typeof body.summary === 'string' && body.summary.trim()
             ? body.summary.trim().slice(0, 160)
-            : `${config.clashMode === 'inline' ? '完整节点' : '标准订阅'}${sourceCount > 0 ? ` · ${sourceCount} 源` : ''}${nodeCount > 0 ? ` · ${nodeCount} 节点` : ''}`;
+            : `${config.clashMode === 'inline' ? '纯净节点池' : '自定义订阅'}${sourceCount > 0 ? ` · ${sourceCount} 源` : ''}${nodeCount > 0 ? ` · ${nodeCount} 节点` : ''}`;
 
         const index = await this.readIndex();
         // Match across ALL dates so regenerating an identical subscription link never duplicates KV items.

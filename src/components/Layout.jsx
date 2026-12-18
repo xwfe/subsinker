@@ -124,6 +124,11 @@ export const Layout = (props) => {
           function appData() {
             return {
               darkMode: localStorage.getItem('theme') === 'dark' || (!localStorage.getItem('theme') && window.matchMedia('(prefers-color-scheme: dark)').matches),
+              historyCount: 0,
+              historyRestored: false,
+              openHistory() {
+                window.dispatchEvent(new CustomEvent('xuker:open-history'));
+              },
               toggleDarkMode() {
                 this.darkMode = !this.darkMode;
                 localStorage.setItem('theme', this.darkMode ? 'dark' : 'light');
@@ -137,6 +142,10 @@ export const Layout = (props) => {
                 if (this.darkMode) {
                   document.documentElement.classList.add('dark');
                 }
+                window.addEventListener('xuker:history-state', (e) => {
+                  this.historyCount = Number(e.detail?.count) || 0;
+                  this.historyRestored = Boolean(e.detail?.restored);
+                });
               }
             }
           }

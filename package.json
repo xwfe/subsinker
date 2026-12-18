@@ -9,6 +9,7 @@
     "deploy": "npm run build:editor && npm run setup-kv && wrangler deploy",
     "deploy:private": "npm run build:editor && wrangler deploy --config wrangler.private.toml --name sub --keep-vars",
     "dev": "npm run build:editor && wrangler dev",
+    "dev:private": "npm run build:editor && wrangler dev --config wrangler.private.toml",
     "start": "npm run build:editor && wrangler dev",
     "test": "vitest run",
     "setup-kv": "node scripts/setup-kv.cjs",

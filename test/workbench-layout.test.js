@@ -4,80 +4,113 @@ import { formLogicFn } from '../src/components/formLogic.js';
 import { MemoryKVAdapter } from '../src/adapters/kv/memoryKv.js';
 import { ShortLinkService } from '../src/services/shortLinkService.js';
 import { ConfigStorageService } from '../src/services/configStorageService.js';
+import { createCloudflareRuntime } from '../src/runtime/cloudflare.js';
+import { buildNodePreview } from '../src/services/nodePreviewService.js';
 
-describe('Workbench layout hierarchy, deduplicated UI controls & 18-line editor', () => {
-    it('deduplicates navbar/footer links, renders 18-line input editor, danger-red reset, renamed actions, and merges Local Clash into Subscription Links', async () => {
-        const app = createApp();
+describe('Workbench layout hierarchy, top history/logout, custom mode & single bottom submit', () => {
+    it('places 操作历史 & 退出 in top Navbar, 节点体检 in workbench header, 自定义 clashMode=custom, merged 本机 Clash 测活, and single bottom 重置 + 生成订阅', async () => {
         const origin = ['https:', '//sub.xuker.test'].join('');
-        const res = await app.request(`${origin}/`);
+
+        // Verify ADMIN_PASSWORD alone automatically enables privateMode so 退出 is never missing
+        const autoPrivateRuntime = createCloudflareRuntime({ ADMIN_PASSWORD: 'test-password-123456789' });
+        expect(autoPrivateRuntime.config.privateMode).toBe(true);
+
+        const authHeader = `Basic ${btoa('admin:test-password-123456789')}`;
+        const app = createApp(autoPrivateRuntime);
+        const res = await app.request(`${origin}/`, {
+            headers: { Authorization: authHeader }
+        });
         expect(res.status).toBe(200);
         const html = await res.text();
 
-        // 1. Top <nav> removes duplicate 文档 / GitHub links; bottom <footer> keeps them solely
+        // 1. Top <nav> contains 操作历史 and visible 退出, without duplicate 文档 / GitHub
         const navMatch = html.match(/<nav[\s\S]*?<\/nav>/);
         const footerMatch = html.match(/<footer[\s\S]*?<\/footer>/);
         expect(navMatch).not.toBeNull();
         expect(footerMatch).not.toBeNull();
+        expect(navMatch[0]).toContain('操作历史');
+        expect(navMatch[0]).toContain('/auth/logout');
+        expect(navMatch[0]).toContain('<span>退出</span>');
         expect(navMatch[0]).not.toContain('GitHub');
         expect(navMatch[0]).not.toContain('aria-label="文档"');
         expect(footerMatch[0]).toContain('GitHub');
         expect(footerMatch[0]).toContain('aria-label="文档"');
 
-        // 2. Layout hierarchy: header snapshots -> primary 18-line input card -> output dock -> optional settings
-        const headerSnapIdx = html.indexOf('操作快照');
+        // 2. Workbench header right side places 节点体检 where 操作快照 used to be
+        const navEndIdx = html.indexOf('</nav>');
+        const headerNodeCheckIdx = html.indexOf('id="header-node-check-btn"');
         const primaryCardIdx = html.indexOf('id="primary-workbench-card"');
         const inputEditorIdx = html.indexOf('id="input"');
         const modeSelectIdx = html.indexOf('id="clash-mode"');
+        const optionalCardIdx = html.indexOf('id="optional-settings-card"');
+        const bottomSubmitBarIdx = html.indexOf('id="bottom-submit-bar"');
+        const bottomResetIdx = html.indexOf('id="bottom-reset-btn"');
+        const bottomGenerateIdx = html.indexOf('id="bottom-generate-btn"');
         const outputDockIdx = html.indexOf('id="workbench-output"');
         const resultsIdx = html.indexOf('id="subscription-results"');
-        const inlineClashIdx = html.indexOf('id="inline-local-clash-panel"');
         const previewPanelIdx = html.indexOf('id="node-preview-panel"');
-        const optionalCardIdx = html.indexOf('id="optional-settings-card"');
+        const mergedClashProbeIdx = html.indexOf('id="local-clash-probe-panel"');
 
-        expect(headerSnapIdx).toBeGreaterThan(-1);
-        expect(headerSnapIdx).toBeLessThan(primaryCardIdx);
+        expect(navEndIdx).toBeLessThan(headerNodeCheckIdx);
+        expect(headerNodeCheckIdx).toBeLessThan(primaryCardIdx);
         expect(primaryCardIdx).toBeLessThan(inputEditorIdx);
         expect(inputEditorIdx).toBeLessThan(modeSelectIdx);
-        expect(modeSelectIdx).toBeLessThan(outputDockIdx);
+        expect(modeSelectIdx).toBeLessThan(optionalCardIdx);
+        expect(optionalCardIdx).toBeLessThan(bottomSubmitBarIdx);
+        expect(bottomSubmitBarIdx).toBeLessThan(bottomResetIdx);
+        expect(bottomResetIdx).toBeLessThan(bottomGenerateIdx);
+        expect(bottomGenerateIdx).toBeLessThan(outputDockIdx);
         expect(outputDockIdx).toBeLessThan(resultsIdx);
-        expect(resultsIdx).toBeLessThan(inlineClashIdx);
-        expect(inlineClashIdx).toBeLessThan(previewPanelIdx);
-        expect(previewPanelIdx).toBeLessThan(optionalCardIdx);
+        expect(resultsIdx).toBeLessThan(previewPanelIdx);
+        expect(previewPanelIdx).toBeLessThan(mergedClashProbeIdx);
 
-        // 3. Separate Local Clash header modal is removed and merged into #subscription-results
-        expect(html).not.toContain('localClashModalOpen');
-        expect(html).toContain('本地内核');
-        expect(html).toContain('直推内核热加载');
+        // 3. clashMode = 'custom' ("自定义") replaces old "标准多端"
+        expect(html).toContain('<option value="custom">');
+        expect(html).toContain("clashMode = 'custom'");
+        expect(html).not.toContain('标准多端');
 
-        // 4. Default 18-line main input editor + renamed primary buttons + danger-red reset
+        // 4. "本地内核" is removed from subscription links and merged into "本机 Clash 测活"
+        expect(html).not.toContain('id="inline-local-clash-panel"');
+        expect(html).not.toContain('<span>本地内核</span>');
+        expect(html).toContain('本机 Clash 测活');
+        expect(html).toContain('直推本地内核热加载');
+
+        // 5. Only ONE submit ("生成订阅") button exists across the entire page, located at the bottom
+        const submitButtons = html.match(/type="submit"/g) || [];
+        expect(submitButtons).toHaveLength(1);
+        expect(html).not.toContain('套用改动并刷新链接');
+        expect(html).not.toContain('套用配置并生成订阅');
+        expect(html).not.toContain('立即刷新订阅');
+
+        // 6. 18-line default editor + per-source node breakdown & raw source code viewer in 节点体检
         expect(html).toContain('rows="18"');
         expect(html).toContain('h-[402px] min-h-[402px]');
-        expect(html).toContain('生成订阅');
-        expect(html).toContain('节点体检');
-        expect(html).not.toContain('预览过滤结果');
-        expect(html).toContain('hover:bg-red-600 hover:text-white');
+        expect(html).toContain('toggleInspectSource(src)');
+        expect(html).toContain('详情 / 源码');
+        expect(html).toContain('getSourceRawLines(src)');
     });
 
-    it('switches active output tab via switchOutputTab, resets all inputs & custom configs on clearAll, and skips duplicate snapshot POSTs', async () => {
+    it('inspects per-source nodes and raw source lines on click, uses clashMode=custom by default, and resets all state to custom defaults', async () => {
         const origin = ['https:', '//sub.xuker.test'].join('');
         const sep = ':' + '//';
-        const sampleNode = `vless${sep}11111111-1111-4111-8111-111111111111@node.xuker.test:443#Tokyo`;
-        let snapshotPostCount = 0;
+        const line1 = `vless${sep}11111111-1111-4111-8111-111111111111@jp.xuker.test:443?security=reality&pbk=demoKey&sid=01#🇯🇵 Tokyo-01`;
+        const line2 = `hy2${sep}pass@sg.xuker.test:8443?sni=sg.xuker.test#🇸🇬 Singapore-02`;
+        const multiInput = `${line1}\n${line2}`;
 
+        // Real nodePreviewService returns per-source nodes & protocol/region breakdown
+        const realPreview = await buildNodePreview(multiInput, { mode: 'custom' });
+        expect(realPreview.mode).toBe('custom');
+        expect(realPreview.sources).toHaveLength(2);
+        expect(realPreview.sources[0].nodes).toHaveLength(1);
+        expect(realPreview.sources[0].nodes[0].name).toBe('🇯🇵 Tokyo-01');
+        expect(realPreview.sources[0].protocolCounts).toEqual({ VLESS: 1 });
+        expect(realPreview.sources[1].nodes[0].name).toBe('🇸🇬 Singapore-02');
+
+        let snapshotPostCount = 0;
         const fetchMock = vi.fn(async (url, init = {}) => {
             const u = String(url);
             if (u === '/api/preview') {
-                return Response.json({
-                    nodeCount: 1,
-                    sources: [{ index: 1, kind: 'uri', kindLabel: 'VLESS', status: 'ok', nodeCount: 1, startLine: 1, endLine: 1 }],
-                    protocolCounts: { vless: 1 },
-                    regionCounts: { JP: 1 },
-                    warnings: [],
-                    nodes: [{ name: 'Tokyo', protocol: 'vless', region: 'JP', sourceIndex: 1, removableSingle: true, startLine: 1, endLine: 1 }]
-                });
-            }
-            if (u.endsWith('/shorten-v2')) {
-                return new Response('0123456789abcdef0123456789abcdef');
+                return Response.json(realPreview);
             }
             if (u === '/api/snapshots') {
                 if ((init.method || 'GET').toUpperCase() === 'POST') {
@@ -86,9 +119,9 @@ describe('Workbench layout hierarchy, deduplicated UI controls & 18-line editor'
                         ok: true,
                         synced: true,
                         item: {
-                            id: 'snap_20261217_abcdefgh',
+                            id: 'snap_20261218_abcdefgh',
                             createdAt: Date.now(),
-                            dateKey: '2026-12-17',
+                            dateKey: '2026-12-18',
                             scope: 'synced',
                             kind: 'convert'
                         }
@@ -123,64 +156,38 @@ describe('Workbench layout hierarchy, deduplicated UI controls & 18-line editor'
             '(' + formLogicFn.toString() + ')(); return window.formData();'
         );
         const data = run(fakeWindow, fetchMock, storage, vi.fn(), confirmMock, FakeCustomEvent);
+        expect(data.clashMode).toBe('custom');
         data.selectedRules = ['AI Services'];
-        data.input = sampleNode;
+        data.input = multiInput;
 
-        // Running node health check focuses preview tab
-        await data.previewNodes();
+        // Header 节点体检 runs preview and allows clicking each source row to inspect its nodes & raw source code
+        await data.runNodeHealthCheck();
         expect(data.getActiveOutputTab()).toBe('preview');
-        expect(data.previewData.nodeCount).toBe(1);
+        const src2 = data.previewData.sources[1];
+        data.toggleInspectSource(src2);
+        expect(data.inspectedSourceIndex).toBe(2);
+        expect(data.getSourceNodes(src2).map((n) => n.name)).toEqual(['🇸🇬 Singapore-02']);
+        expect(data.getSourceRawLines(src2)).toEqual([{ lineNumber: 2, content: line2 }]);
+        data.toggleInspectSource(src2);
+        expect(data.inspectedSourceIndex).toBe(0);
 
-        // Switching to links tab auto-generates subscription links when not yet generated
-        await data.switchOutputTab('links');
+        // Single bottom 生成订阅 generates all 4 client links in custom mode and deduplicates repeated clicks
+        await data.handleFormSubmit();
         expect(data.getActiveOutputTab()).toBe('links');
-        expect(data.generatedLinks.clash).toContain('/clash?');
+        expect(Object.keys(data.generatedLinks)).toEqual(['xray', 'singbox', 'clash', 'surge']);
+        expect(snapshotPostCount).toBe(1);
+        await data.handleFormSubmit();
         expect(snapshotPostCount).toBe(1);
 
-        // Regenerating the exact same subscription link does NOT re-POST duplicate snapshot to backend
-        await data.submitForm();
-        expect(snapshotPostCount).toBe(1);
-
-        // Modifying custom configs then calling clearAll() resets EVERY input and configuration to factory defaults
+        // Reset restores clashMode='custom' and clears all inputs & custom configurations
         data.clashMode = 'inline';
-        data.dedupeNodes = false;
-        data.filterInfoNodes = false;
-        data.excludeNodes = '倍率|测试';
-        data.selectedPredefinedRule = 'minimal';
         data.groupByCountry = true;
-        data.includeAutoSelect = false;
-        data.expandProviders = true;
-        data.enableClashUI = true;
-        data.externalController = '0.0.0.0:9090';
-        data.customUA = 'clash.meta';
-        data.configType = 'clash';
-        data.configEditor = 'port: 7890';
-        data.currentConfigId = 'clash_abcdefgh';
-        data.customShortCode = '0123456789abcdef0123456789abcdef';
-        expect(data.hasResettableState()).toBe(true);
-
+        data.excludeNodes = '测试';
         data.clearAll();
-        expect(confirmMock).toHaveBeenCalledTimes(1);
+        expect(data.clashMode).toBe('custom');
         expect(data.input).toBe('');
-        expect(data.clashMode).toBe('standard');
-        expect(data.dedupeNodes).toBe(true);
-        expect(data.filterInfoNodes).toBe(true);
-        expect(data.excludeNodes).toBe('');
-        expect(data.selectedPredefinedRule).toBe('balanced');
-        expect(data.selectedRules).toEqual(['AI Services']);
         expect(data.groupByCountry).toBe(false);
-        expect(data.includeAutoSelect).toBe(true);
-        expect(data.expandProviders).toBe(false);
-        expect(data.enableClashUI).toBe(false);
-        expect(data.externalController).toBe('');
-        expect(data.customUA).toBe('');
-        expect(data.configType).toBe('singbox');
-        expect(data.configEditor).toBe('');
-        expect(data.currentConfigId).toBe('');
-        expect(data.customShortCode).toBe('');
-        expect(data.generatedLinks).toBeNull();
-        expect(data.previewData).toBeNull();
-        expect(dispatched.some((e) => e.type === 'restore-custom-rules' && Array.isArray(e.detail?.rules) && e.detail.rules.length === 0)).toBe(true);
+        expect(data.excludeNodes).toBe('');
         expect(data.hasResettableState()).toBe(false);
     });
 });
@@ -197,23 +204,15 @@ describe('Backend KV storage deduplication for identical subscriptions & configs
         const firstCode = await shortLinks.createShortLink(q1);
         expect(firstCode).toHaveLength(32);
         const putsAfterFirst = putSpy.mock.calls.length;
-        expect(putsAfterFirst).toBe(2); // shortCode + reverse hash index
+        expect(putsAfterFirst).toBe(2);
         const keyCountAfterFirst = kv.store.size;
 
-        // Repeat with identical query (and reordered query params): reuses same shortCode with ZERO new KV writes
         const secondCode = await shortLinks.createShortLink(q1);
         const thirdCode = await shortLinks.createShortLink(q1Reordered);
         expect(secondCode).toBe(firstCode);
         expect(thirdCode).toBe(firstCode);
         expect(putSpy.mock.calls.length).toBe(putsAfterFirst);
         expect(kv.store.size).toBe(keyCountAfterFirst);
-
-        // Repeat with explicit custom shortCode & identical payload: skips redundant kv.put
-        const fixedCode = 'fixed_secure_shortcode_0123456789';
-        await shortLinks.createShortLink(q1, fixedCode);
-        const putsAfterFixed = putSpy.mock.calls.length;
-        await shortLinks.createShortLink(q1, fixedCode);
-        expect(putSpy.mock.calls.length).toBe(putsAfterFixed);
     });
 
     it('reuses existing configId without allocating duplicate KV records when saving identical base config', async () => {

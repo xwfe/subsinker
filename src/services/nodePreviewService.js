@@ -75,10 +75,29 @@ function summarizeNodeSafe(proxy, originMeta = null) {
     return summary;
 }
 
-function finalizeSourceReport({ index, kind, startLine, endLine, status, reason, proxies }) {
+function finalizeSourceReport({ index, kind, startLine, endLine, status, reason, proxies, originMap }) {
     const validList = Array.isArray(proxies) ? proxies : [];
     const nodeCount = validList.length;
-    const infoNodeCount = validList.filter(p => isInfoHintNodeName(String(p?.tag || p?.name || ''))).length;
+    const singleNodeFallback = kind !== 'remote' && kind !== 'configDoc' && nodeCount === 1 && startLine === endLine;
+    const protocolCounts = {};
+    const regionCounts = {};
+    let infoNodeCount = 0;
+
+    const summarizedNodes = validList.map((p) => {
+        const meta = (originMap && originMap.get(p)) || {
+            sourceIndex: index,
+            sourceKind: kind,
+            startLine,
+            endLine,
+            singleNode: singleNodeFallback
+        };
+        const item = summarizeNodeSafe(p, meta);
+        if (item.isInfoHint) infoNodeCount += 1;
+        protocolCounts[item.protocol] = (protocolCounts[item.protocol] || 0) + 1;
+        regionCounts[item.region] = (regionCounts[item.region] || 0) + 1;
+        return item;
+    });
+
     let finalStatus = status;
     let finalReason = reason || '';
     if (finalStatus === 'ok' && nodeCount === 0) {
@@ -95,6 +114,9 @@ function finalizeSourceReport({ index, kind, startLine, endLine, status, reason,
         status: finalStatus,
         nodeCount,
         infoNodeCount,
+        protocolCounts,
+        regionCounts,
+        nodes: summarizedNodes.slice(0, 120),
         reason: finalReason,
         startLine,
         endLine
@@ -233,7 +255,7 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
  * Inspect and preview merged nodes across heterogeneous inputs without leaking secrets.
  */
 export async function buildNodePreview(inputString, {
-    mode = 'standard',
+    mode = 'custom',
     userAgent,
     dedupe = true,
     filterInfoNodes = false,
@@ -270,7 +292,8 @@ export async function buildNodePreview(inputString, {
             endLine: r.endLine,
             status: r.status,
             reason: r.reason,
-            proxies: r.proxies
+            proxies: r.proxies,
+            originMap: result.originMap
         }));
         const nodes = rawProxies.slice(0, 250).map(p => summarizeNodeSafe(p, result.originMap?.get(p)));
         const protocolCounts = {};
@@ -294,7 +317,7 @@ export async function buildNodePreview(inputString, {
         };
     }
 
-    // Standard multi-client mode preview
+    // Custom (and legacy standard) multi-client mode preview
     const rawCandidates = [];
     const warnings = [];
     const sources = [];
@@ -363,7 +386,8 @@ export async function buildNodePreview(inputString, {
                     startLine: seg.startLine,
                     endLine: seg.endLine,
                     status: 'ok',
-                    proxies: validSegProxies
+                    proxies: validSegProxies,
+                    originMap
                 }));
             }
             continue;
@@ -404,7 +428,8 @@ export async function buildNodePreview(inputString, {
                 startLine: seg.startLine,
                 endLine: seg.endLine,
                 status: 'ok',
-                proxies: validLocalProxies
+                proxies: validLocalProxies,
+                originMap
             }));
         }
     }
@@ -461,6 +486,6 @@ export async function buildNodePreview(inputString, {
         sources,
         nodes: allProxies.slice(0, 250).map(p => summarizeNodeSafe(p, originMap.get(p))),
         warnings,
-        mode: 'standard'
+        mode: mode === 'standard' ? 'standard' : 'custom'
     };
 }

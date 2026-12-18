@@ -890,7 +890,7 @@ export const formLogicFn = (t) => {
 
         return {
             input: '',
-            clashMode: 'standard',
+            clashMode: 'custom',
             dedupeNodes: true,
             filterInfoNodes: true,
             excludeNodes: '',
@@ -924,6 +924,7 @@ export const formLogicFn = (t) => {
             showPreviewNodesTable: false,
             nodeSearchQuery: '',
             selectedSourceFilter: 0,
+            inspectedSourceIndex: 0,
             _suppressPreviewClear: false,
             generatedLinks: null,
             shortenedLinks: null,
@@ -941,7 +942,6 @@ export const formLogicFn = (t) => {
             qrModalMode: 'raw',
             qrModalUrl: '',
             qrSvgHtml: '',
-            localClashOpen: false,
             previewClashConfigOpen: false,
             localClashApiUrl: 'http://127.0.0.1:9090',
             localClashSecret: '',
@@ -984,8 +984,8 @@ export const formLogicFn = (t) => {
                 }
 
                 this.input = localStorage.getItem('inputTextarea') || '';
-                const savedMode = localStorage.getItem('clashMode') || 'standard';
-                this.clashMode = savedMode === 'smart' ? 'inline' : savedMode;
+                const savedMode = localStorage.getItem('clashMode') || 'custom';
+                this.clashMode = (savedMode === 'inline' || savedMode === 'smart') ? 'inline' : 'custom';
                 this.dedupeNodes = localStorage.getItem('xukerDedupeNodes') !== 'false';
                 this.filterInfoNodes = localStorage.getItem('xukerFilterInfoNodes') !== 'false';
                 this.excludeNodes = localStorage.getItem('xukerExcludeNodes') || '';
@@ -1089,6 +1089,10 @@ export const formLogicFn = (t) => {
                     window.addEventListener('custom-rules-changed', () => {
                         this.markSnapshotDirty();
                         this.markLinksStale();
+                    });
+                    window.addEventListener('xuker:open-history', () => {
+                        this.snapshotDrawerOpen = true;
+                        this.loadSyncedSnapshots();
                     });
                 }
 
@@ -1435,6 +1439,20 @@ export const formLogicFn = (t) => {
                 this.notify(removed > 0 ? `已清理并去重 ${removed} 行冗余内容（所有注释已完整保留）` : '输入格式已整洁，无重复链接', 'success');
             },
 
+            runNodeHealthCheck() {
+                if (!(this.input || '').trim()) {
+                    this.validationMessage = '请先粘贴或输入至少一条订阅地址或节点链接。';
+                    this.notify(this.validationMessage, 'error');
+                    if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.getView('input')) {
+                        window.XukerEditor.getView('input').focus();
+                    } else if (typeof document !== 'undefined') {
+                        document.getElementById('input')?.focus();
+                    }
+                    return Promise.resolve();
+                }
+                return this.previewNodes();
+            },
+
             async previewNodes(preserveTableState = false) {
                 if (!this.input || !this.input.trim()) return;
                 this.previewLoading = true;
@@ -1467,16 +1485,58 @@ export const formLogicFn = (t) => {
                         this.showPreviewNodesTable = false;
                         this.nodeSearchQuery = '';
                         this.selectedSourceFilter = 0;
+                        this.inspectedSourceIndex = 0;
                         this.scrollToOutput('workbench-output');
                     }
                     // Simple node previews are recorded strictly on this device (localStorage), never synced to backend KV.
                     this.recordLocalPreviewSnapshot(this.previewData);
                 } catch (error) {
-                    this.validationMessage = error?.message || '预览失败';
+                    this.validationMessage = error?.message || '节点体检失败';
                     this.notify(this.validationMessage, 'error');
                 } finally {
                     this.previewLoading = false;
                 }
+            },
+
+            toggleInspectSource(src) {
+                if (!src || !src.index) return;
+                this.inspectedSourceIndex = this.inspectedSourceIndex === src.index ? 0 : src.index;
+            },
+
+            getSourceNodes(src) {
+                if (!src) return [];
+                if (Array.isArray(src.nodes) && src.nodes.length > 0) {
+                    return src.nodes;
+                }
+                const list = this.previewData?.nodes || [];
+                return list.filter(n => n.sourceIndex === src.index);
+            },
+
+            getSourceRawLines(src) {
+                if (!src || !this.input) return [];
+                const rawLines = String(this.input).split(/\r?\n/);
+                const start = Math.max(1, Number(src.startLine) || 1);
+                const end = Math.min(rawLines.length, Math.max(start, Number(src.endLine) || start));
+                const out = [];
+                for (let ln = start; ln <= end; ln++) {
+                    out.push({
+                        lineNumber: ln,
+                        content: rawLines[ln - 1] ?? ''
+                    });
+                }
+                return out;
+            },
+
+            getSourceRawText(src) {
+                return this.getSourceRawLines(src).map(item => item.content).join('\n');
+            },
+
+            copySourceRawText(src) {
+                const text = this.getSourceRawText(src);
+                if (!text || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
+                navigator.clipboard.writeText(text).then(() => {
+                    this.notify(`已复制来源 #${src.index} 原始源码（共 ${this.getSourceRawLines(src).length} 行）`, 'success');
+                }).catch(() => {});
             },
 
             getSourceSnippet(src) {
@@ -1546,6 +1606,7 @@ export const formLogicFn = (t) => {
                 this._suppressPreviewClear = true;
                 this.input = nextInput;
                 this.selectedSourceFilter = 0;
+                this.inspectedSourceIndex = 0;
                 if (!nextInput) {
                     this.previewData = null;
                     this.nodeDelayMap = {};
@@ -1789,9 +1850,8 @@ export const formLogicFn = (t) => {
                         return false;
                     });
                     if (targets.length === 0) {
-                        this.localClashOpen = true;
                         this.previewClashConfigOpen = true;
-                        throw new Error('本地 Clash 尚未加载当前节点池，请先在「订阅链接」卡片中导入 Clash 订阅或点击「直推内核热加载」后再测活');
+                        throw new Error('本地 Clash 尚未加载当前节点池，请先点击当前面板中的「直推本地内核热加载」或导入 Clash 订阅后再测活');
                     }
                     this.outputTab = 'preview';
                     const testUrl = encodeURIComponent('https://www.gstatic.com/generate_204');
@@ -2080,7 +2140,7 @@ export const formLogicFn = (t) => {
                     this.generatedLinks ||
                     this.previewData ||
                     this.activeSnapshot ||
-                    this.clashMode !== 'standard' ||
+                    (this.clashMode !== 'custom' && this.clashMode !== 'standard') ||
                     !this.dedupeNodes ||
                     !this.filterInfoNodes ||
                     (this.excludeNodes && this.excludeNodes.trim()) ||
@@ -2108,7 +2168,7 @@ export const formLogicFn = (t) => {
                 }
                 this._restoringSnapshot = true;
                 this.input = '';
-                this.clashMode = 'standard';
+                this.clashMode = 'custom';
                 this.dedupeNodes = true;
                 this.filterInfoNodes = true;
                 this.excludeNodes = '';
@@ -2135,13 +2195,13 @@ export const formLogicFn = (t) => {
                 this.showPreviewNodesTable = false;
                 this.nodeSearchQuery = '';
                 this.selectedSourceFilter = 0;
+                this.inspectedSourceIndex = 0;
                 this.nodeDelayMap = {};
                 this.validationMessage = '';
                 this.activeSnapshot = null;
                 this.preSnapshotDraft = null;
                 this._lastSyncedConversionSignature = '';
                 this.showAdvanced = false;
-                this.localClashOpen = false;
                 this.previewClashConfigOpen = false;
 
                 if (typeof window !== 'undefined' && window.XukerEditor) {
@@ -2180,6 +2240,7 @@ export const formLogicFn = (t) => {
                 } else {
                     this._restoringSnapshot = false;
                 }
+                this.emitHistoryState();
                 this.notify('已重置并清空所有输入源与自定义配置', 'info');
             },
 
@@ -2221,7 +2282,7 @@ export const formLogicFn = (t) => {
                 }
                 this.loading = true;
                 try {
-                    if (this.clashMode !== 'standard') {
+                    if (this.clashMode !== 'custom' && this.clashMode !== 'standard') {
                         const input = this.input;
                         const mode = this.clashMode;
                         const response = await fetch('/clash/validate', {
@@ -2306,7 +2367,7 @@ export const formLogicFn = (t) => {
                     this.scrollToOutput('subscription-results');
 
                 } catch (error) {
-                    this.validationMessage = this.clashMode === 'standard'
+                    this.validationMessage = (this.clashMode === 'custom' || this.clashMode === 'standard')
                         ? window.APP_TRANSLATIONS.errorGeneratingLinks : error.message;
                     this.notify(this.validationMessage, 'error');
                     if (typeof window.document === 'undefined' && typeof alert === 'function') {
@@ -2477,8 +2538,8 @@ export const formLogicFn = (t) => {
 
             populateFormFromUrl(url) {
                 const params = new URLSearchParams(url.search);
-                const rawMode = params.get('clash_mode') || 'standard';
-                this.clashMode = rawMode === 'smart' ? 'inline' : rawMode;
+                const rawMode = params.get('clash_mode') || 'custom';
+                this.clashMode = (rawMode === 'inline' || rawMode === 'smart') ? 'inline' : 'custom';
 
                 const config = params.get('config');
                 if (config) {
@@ -2562,7 +2623,7 @@ export const formLogicFn = (t) => {
                 return {
                     input: this.input || '',
                     config: {
-                        clashMode: this.clashMode === 'inline' ? 'inline' : 'standard',
+                        clashMode: (this.clashMode === 'inline' || this.clashMode === 'smart') ? 'inline' : 'custom',
                         dedupeNodes: Boolean(this.dedupeNodes),
                         filterInfoNodes: Boolean(this.filterInfoNodes),
                         excludeNodes: this.excludeNodes || '',
@@ -2590,7 +2651,7 @@ export const formLogicFn = (t) => {
                 this._restoringSnapshot = true;
 
                 this.input = typeof state.input === 'string' ? state.input : '';
-                this.clashMode = cfg.clashMode === 'inline' ? 'inline' : 'standard';
+                this.clashMode = (cfg.clashMode === 'inline' || cfg.clashMode === 'smart') ? 'inline' : 'custom';
                 this.dedupeNodes = cfg.dedupeNodes !== false;
                 this.filterInfoNodes = Boolean(cfg.filterInfoNodes);
                 this.excludeNodes = typeof cfg.excludeNodes === 'string' ? cfg.excludeNodes : '';
@@ -2643,7 +2704,7 @@ export const formLogicFn = (t) => {
                     this.updateConfigIdInUrl(this.currentConfigId || null);
                 }
 
-                const hasAdvancedConfig = this.clashMode === 'standard' && (
+                const hasAdvancedConfig = this.clashMode === 'custom' && (
                     this.selectedPredefinedRule !== 'balanced'
                     || (Array.isArray(cfg.customRules) && cfg.customRules.length > 0)
                     || this.groupByCountry
@@ -2663,6 +2724,7 @@ export const formLogicFn = (t) => {
                 this.linksStale = false;
                 this.outputTab = 'links';
                 this.previewData = null;
+                this.inspectedSourceIndex = 0;
                 this.nodeDelayMap = {};
                 this.validationMessage = '';
 
@@ -2737,6 +2799,18 @@ export const formLogicFn = (t) => {
                 } catch {
                     this.localSnapshots = [];
                 }
+                this.emitHistoryState();
+            },
+
+            emitHistoryState() {
+                if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                    window.dispatchEvent(new CustomEvent('xuker:history-state', {
+                        detail: {
+                            count: this.getTotalSnapshotCount(),
+                            restored: Boolean(this.activeSnapshot)
+                        }
+                    }));
+                }
             },
 
             persistLocalSnapshots() {
@@ -2748,6 +2822,7 @@ export const formLogicFn = (t) => {
                     try {
                         localStorage.setItem(LOCAL_SNAPSHOT_STORAGE_KEY, JSON.stringify(list));
                         this.localSnapshots = list;
+                        this.emitHistoryState();
                         return;
                     } catch {
                         // Trim oldest local snapshots if browser localStorage quota is reached.
@@ -2758,6 +2833,7 @@ export const formLogicFn = (t) => {
                     localStorage.removeItem(LOCAL_SNAPSHOT_STORAGE_KEY);
                 } catch { }
                 this.localSnapshots = [];
+                this.emitHistoryState();
             },
 
             async loadSyncedSnapshots() {
@@ -2768,6 +2844,7 @@ export const formLogicFn = (t) => {
                     if (res.status === 503 || res.status === 501) {
                         this.snapshotSyncAvailable = false;
                         this.syncedSnapshots = [];
+                        this.emitHistoryState();
                         return;
                     }
                     if (res.status === 401 || !res.ok) return;
@@ -2775,6 +2852,7 @@ export const formLogicFn = (t) => {
                     this.snapshotSyncAvailable = data.synced !== false && data.syncAvailable !== false;
                     const items = Array.isArray(data.items) ? data.items : [];
                     this.syncedSnapshots = items.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+                    this.emitHistoryState();
                 } catch {
                     // Keep existing snapshot state when offline.
                 } finally {
@@ -2798,7 +2876,7 @@ export const formLogicFn = (t) => {
                     const compressed = await compressLocalPayload(serialized);
                     const now = Date.now();
                     const dateKey = formatDateKey(now);
-                    const summary = `节点体检 · ${state.config.clashMode === 'inline' ? '完整节点' : '标准订阅'}${sourceCount > 0 ? ` · ${sourceCount} 源` : ''}${nodeCount > 0 ? ` · ${nodeCount} 节点` : ''}`;
+                    const summary = `节点体检 · ${state.config.clashMode === 'inline' ? '纯净节点池' : '自定义订阅'}${sourceCount > 0 ? ` · ${sourceCount} 源` : ''}${nodeCount > 0 ? ` · ${nodeCount} 节点` : ''}`;
 
                     let record;
                     if (existingIdx >= 0) {
@@ -2907,6 +2985,7 @@ export const formLogicFn = (t) => {
                                     const next = (this.syncedSnapshots || []).filter(item => item.id !== data.item.id);
                                     next.unshift(data.item);
                                     this.syncedSnapshots = next.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+                                    this.emitHistoryState();
                                     return { handled: true, item: data.item };
                                 }
                             } else if (res.status === 503 || res.status === 501) {
@@ -2951,7 +3030,7 @@ export const formLogicFn = (t) => {
                         return list[0];
                     }
                     const compressed = await compressLocalPayload(serialized);
-                    const summary = `${state.config.clashMode === 'inline' ? '完整节点' : '标准订阅'}${sourceCount > 0 ? ` · ${sourceCount} 源` : ''}${nodeCount > 0 ? ` · ${nodeCount} 节点` : ''}`;
+                    const summary = `${state.config.clashMode === 'inline' ? '纯净节点池' : '自定义订阅'}${sourceCount > 0 ? ` · ${sourceCount} 源` : ''}${nodeCount > 0 ? ` · ${nodeCount} 节点` : ''}`;
                     let record;
                     if (existingIdx >= 0) {
                         record = {
@@ -3102,10 +3181,11 @@ export const formLogicFn = (t) => {
                         dirty: false
                     };
                     this.snapshotDrawerOpen = false;
-                    this.notify(`已还原 ${formatDateTime(snap.createdAt)} 快照（输入源与全部配置已恢复）`, 'success');
+                    this.emitHistoryState();
+                    this.notify(`已还原 ${formatDateTime(snap.createdAt)} 历史记录（输入源与全部配置已恢复）`, 'success');
                     return true;
                 } catch (error) {
-                    this.notify(`还原快照失败：${error?.message || '未知错误'}`, 'error');
+                    this.notify(`还原操作历史失败：${error?.message || '未知错误'}`, 'error');
                     return false;
                 }
             },
@@ -3113,7 +3193,8 @@ export const formLogicFn = (t) => {
             adoptSnapshotForEditing() {
                 this.activeSnapshot = null;
                 this.preSnapshotDraft = null;
-                this.notify('已采用此快照内容，可继续编辑并生成订阅', 'success');
+                this.emitHistoryState();
+                this.notify('已采用此历史内容，可继续编辑并生成订阅', 'success');
             },
 
             exitSnapshotMode() {
@@ -3122,12 +3203,14 @@ export const formLogicFn = (t) => {
                     this.preSnapshotDraft = null;
                     this.activeSnapshot = null;
                     this.applyWorkspaceState(draft);
-                    this.notify('已退出快照，恢复到还原前的工作区内容', 'info');
+                    this.emitHistoryState();
+                    this.notify('已退出历史还原，恢复到还原前的工作区内容', 'info');
                     return;
                 }
                 this.activeSnapshot = null;
                 this.preSnapshotDraft = null;
-                this.notify('已退出快照状态', 'info');
+                this.emitHistoryState();
+                this.notify('已退出历史还原状态', 'info');
             },
 
             restorePreSnapshotDraft() {
@@ -3150,7 +3233,7 @@ export const formLogicFn = (t) => {
                         }
                         this.syncedSnapshots = (this.syncedSnapshots || []).filter(item => item.id !== snap.id);
                     } catch (error) {
-                        this.notify(`删除云端快照失败：${error?.message || '未知错误'}`, 'error');
+                        this.notify(`删除云端历史失败：${error?.message || '未知错误'}`, 'error');
                         return false;
                     }
                 }
@@ -3159,7 +3242,8 @@ export const formLogicFn = (t) => {
                     this.activeSnapshot = null;
                     this.preSnapshotDraft = null;
                 }
-                this.notify('已删除该条操作快照', 'info');
+                this.emitHistoryState();
+                this.notify('已删除该条操作历史', 'info');
                 return true;
             },
 
@@ -3170,7 +3254,8 @@ export const formLogicFn = (t) => {
                     this.activeSnapshot = null;
                     this.preSnapshotDraft = null;
                 }
-                this.notify('已清空本机预览记录', 'info');
+                this.emitHistoryState();
+                this.notify('已清空本机体检历史', 'info');
             }
         }
     }

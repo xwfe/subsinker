@@ -145,7 +145,7 @@ export function createApp(bindings = {}) {
 
     app.post('/api/preview', async (c) => {
         try {
-            const { config, mode = 'standard', ua, dedupe = true, filterInfoNodes = false, exclude = '' } = await c.req.json();
+            const { config, mode = 'custom', ua, dedupe = true, filterInfoNodes = false, exclude = '' } = await c.req.json();
             const resolvedUa = ua || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
             const preview = await buildNodePreview(config, {
                 mode,
@@ -221,8 +221,8 @@ export function createApp(bindings = {}) {
                 return c.text('Missing config parameter', 400);
             }
             const filterOptions = extractQueryFilterOptions(c.req);
-            const clashMode = c.req.query('clash_mode') || 'standard';
-            if (clashMode !== 'standard') {
+            const clashMode = c.req.query('clash_mode') || 'custom';
+            if (clashMode !== 'custom' && clashMode !== 'standard') {
                 const result = await buildClashProfile(config, clashMode, filterOptions);
                 return c.text(result.yaml, 200, {
                     'Content-Type': 'text/yaml; charset=utf-8',
@@ -408,7 +408,7 @@ export function createApp(bindings = {}) {
             const queryString = parsedUrl.search;
 
             const clashMode = parsedUrl.searchParams.get('clash_mode');
-            if (clashMode && clashMode !== 'standard') {
+            if (clashMode && clashMode !== 'custom' && clashMode !== 'standard') {
                 const sp = parsedUrl.searchParams;
                 const dedupeParam = sp.get('dedupe');
                 // A failed refresh must not replace a working saved subscription.
