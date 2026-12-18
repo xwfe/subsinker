@@ -150,14 +150,23 @@ export function createApp(bindings = {}) {
 
     app.post('/api/preview', async (c) => {
         try {
-            const { config, mode = 'custom', ua, dedupe = true, filterInfoNodes = false, exclude = '' } = await c.req.json();
+            const {
+                config,
+                mode = 'custom',
+                ua,
+                dedupe = true,
+                filterInfoNodes = false,
+                exclude = '',
+                includeNodePayloads = false
+            } = await c.req.json();
             const resolvedUa = resolveExplicitUpstreamUa(ua);
             const preview = await buildNodePreview(config, {
                 mode,
                 userAgent: resolvedUa,
                 dedupe: dedupe !== false,
                 filterInfoNodes: Boolean(filterInfoNodes),
-                exclude: typeof exclude === 'string' ? exclude.trim() : ''
+                exclude: typeof exclude === 'string' ? exclude.trim() : '',
+                includeNodePayloads: Boolean(includeNodePayloads)
             });
             return c.json(preview);
         } catch (error) {

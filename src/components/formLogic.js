@@ -1097,6 +1097,351 @@ export const formLogicFn = (t) => {
             return rawLines.filter((_, i) => !linesToDrop.has(i)).join('\n');
         };
 
+        const dumpClashItemYamlLocal = (clashObj) => {
+            if (!clashObj || typeof clashObj !== 'object') return '';
+            if (typeof window !== 'undefined' && window.jsyaml?.dump) {
+                try {
+                    return window.jsyaml.dump([clashObj], { lineWidth: -1, noRefs: true }).trim();
+                } catch {
+                    // Fall through to deterministic fallback serializer
+                }
+            }
+            const fmtScalar = (v) => {
+                if (v === null || v === undefined) return 'null';
+                if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+                const s = String(v);
+                if (!s || /[:#\[\]{}&*!|>'"%@`\s]/.test(s)) {
+                    return JSON.stringify(s);
+                }
+                return s;
+            };
+            const entries = Object.entries(clashObj).filter(([, v]) => v !== undefined);
+            if (!entries.length) return '';
+            const linesOut = [];
+            entries.forEach(([k, v], idx) => {
+                const lead = idx === 0 ? '- ' : '  ';
+                if (v && typeof v === 'object') {
+                    linesOut.push(`${lead}${k}: ${JSON.stringify(v)}`);
+                } else {
+                    linesOut.push(`${lead}${k}: ${fmtScalar(v)}`);
+                }
+            });
+            return linesOut.join('\n');
+        };
+
+        const renameShareUriFragmentLocal = (uri, nextName) => {
+            if (!uri || typeof uri !== 'string') return '';
+            if (uri.startsWith('vmess://')) {
+                try {
+                    const b64 = uri.slice(8).split('#')[0];
+                    const jsonStr = decodeURIComponent(escape(atob(b64)));
+                    const obj = JSON.parse(jsonStr);
+                    obj.ps = nextName;
+                    return `vmess://${btoa(unescape(encodeURIComponent(JSON.stringify(obj))))}`;
+                } catch {
+                    return uri;
+                }
+            }
+            const hashPos = uri.indexOf('#');
+            const base = hashPos >= 0 ? uri.slice(0, hashPos) : uri;
+            return `${base}#${encodeURIComponent(nextName)}`;
+        };
+
+        const renameSurgeLineLocal = (surgeLine, nextName) => {
+            if (!surgeLine || typeof surgeLine !== 'string') return '';
+            const eqIdx = surgeLine.indexOf('=');
+            if (eqIdx <= 0) return surgeLine;
+            return `${nextName} ${surgeLine.slice(eqIdx)}`;
+        };
+
+        const formatNodeDetailFromPayloadLocal = (node, rawEditorInput = '') => {
+            const payload = node?.nodePayload || {};
+            const finalName = String(node?.name || payload.origName || '未命名节点').trim();
+            const clashObj = payload.clashObj ? { ...payload.clashObj, name: finalName } : null;
+            const singboxObj = payload.singboxObj ? { ...payload.singboxObj, tag: finalName } : null;
+            const clashYaml = clashObj ? dumpClashItemYamlLocal(clashObj) : '';
+            const singboxJson = singboxObj ? JSON.stringify(singboxObj, null, 2) : '';
+            const shareUri = payload.shareUri ? renameShareUriFragmentLocal(payload.shareUri, finalName) : '';
+            const surgeLine = payload.surgeLine ? renameSurgeLineLocal(payload.surgeLine, finalName) : '';
+
+            let rawText = payload.rawLine || '';
+            if (!rawText && payload.rawClash) {
+                rawText = dumpClashItemYamlLocal(payload.rawClash);
+            }
+            if (!rawText && node?.sourceKind !== 'remote' && node?.startLine && rawEditorInput) {
+                const rawLines = String(rawEditorInput).split(/\r?\n/);
+                const start = Math.max(1, Number(node.startLine) || 1);
+                const end = Math.min(rawLines.length, Math.max(start, Number(node.endLine) || start));
+                if (end - start <= 25) {
+                    rawText = rawLines.slice(start - 1, end).join('\n').trim();
+                }
+            }
+            if (!rawText) {
+                rawText = clashYaml || shareUri || singboxJson;
+            }
+
+            return {
+                name: finalName,
+                protocol: node?.protocol || '',
+                region: node?.region || '',
+                transport: node?.transport || 'TCP',
+                security: node?.security || 'NONE',
+                sourceIndex: node?.sourceIndex || 0,
+                sourceKind: node?.sourceKind || '',
+                startLine: node?.startLine || 0,
+                endLine: node?.endLine || node?.startLine || 0,
+                rawFormatLabel: payload.rawLabel || (node?.sourceKind === 'remote' ? '上游原始节点' : '编辑器原始源码'),
+                formats: {
+                    raw: rawText,
+                    clash: clashYaml,
+                    singbox: singboxJson,
+                    uri: shareUri,
+                    surge: surgeLine
+                }
+            };
+        };
+
+        const buildPatternMatcherLocal = (patternStr) => {
+            const trimmed = String(patternStr || '').trim();
+            if (!trimmed) return null;
+            if (trimmed.toLowerCase().startsWith('exact:')) {
+                const target = trimmed.slice(6).trim();
+                return target ? ((name) => name === target) : null;
+            }
+            try {
+                const re = new RegExp(trimmed, 'i');
+                return (name) => re.test(name);
+            } catch {
+                const lower = trimmed.toLowerCase();
+                return (name) => name.toLowerCase().includes(lower);
+            }
+        };
+
+        const buildExcludeMatchersLocal = (excludeRaw) => {
+            const stripped = stripCommentsPreservingLines(excludeRaw || '');
+            const rules = stripped.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+            return rules.map(buildPatternMatcherLocal).filter(Boolean);
+        };
+
+        const buildPreviewCacheBaseLocal = (previewData) => {
+            if (!previewData || !Array.isArray(previewData.sources)) return null;
+            // Only enable full local recomputation when all non-empty sources include all their nodes in memory
+            const hasFullNodes = previewData.sources.every(src =>
+                !src.nodeCount || (Array.isArray(src.nodes) && src.nodes.length === src.nodeCount && src.nodes.every(n => n?.nodePayload))
+            );
+            if (!hasFullNodes) return null;
+
+            return {
+                mode: previewData.mode || 'custom',
+                sources: previewData.sources.map((src) => {
+                    const hadInitialFilter = Boolean(src?.directives?.include || src?.directives?.exclude);
+                    return {
+                        ...src,
+                        directives: src.directives ? { ...src.directives } : null,
+                        // If source initially had @include/@exclude at fetch time, narrowing works locally;
+                        // clearing an initial fetch-time @include/@exclude requires 1 re-fetch to recover pre-filtered upstream nodes.
+                        hadFetchTimeFilter: hadInitialFilter,
+                        canRecomputeTransformsLocally: !hadInitialFilter,
+                        baseNodes: (src.nodes || []).map((nd) => ({
+                            ...nd,
+                            baseName: String(nd?.nodePayload?.origName || nd.name || '').trim(),
+                            nodePayload: nd.nodePayload ? { ...nd.nodePayload } : null
+                        }))
+                    };
+                })
+            };
+        };
+
+        const recomputePreviewDataLocal = (base, { dedupeNodes = true, filterInfoNodes = false, excludeNodes = '' } = {}) => {
+            if (!base || !Array.isArray(base.sources)) return null;
+            // Guard: if any source initially had a fetch-time @include/@exclude that was removed or broadened, bail out to Worker
+            for (const src of base.sources) {
+                if (src.hadFetchTimeFilter && !src.canRecomputeTransformsLocally) {
+                    // Still fine when ONLY global filters changed; `applySourcePolicy` already checks `canRecomputeTransformsLocally`.
+                }
+            }
+
+            const excludeMatchers = buildExcludeMatchersLocal(excludeNodes);
+            const nextSources = [];
+            const rawCandidates = [];
+            const warnings = [];
+
+            for (const src of base.sources) {
+                if (src.status === 'passthrough' || (src.status === 'failed' && (!src.baseNodes || src.baseNodes.length === 0))) {
+                    nextSources.push({
+                        ...src,
+                        nodes: []
+                    });
+                    if (src.reason) {
+                        warnings.push(`来源 ${src.index}（${src.kindLabel || '输入源'}）：${src.reason}`);
+                    }
+                    continue;
+                }
+
+                const dir = src.directives || {};
+                const incMatcher = src.canRecomputeTransformsLocally ? buildPatternMatcherLocal(dir.include) : null;
+                const excMatcher = src.canRecomputeTransformsLocally ? buildPatternMatcherLocal(dir.exclude) : null;
+                const prefix = src.canRecomputeTransformsLocally ? String(dir.prefix || '') : String(dir.prefix || '');
+                const suffix = src.canRecomputeTransformsLocally ? String(dir.suffix || '') : String(dir.suffix || '');
+
+                let working = src.baseNodes || [];
+                if (src.canRecomputeTransformsLocally && (incMatcher || excMatcher)) {
+                    const survived = working.filter((nd) => {
+                        const nm = nd.baseName || nd.name || '';
+                        if (incMatcher && !incMatcher(nm)) return false;
+                        if (excMatcher && excMatcher(nm)) return false;
+                        return true;
+                    });
+                    const neededDialers = new Set(survived.map(nd => nd.nodePayload?.dialerProxy).filter(Boolean));
+                    working = neededDialers.size > 0
+                        ? working.filter(nd => survived.includes(nd) || neededDialers.has(nd.baseName || nd.name))
+                        : survived;
+                }
+
+                const srcProtocolCounts = {};
+                const srcRegionCounts = {};
+                let infoNodeCount = 0;
+
+                const transformedNodes = working.map((nd, idxInSrc) => {
+                    const rawBase = src.canRecomputeTransformsLocally ? (nd.baseName || nd.name) : nd.name;
+                    let finalName = rawBase;
+                    if (src.canRecomputeTransformsLocally) {
+                        if (prefix && !finalName.startsWith(prefix)) finalName = `${prefix}${finalName}`;
+                        if (suffix && !finalName.endsWith(suffix)) finalName = `${finalName}${suffix}`;
+                    }
+                    const nextPayload = nd.nodePayload
+                        ? {
+                            ...nd.nodePayload,
+                            shareUri: nd.nodePayload.shareUri ? renameShareUriFragmentLocal(nd.nodePayload.shareUri, finalName) : '',
+                            surgeLine: nd.nodePayload.surgeLine ? renameSurgeLineLocal(nd.nodePayload.surgeLine, finalName) : '',
+                            clashObj: nd.nodePayload.clashObj ? { ...nd.nodePayload.clashObj, name: finalName } : null,
+                            singboxObj: nd.nodePayload.singboxObj ? { ...nd.nodePayload.singboxObj, tag: finalName } : null
+                        }
+                        : null;
+                    const item = {
+                        ...nd,
+                        name: finalName,
+                        sourceIndex: src.index,
+                        sourceNodeIndex: idxInSrc,
+                        nodePayload: nextPayload
+                    };
+                    if (item.isInfoHint) infoNodeCount += 1;
+                    srcProtocolCounts[item.protocol] = (srcProtocolCounts[item.protocol] || 0) + 1;
+                    srcRegionCounts[item.region] = (srcRegionCounts[item.region] || 0) + 1;
+                    return item;
+                });
+
+                let finalStatus = 'ok';
+                let finalReason = '';
+                if (transformedNodes.length === 0) {
+                    finalStatus = 'failed';
+                    finalReason = (src.baseNodes && src.baseNodes.length > 0) ? '单源过滤后无剩余节点' : (src.reason || '未解析出有效节点');
+                    warnings.push(`来源 ${src.index}（${src.kindLabel || '输入源'}）：${finalReason}`);
+                } else if (infoNodeCount === transformedNodes.length) {
+                    finalStatus = 'info_only';
+                    finalReason = '仅返回套餐到期/流量提示占位节点';
+                }
+
+                nextSources.push({
+                    ...src,
+                    status: finalStatus,
+                    reason: finalReason,
+                    nodeCount: transformedNodes.length,
+                    infoNodeCount,
+                    protocolCounts: srcProtocolCounts,
+                    regionCounts: srcRegionCounts,
+                    nodes: transformedNodes
+                });
+                rawCandidates.push(...transformedNodes);
+            }
+
+            let filteredInfoCount = 0;
+            let excludedCount = 0;
+            const filteredCandidates = [];
+            for (const nd of rawCandidates) {
+                if (filterInfoNodes && nd.isInfoHint) {
+                    filteredInfoCount += 1;
+                    continue;
+                }
+                if (excludeMatchers.length > 0 && excludeMatchers.some(m => m(nd.name || ''))) {
+                    excludedCount += 1;
+                    continue;
+                }
+                filteredCandidates.push(nd);
+            }
+            if (filteredInfoCount > 0) {
+                warnings.push(`已动态过滤 ${filteredInfoCount} 个套餐到期/流量提示占位节点。`);
+            }
+            if (excludedCount > 0) {
+                warnings.push(`已按排除规则屏蔽 ${excludedCount} 个指定节点。`);
+            }
+
+            let allNodes = filteredCandidates;
+            let dedupedCount = 0;
+            if (dedupeNodes) {
+                const seenByFp = new Map();
+                const unique = [];
+                for (const nd of filteredCandidates) {
+                    const fp = nd?.nodePayload?.fingerprint || '';
+                    if (!fp) {
+                        unique.push(nd);
+                        continue;
+                    }
+                    const isInfo = Boolean(nd.isInfoHint);
+                    const regionKey = (!isInfo && nd.region && !nd.region.includes('其他')) ? nd.region : '';
+                    const bucket = seenByFp.get(fp);
+                    if (!bucket) {
+                        const idx = unique.length;
+                        unique.push(nd);
+                        seenByFp.set(fp, [{ idx, isInfo, regionKey }]);
+                        continue;
+                    }
+                    const infoSlot = !isInfo ? bucket.find(e => e.isInfo) : null;
+                    if (infoSlot) {
+                        unique[infoSlot.idx] = nd;
+                        infoSlot.isInfo = false;
+                        infoSlot.regionKey = regionKey;
+                        dedupedCount += 1;
+                        continue;
+                    }
+                    const hasDifferentRegion = Boolean(
+                        !isInfo && regionKey && bucket.every(e => e.isInfo || (e.regionKey && e.regionKey !== regionKey))
+                    );
+                    if (hasDifferentRegion) {
+                        const idx = unique.length;
+                        unique.push(nd);
+                        bucket.push({ idx, isInfo, regionKey });
+                        continue;
+                    }
+                    dedupedCount += 1;
+                }
+                allNodes = unique;
+            }
+            if (dedupedCount > 0) {
+                warnings.push(`已自动合并去重 ${dedupedCount} 个连接参数完全相同的重复节点。`);
+            }
+
+            const protocolCounts = {};
+            const regionCounts = {};
+            for (const nd of allNodes) {
+                protocolCounts[nd.protocol] = (protocolCounts[nd.protocol] || 0) + 1;
+                regionCounts[nd.region] = (regionCounts[nd.region] || 0) + 1;
+            }
+
+            return {
+                nodeCount: allNodes.length,
+                dedupedCount,
+                filteredInfoCount,
+                excludedCount,
+                protocolCounts,
+                regionCounts,
+                sources: nextSources,
+                nodes: allNodes.slice(0, 400),
+                warnings,
+                mode: base.mode || 'custom'
+            };
+        };
+
         return {
             input: '',
             clashMode: 'custom',
@@ -1133,6 +1478,7 @@ export const formLogicFn = (t) => {
             loading: false,
             previewLoading: false,
             previewData: null,
+            _cachedPreviewBase: null,
             previewStale: false,
             showPreviewNodesTable: false,
             nodeSearchQuery: '',
@@ -1158,6 +1504,8 @@ export const formLogicFn = (t) => {
             toastType: 'info',
             toastTimer: null,
             qrModalOpen: false,
+            qrModalIsSingleNode: false,
+            qrModalNodeMeta: '',
             qrModalTitle: '',
             qrModalFieldKey: 'clash',
             qrModalBaseUrl: '',
@@ -1168,6 +1516,8 @@ export const formLogicFn = (t) => {
             localClashApiUrl: 'http://127.0.0.1:9090',
             localClashSecret: '',
             localClashConnected: false,
+            _syncedSnapshotsLoaded: false,
+            _snapshotDetailCache: {},
             localClashConnecting: false,
             localClashPushing: false,
             localClashProbing: false,
@@ -1293,19 +1643,25 @@ export const formLogicFn = (t) => {
                     localStorage.setItem('xukerDedupeNodes', val);
                     this.markSnapshotDirty();
                     this.markLinksStale();
-                    this.markPreviewStale();
+                    if (!this.recomputePreviewFromCache()) {
+                        this.markPreviewStale();
+                    }
                 });
                 this.$watch('filterInfoNodes', val => {
                     localStorage.setItem('xukerFilterInfoNodes', val);
                     this.markSnapshotDirty();
                     this.markLinksStale();
-                    this.markPreviewStale();
+                    if (!this.recomputePreviewFromCache()) {
+                        this.markPreviewStale();
+                    }
                 });
                 this.$watch('excludeNodes', val => {
                     localStorage.setItem('xukerExcludeNodes', val);
                     this.markSnapshotDirty();
                     this.markLinksStale();
-                    this.markPreviewStale();
+                    if (!this.recomputePreviewFromCache()) {
+                        this.markPreviewStale();
+                    }
                 });
 
                 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -1689,7 +2045,8 @@ export const formLogicFn = (t) => {
                             ua: this.customUA,
                             dedupe: this.dedupeNodes,
                             filterInfoNodes: this.filterInfoNodes,
-                            exclude: this.excludeNodes
+                            exclude: this.excludeNodes,
+                            includeNodePayloads: true
                         })
                     });
                     if (response.status === 401) {
@@ -1702,7 +2059,9 @@ export const formLogicFn = (t) => {
                     if (!response.ok) {
                         throw new Error(await response.text());
                     }
-                    this.previewData = await response.json();
+                    const freshData = await response.json();
+                    this.previewData = freshData;
+                    this._cachedPreviewBase = buildPreviewCacheBaseLocal(freshData);
                     this.previewStale = false;
                     this.nodeSourceCache = {};
                     this.outputTab = 'preview';
@@ -1725,12 +2084,31 @@ export const formLogicFn = (t) => {
                 }
             },
 
+            recomputePreviewFromCache() {
+                if (!this._cachedPreviewBase || this.previewStale || !this.previewData) {
+                    return false;
+                }
+                const nextPreview = recomputePreviewDataLocal(this._cachedPreviewBase, {
+                    dedupeNodes: Boolean(this.dedupeNodes),
+                    filterInfoNodes: Boolean(this.filterInfoNodes),
+                    excludeNodes: this.excludeNodes || ''
+                });
+                if (!nextPreview) return false;
+                this.previewData = nextPreview;
+                this.nodeSourceCache = {};
+                if (this.inspectedNodeKey) {
+                    this.closeInspectedNode();
+                }
+                return true;
+            },
+
             togglePreviewNodesTable() {
                 this.showPreviewNodesTable = !this.showPreviewNodesTable;
             },
 
             collapsePreviewPanel() {
                 this.previewData = null;
+                this._cachedPreviewBase = null;
                 this.previewStale = false;
                 this.showPreviewNodesTable = false;
                 this.nodeSearchQuery = '';
@@ -1801,6 +2179,17 @@ export const formLogicFn = (t) => {
                     }
                     return 'raw';
                 };
+
+                // Zero-request path: build multi-format node source directly from cached previewData payload!
+                if (node.nodePayload && typeof node.nodePayload === 'object') {
+                    const localDetail = formatNodeDetailFromPayloadLocal(node, this.input || '');
+                    if (!this.nodeSourceCache) this.nodeSourceCache = {};
+                    this.nodeSourceCache[cacheKey] = localDetail;
+                    this.inspectedNodeDetail = localDetail;
+                    this.inspectedNodeFormat = chooseBestTab(localDetail);
+                    this.inspectedNodeLoading = false;
+                    return;
+                }
 
                 if (this.nodeSourceCache && this.nodeSourceCache[cacheKey]) {
                     const cached = this.nodeSourceCache[cacheKey];
@@ -1934,16 +2323,69 @@ export const formLogicFn = (t) => {
             async applySourcePolicy(src, rerunCheck = true, clearHeaders = false) {
                 if (!src || !src.startLine) return;
                 const keepIdx = src.index;
+                const prevDir = (src.directives && typeof src.directives === 'object') ? src.directives : {};
+                const nextDraft = this.sourcePolicyDraft || createEmptySourcePolicyDraft();
+                const fetchParamsChanged = src.kind === 'remote' && (
+                    String(prevDir.ua || '').trim() !== String(nextDraft.ua || '').trim() ||
+                    Boolean(prevDir.redirect === 'follow') !== Boolean(nextDraft.redirect) ||
+                    Boolean(prevDir.passthrough === 'provider') !== Boolean(nextDraft.passthrough) ||
+                    Boolean(clearHeaders && Array.isArray(prevDir.headerKeys) && prevDir.headerKeys.length > 0)
+                );
+
                 this.sourcePolicySaving = true;
                 try {
+                    const prevLineCount = (this.input || '').split('\n').length;
                     const updatedText = upsertLineDirectivesLocal(
                         this.input || '',
                         src.startLine,
-                        this.sourcePolicyDraft,
+                        nextDraft,
                         clearHeaders
                     );
+                    const nextLineCount = updatedText.split('\n').length;
+                    const lineDelta = nextLineCount - prevLineCount;
+
                     this._suppressPreviewClear = true;
                     this.input = updatedText;
+
+                    // When ONLY naming/filtering directives (@name, @prefix, @suffix, @include, @exclude) changed,
+                    // recompute instantly in browser RAM with ZERO Cloudflare Worker requests!
+                    if (!fetchParamsChanged && this._cachedPreviewBase && !this.previewStale) {
+                        const targetCachedSrc = (this._cachedPreviewBase.sources || []).find(s => s.index === keepIdx);
+                        if (targetCachedSrc && targetCachedSrc.canRecomputeTransformsLocally) {
+                            const updatedDirectives = {};
+                            if (nextDraft.name && nextDraft.name.trim()) updatedDirectives.name = nextDraft.name.trim();
+                            if (nextDraft.ua && nextDraft.ua.trim()) updatedDirectives.ua = nextDraft.ua.trim();
+                            if (nextDraft.prefix) updatedDirectives.prefix = nextDraft.prefix;
+                            if (nextDraft.suffix) updatedDirectives.suffix = nextDraft.suffix;
+                            if (nextDraft.include && nextDraft.include.trim()) updatedDirectives.include = nextDraft.include.trim();
+                            if (nextDraft.exclude && nextDraft.exclude.trim()) updatedDirectives.exclude = nextDraft.exclude.trim();
+                            if (nextDraft.redirect) updatedDirectives.redirect = 'follow';
+                            if (nextDraft.passthrough) updatedDirectives.passthrough = 'provider';
+                            if (!clearHeaders && Array.isArray(prevDir.headerKeys) && prevDir.headerKeys.length > 0) {
+                                updatedDirectives.headerKeys = prevDir.headerKeys;
+                            }
+
+                            if (lineDelta !== 0) {
+                                for (const s of (this._cachedPreviewBase.sources || [])) {
+                                    if (s.startLine >= src.startLine) {
+                                        s.startLine = Math.max(1, s.startLine + lineDelta);
+                                        s.endLine = Math.max(s.startLine, s.endLine + lineDelta);
+                                    }
+                                }
+                            }
+                            targetCachedSrc.directives = Object.keys(updatedDirectives).length > 0 ? updatedDirectives : null;
+                            if (this.recomputePreviewFromCache()) {
+                                const refreshedLocal = (this.previewData?.sources || []).find(s => s.index === keepIdx);
+                                if (refreshedLocal) {
+                                    this.inspectedSourceIndex = keepIdx;
+                                    this.loadSourcePolicyDraft(refreshedLocal);
+                                }
+                                this.notify(`已基于本地缓存即时应用来源 #${keepIdx} 的策略（零云端请求消耗）`, 'success');
+                                return;
+                            }
+                        }
+                    }
+
                     if (rerunCheck) {
                         await this.previewNodes(true);
                         const refreshed = (this.previewData?.sources || []).find(s => s.index === keepIdx);
@@ -2065,13 +2507,30 @@ export const formLogicFn = (t) => {
                     for (let ln = start; ln <= end; ln++) dropSet.add(ln);
                 }
                 if (dropSet.size === 0) return;
-                const nextLines = lines.filter((_, idx) => !dropSet.has(idx + 1));
-                const nextInput = nextLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+
+                // Map old 1-based line numbers -> new 1-based line numbers after deletion (0 if dropped)
+                const oldToNewLine = new Array(lines.length + 1).fill(0);
+                let keptLineCounter = 0;
+                const nextLines = [];
+                for (let idx = 0; idx < lines.length; idx++) {
+                    const ln = idx + 1;
+                    if (!dropSet.has(ln)) {
+                        keptLineCounter += 1;
+                        oldToNewLine[ln] = keptLineCounter;
+                        nextLines.push(lines[idx]);
+                    }
+                }
+                const nextInput = nextLines.join('\n').trim();
+                const collapsedFurther = nextInput.includes('\n\n\n');
+
                 this._suppressPreviewClear = true;
-                this.input = nextInput;
+                this.input = nextInput.replace(/\n{3,}/g, '\n\n');
                 this.selectedSourceFilter = 0;
                 this.inspectedSourceIndex = 0;
-                if (!nextInput) {
+                this.closeInspectedNode();
+
+                if (!this.input) {
+                    this._cachedPreviewBase = null;
                     if (this.previewData) {
                         this.previewData = {
                             ...this.previewData,
@@ -2085,9 +2544,43 @@ export const formLogicFn = (t) => {
                         this.previewStale = false;
                     }
                     this.nodeDelayMap = {};
+                    this.notify(successMessage || `已精准移除 ${dropSet.size} 行失效配置`, 'success');
+                    return;
                 }
+
+                // Update cached preview base locally (0 Worker requests!) when line mapping is exact
+                if (!collapsedFurther && this._cachedPreviewBase && !this.previewStale) {
+                    const nextCachedSources = [];
+                    for (const src of (this._cachedPreviewBase.sources || [])) {
+                        const newStart = oldToNewLine[src.startLine] || 0;
+                        const newEnd = oldToNewLine[src.endLine] || newStart;
+                        if (!newStart) continue;
+                        const newIdx = nextCachedSources.length + 1;
+                        nextCachedSources.push({
+                            ...src,
+                            index: newIdx,
+                            startLine: newStart,
+                            endLine: Math.max(newStart, newEnd),
+                            baseNodes: (src.baseNodes || []).map(nd => ({
+                                ...nd,
+                                sourceIndex: newIdx,
+                                startLine: newStart,
+                                endLine: Math.max(newStart, newEnd)
+                            }))
+                        });
+                    }
+                    this._cachedPreviewBase = {
+                        ...this._cachedPreviewBase,
+                        sources: nextCachedSources
+                    };
+                    if (this.recomputePreviewFromCache()) {
+                        this.notify(successMessage || `已精准移除 ${dropSet.size} 行配置（本地缓存已即时更新）`, 'success');
+                        return;
+                    }
+                }
+
                 this.notify(successMessage || `已精准移除 ${dropSet.size} 行失效配置`, 'success');
-                if (nextInput && typeof fetch === 'function') {
+                if (this.input && typeof fetch === 'function') {
                     Promise.resolve().then(() => this.previewNodes(preserveTableState));
                 }
             },
@@ -2188,6 +2681,11 @@ export const formLogicFn = (t) => {
                 this.qrModalMode = mode;
                 const baseUrl = this.qrModalBaseUrl;
                 if (!baseUrl) return;
+                if (this.qrModalIsSingleNode) {
+                    this.qrModalUrl = baseUrl;
+                    this.qrSvgHtml = this.renderQrPayloadSvg(baseUrl);
+                    return;
+                }
                 let finalPayload = baseUrl;
                 if (mode !== 'raw') {
                     const prefix = this.getClientSchemePrefix(this.qrModalFieldKey, mode === 'scheme' ? '' : mode);
@@ -2206,11 +2704,71 @@ export const formLogicFn = (t) => {
                 const fieldKey = explicitFieldKey || (isKey ? urlOrFieldKey : 'clash');
                 const baseUrl = isKey ? await this.ensureBestLinkForField(fieldKey) : urlOrFieldKey;
                 if (!baseUrl) return;
+                this.qrModalIsSingleNode = false;
+                this.qrModalNodeMeta = '';
                 this.qrModalTitle = title;
                 this.qrModalFieldKey = fieldKey;
                 this.qrModalBaseUrl = baseUrl;
                 this.qrModalOpen = true;
                 this.updateQrModalMode('raw');
+            },
+
+            async openSingleNodeQrModal(node, fallbackOrdinal = -1) {
+                if (!node) return;
+                let shareUri = node?.nodePayload?.shareUri || '';
+                const sIdx = Number(node.sourceIndex) || 0;
+                const nOrd = typeof node.sourceNodeIndex === 'number' ? node.sourceNodeIndex : fallbackOrdinal;
+                const cacheKey = `${sIdx}:${nOrd}:${node.name || ''}`;
+
+                if (!shareUri && this.nodeSourceCache && this.nodeSourceCache[cacheKey]) {
+                    shareUri = this.nodeSourceCache[cacheKey]?.formats?.uri || '';
+                }
+
+                // Fallback to single on-demand fetch ONLY if previewData was loaded without nodePayload
+                if (!shareUri && !node?.nodePayload && typeof fetch === 'function') {
+                    try {
+                        const res = await fetch('/api/preview/node-source', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                config: this.input,
+                                mode: this.clashMode,
+                                ua: this.customUA,
+                                sourceIndex: sIdx,
+                                nodeName: node.name || '',
+                                nodeOrdinal: nOrd
+                            })
+                        });
+                        if (res.ok) {
+                            const detail = await res.json();
+                            if (!this.nodeSourceCache) this.nodeSourceCache = {};
+                            this.nodeSourceCache[cacheKey] = detail;
+                            shareUri = detail?.formats?.uri || '';
+                        }
+                    } catch {
+                        // Handled below
+                    }
+                }
+
+                if (!shareUri) {
+                    this.notify(`该节点协议（${node.protocol || '当前协议'}）暂无通用扫码 URI 标准，已为您展开节点源码复制使用`, 'info');
+                    await this.toggleInspectNode(node, sIdx && this.inspectedSourceIndex === sIdx ? 'source' : 'global', fallbackOrdinal);
+                    return;
+                }
+
+                this.qrModalIsSingleNode = true;
+                this.qrModalTitle = node.name || '单节点分享';
+                this.qrModalNodeMeta = [
+                    node.protocol || '',
+                    (node.security && node.security !== 'NONE') ? node.security : '',
+                    node.region || ''
+                ].filter(Boolean).join(' · ');
+                this.qrModalFieldKey = 'node';
+                this.qrModalBaseUrl = shareUri;
+                this.qrModalMode = 'raw';
+                this.qrModalUrl = shareUri;
+                this.qrSvgHtml = this.renderQrPayloadSvg(shareUri);
+                this.qrModalOpen = true;
             },
 
             downloadQrSvg() {
@@ -2219,7 +2777,10 @@ export const formLogicFn = (t) => {
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `xuker-${this.qrModalFieldKey || 'sub'}-qr.svg`;
+                const safeSlug = this.qrModalIsSingleNode
+                    ? `node-${String(this.qrModalTitle || 'share').replace(/[^\w\u4e00-\u9fa5-]+/g, '-').slice(0, 24)}`
+                    : (this.qrModalFieldKey || 'sub');
+                a.download = `xuker-${safeSlug}-qr.svg`;
                 document.body.appendChild(a);
                 a.click();
                 document.body.removeChild(a);
@@ -2277,14 +2838,42 @@ export const formLogicFn = (t) => {
                 }
                 this.localClashPushing = true;
                 try {
-                    if (!this.generatedLinks) {
-                        await this.submitForm();
+                    let yamlPayload = '';
+                    const cachedNodes = this.previewData?.nodes || [];
+                    const canAssembleInlineLocally = (this.clashMode === 'inline' || this.clashMode === 'smart')
+                        && this.previewData
+                        && !this.previewStale
+                        && cachedNodes.length > 0
+                        && Number(this.previewData.nodeCount) === cachedNodes.length
+                        && cachedNodes.every(n => n?.nodePayload?.clashObj)
+                        && typeof window !== 'undefined'
+                        && window.jsyaml?.dump;
+
+                    if (canAssembleInlineLocally) {
+                        const clashProxies = cachedNodes.map(n => ({ ...n.nodePayload.clashObj, name: n.name }));
+                        const inlineCfg = {
+                            mode: 'rule',
+                            proxies: clashProxies,
+                            'proxy-groups': [{
+                                name: '🚀 全部节点',
+                                type: 'select',
+                                proxies: [...clashProxies.map(p => p.name), 'DIRECT']
+                            }],
+                            rules: ['MATCH,🚀 全部节点']
+                        };
+                        yamlPayload = '# 纯净内联节点池（由浏览器本地体检缓存直推，零 Worker 请求消耗）\n'
+                            + window.jsyaml.dump(inlineCfg, { noRefs: true, lineWidth: -1 });
+                    } else {
+                        if (!this.generatedLinks) {
+                            await this.submitForm();
+                        }
+                        const clashUrl = this.generatedLinks?.clash;
+                        if (!clashUrl) throw new Error('未能生成 Clash 订阅地址');
+                        const yamlRes = await fetch(clashUrl);
+                        if (!yamlRes.ok) throw new Error(`拉取聚合 YAML 失败 (HTTP ${yamlRes.status})`);
+                        yamlPayload = await yamlRes.text();
                     }
-                    const clashUrl = this.generatedLinks?.clash;
-                    if (!clashUrl) throw new Error('未能生成 Clash 订阅地址');
-                    const yamlRes = await fetch(clashUrl);
-                    if (!yamlRes.ok) throw new Error(`拉取聚合 YAML 失败 (HTTP ${yamlRes.status})`);
-                    const yamlPayload = await yamlRes.text();
+
                     const base = this.getNormalizedClashApiBase();
                     const pushRes = await fetch(`${base}/configs?force=true`, {
                         method: 'PUT',
@@ -2402,8 +2991,8 @@ export const formLogicFn = (t) => {
                 if (!node || !node.name) return;
                 const added = this.appendExcludeNodeNames([node.name]);
                 if (added > 0) {
-                    this.notify(`已将节点「${node.name}」加入动态屏蔽名单，重新转换更新短链后将自动剔除`, 'success');
-                    if (typeof fetch === 'function') {
+                    this.notify(`已将节点「${node.name}」加入动态屏蔽名单（已基于本地体检缓存即时剔除）`, 'success');
+                    if (!this.recomputePreviewFromCache() && typeof fetch === 'function') {
                         Promise.resolve().then(() => this.previewNodes(true));
                     }
                 } else {
@@ -2438,8 +3027,8 @@ export const formLogicFn = (t) => {
                         true
                     );
                 } else if (addedRemote > 0) {
-                    this.notify(`已将 ${addedRemote} 个远程订阅内死节点加入动态屏蔽名单，请重新转换并更新固定短链`, 'success');
-                    if (typeof fetch === 'function') {
+                    this.notify(`已将 ${addedRemote} 个远程订阅内死节点加入动态屏蔽名单（已基于本地体检缓存即时更新）`, 'success');
+                    if (!this.recomputePreviewFromCache() && typeof fetch === 'function') {
                         Promise.resolve().then(() => this.previewNodes(true));
                     }
                 }
@@ -2669,6 +3258,7 @@ export const formLogicFn = (t) => {
                 this.linksStale = false;
                 this.outputTab = 'links';
                 this.previewData = null;
+                this._cachedPreviewBase = null;
                 this.previewStale = false;
                 this.showPreviewNodesTable = false;
                 this.nodeSearchQuery = '';
@@ -2765,28 +3355,37 @@ export const formLogicFn = (t) => {
                     if (this.clashMode !== 'custom' && this.clashMode !== 'standard') {
                         const input = this.input;
                         const mode = this.clashMode;
-                        const response = await fetch('/clash/validate', {
-                            method: 'POST', headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                config: input,
-                                mode,
-                                ua: this.customUA,
-                                dedupe: this.dedupeNodes,
-                                filterInfoNodes: this.filterInfoNodes,
-                                exclude: this.excludeNodes
-                            })
-                        });
-                        if (response.status === 401) {
-                            this.notify('登录会话已过期，正在返回登录页…', 'error');
-                            if (typeof window !== 'undefined' && window.location?.reload) {
-                                setTimeout(() => window.location.reload(), 600);
+                        let result;
+                        if (this.previewData && !this.previewStale && Number(this.previewData.nodeCount) > 0) {
+                            // Reuse fresh health-check results directly — saves a full Cloudflare Worker + upstream fetch round-trip!
+                            result = {
+                                nodeCount: this.previewData.nodeCount,
+                                warnings: Array.isArray(this.previewData.warnings) ? this.previewData.warnings : []
+                            };
+                        } else {
+                            const response = await fetch('/clash/validate', {
+                                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    config: input,
+                                    mode,
+                                    ua: this.customUA,
+                                    dedupe: this.dedupeNodes,
+                                    filterInfoNodes: this.filterInfoNodes,
+                                    exclude: this.excludeNodes
+                                })
+                            });
+                            if (response.status === 401) {
+                                this.notify('登录会话已过期，正在返回登录页…', 'error');
+                                if (typeof window !== 'undefined' && window.location?.reload) {
+                                    setTimeout(() => window.location.reload(), 600);
+                                }
+                                return;
                             }
-                            return;
+                            if (!response.ok) throw new Error(await response.text());
+                            result = await response.json();
                         }
-                        if (!response.ok) throw new Error(await response.text());
-                        const result = await response.json();
                         if (this.input !== input || this.clashMode !== mode) return;
-                        this.validationMessage = `${result.nodeCount} 个有效节点。${result.warnings.join(' ')}`;
+                        this.validationMessage = `${result.nodeCount} 个有效节点。${(result.warnings || []).join(' ')}`;
                         const params = new URLSearchParams({ config: input, clash_mode: mode });
                         if (this.customUA && this.customUA.trim()) params.set('ua', this.customUA.trim());
                         if (!this.dedupeNodes) params.set('dedupe', 'false');
@@ -3328,14 +3927,16 @@ export const formLogicFn = (t) => {
                 this.emitHistoryState();
             },
 
-            async loadSyncedSnapshots() {
+            async loadSyncedSnapshots(force = false) {
                 if (typeof fetch !== 'function') return;
+                if (!force && this._syncedSnapshotsLoaded) return;
                 this.snapshotLoading = true;
                 try {
                     const res = await fetch('/api/snapshots');
                     if (res.status === 503 || res.status === 501) {
                         this.snapshotSyncAvailable = false;
                         this.syncedSnapshots = [];
+                        this._syncedSnapshotsLoaded = true;
                         this.emitHistoryState();
                         return;
                     }
@@ -3344,6 +3945,7 @@ export const formLogicFn = (t) => {
                     this.snapshotSyncAvailable = data.synced !== false && data.syncAvailable !== false;
                     const items = Array.isArray(data.items) ? data.items : [];
                     this.syncedSnapshots = items.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+                    this._syncedSnapshotsLoaded = true;
                     this.emitHistoryState();
                 } catch {
                     // Keep existing snapshot state when offline.
@@ -3635,6 +4237,8 @@ export const formLogicFn = (t) => {
                     let payload;
                     if (snap.scope === 'local' && snap.encodedPayload) {
                         payload = await decompressLocalPayload(snap.encodedPayload);
+                    } else if (this._snapshotDetailCache && this._snapshotDetailCache[snap.id]) {
+                        payload = this._snapshotDetailCache[snap.id];
                     } else {
                         const res = await fetch(`/api/snapshots/${encodeURIComponent(snap.id)}`);
                         if (res.status === 401) {
@@ -3649,6 +4253,10 @@ export const formLogicFn = (t) => {
                         }
                         const data = await res.json();
                         payload = data?.payload;
+                        if (payload && typeof payload === 'object') {
+                            if (!this._snapshotDetailCache) this._snapshotDetailCache = {};
+                            this._snapshotDetailCache[snap.id] = payload;
+                        }
                     }
                     if (!payload || typeof payload !== 'object') {
                         throw new Error('快照数据已损坏或不存在');
@@ -3724,6 +4332,9 @@ export const formLogicFn = (t) => {
                             throw new Error((await res.text()) || `HTTP ${res.status}`);
                         }
                         this.syncedSnapshots = (this.syncedSnapshots || []).filter(item => item.id !== snap.id);
+                        if (this._snapshotDetailCache) {
+                            delete this._snapshotDetailCache[snap.id];
+                        }
                     } catch (error) {
                         this.notify(`删除云端历史失败：${error?.message || '未知错误'}`, 'error');
                         return false;

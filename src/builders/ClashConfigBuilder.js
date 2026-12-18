@@ -843,6 +843,6 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
             this.config['secret'] = secret;
         }
 
-        return yaml.dump(this.config);
+        return yaml.dump(this.config, { noRefs: true, lineWidth: -1 });
     }
 }

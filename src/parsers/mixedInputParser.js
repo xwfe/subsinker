@@ -32,7 +32,10 @@ export function splitMixedInput(input) {
     const rawLines = cleanedInput.split(/\r?\n/);
 
     // Fast path: the entire active input is already a valid single config document.
-    const direct = parseSubscriptionContent(cleanedInput);
+    // Skip expensive whole-doc parsing when input clearly begins with a URI/URL scheme.
+    const direct = URI_LINE_RE.test(trimmed)
+        ? null
+        : parseSubscriptionContent(cleanedInput, { alreadyCleaned: true });
     if (direct && typeof direct === 'object' && direct.type) {
         let firstLine = 1;
         let lastLine = rawLines.length;

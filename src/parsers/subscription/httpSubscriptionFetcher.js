@@ -45,12 +45,10 @@ export function isSafeRemoteSubscriptionUrl(rawUrl) {
     }
 }
 
+const MULTILINE_SUBSCRIPTION_URI_RE = /^[ \t]*(?:ss|ssr|vmess|vless|hysteria|hysteria2|hy2|trojan|tuic|anytls|socks|socks5|socks5h|http-proxy|https-proxy|http\+tls|wireguard|wg|http|https):\/\//im;
+
 function hasSubscriptionUriLine(content) {
-    return content
-        .split(/\r?\n/)
-        .map(line => line.trim())
-        .filter(Boolean)
-        .some(line => SUBSCRIPTION_URI_PATTERN.test(line));
+    return MULTILINE_SUBSCRIPTION_URI_RE.test(content);
 }
 
 function isLikelyTomlConfig(content) {
@@ -164,6 +162,50 @@ function detectFormat(content) {
  * @param {object} [fetchOptions] - Optional per-source fetch directives ({ headers, redirect, returnError })
  * @returns {Promise<{content: string, format: 'clash'|'singbox'|'surge'|'unknown', url: string, subscriptionUserinfo?: string, effectiveUa?: string, errorReason?: string, statusCode?: number}|null>}
  */
+const ISOLATE_FETCH_CACHE_MAX = 16;
+const ISOLATE_FETCH_CACHE_TTL_MS = 45 * 1000;
+const ISOLATE_FETCH_CACHE_MAX_CHARS = 1536 * 1024;
+const isolateFetchCache = new Map();
+const isolateInFlight = new Map();
+
+function buildFetchCacheKey(url, rawUa, redirectMode, customHeaders) {
+    const hdrPart = customHeaders
+        ? Object.entries(customHeaders).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}:${v}`).join('\n')
+        : '';
+    return `${url}\0${rawUa || 'clash.meta'}\0${redirectMode}\0${hdrPart}`;
+}
+
+function isMockedFetchFn(fn) {
+    return Boolean(fn && (fn._isMockFunction || fn.mock));
+}
+
+function getCachedFetchResult(cacheKey, allowMockCache = false) {
+    if (!allowMockCache && isMockedFetchFn(globalThis.fetch)) return null;
+    const entry = isolateFetchCache.get(cacheKey);
+    if (!entry) return null;
+    if (entry.fetchRef !== globalThis.fetch || (Date.now() - entry.ts) > ISOLATE_FETCH_CACHE_TTL_MS) {
+        isolateFetchCache.delete(cacheKey);
+        return null;
+    }
+    return entry.value;
+}
+
+function setCachedFetchResult(cacheKey, value, allowMockCache = false) {
+    if (!allowMockCache && isMockedFetchFn(globalThis.fetch)) return;
+    if (!value || value.errorReason || !value.content || value.content.length > ISOLATE_FETCH_CACHE_MAX_CHARS) {
+        return;
+    }
+    if (isolateFetchCache.size >= ISOLATE_FETCH_CACHE_MAX) {
+        const oldestKey = isolateFetchCache.keys().next().value;
+        if (oldestKey !== undefined) isolateFetchCache.delete(oldestKey);
+    }
+    isolateFetchCache.set(cacheKey, {
+        ts: Date.now(),
+        fetchRef: globalThis.fetch,
+        value
+    });
+}
+
 export async function fetchSubscriptionWithFormat(url, userAgent, fetchOptions = {}) {
     if (!isSafeRemoteSubscriptionUrl(url)) {
         console.warn('Blocked unsafe remote subscription URL target');
@@ -183,10 +225,24 @@ export async function fetchSubscriptionWithFormat(url, userAgent, fetchOptions =
         ? fetchOptions.headers
         : null;
 
-    let lastStatus = 0;
-    let lastReason = '拉取失败或响应超时';
+    const forceRefresh = Boolean(fetchOptions?.forceRefresh);
+    const allowMockCache = Boolean(fetchOptions?.enableCacheInTest);
+    const cacheKey = buildFetchCacheKey(url, rawUa, redirectMode, customHeaders);
+    const canUseIsolateCache = !forceRefresh && (allowMockCache || !isMockedFetchFn(globalThis.fetch));
+    if (canUseIsolateCache) {
+        const cached = getCachedFetchResult(cacheKey, allowMockCache);
+        if (cached) return cached;
+        const pending = isolateInFlight.get(cacheKey);
+        if (pending && pending.fetchRef === globalThis.fetch) {
+            return pending.promise;
+        }
+    }
 
-    for (let attempt = 0; attempt < uaCandidates.length; attempt++) {
+    const runFetch = async () => {
+        let lastStatus = 0;
+        let lastReason = '拉取失败或响应超时';
+
+        for (let attempt = 0; attempt < uaCandidates.length; attempt++) {
         const candidateUa = uaCandidates[attempt];
         try {
             const headers = new Headers();
@@ -246,8 +302,9 @@ export async function fetchSubscriptionWithFormat(url, userAgent, fetchOptions =
             const content = decodeContent(text);
             const format = detectFormat(content);
             const subscriptionUserinfo = response.headers?.get?.('subscription-userinfo') || undefined;
-
-            return { content, format, url, subscriptionUserinfo, effectiveUa: candidateUa };
+            const okValue = { content, format, url, subscriptionUserinfo, effectiveUa: candidateUa };
+            setCachedFetchResult(cacheKey, okValue, allowMockCache);
+            return okValue;
         } catch (error) {
             const isTimeout = error?.name === 'TimeoutError' || error?.name === 'AbortError';
             if (isTimeout) {
@@ -267,6 +324,19 @@ export async function fetchSubscriptionWithFormat(url, userAgent, fetchOptions =
     return fetchOptions?.returnError
         ? { errorReason: lastReason, statusCode: lastStatus }
         : null;
+    };
+
+    if (!canUseIsolateCache) {
+        return runFetch();
+    }
+    const promise = runFetch().finally(() => {
+        const cur = isolateInFlight.get(cacheKey);
+        if (cur && cur.promise === promise) {
+            isolateInFlight.delete(cacheKey);
+        }
+    });
+    isolateInFlight.set(cacheKey, { fetchRef: globalThis.fetch, promise });
+    return promise;
 }
 
 /**

@@ -15,14 +15,112 @@ const SINGBOX_NON_PROXY_TYPES = new Set(['direct', 'block', 'dns', 'selector', '
  */
 const SINGBOX_GROUP_TYPES = new Set(['selector', 'urltest']);
 
+const IGNORED_CLASH_TOP_SECTIONS = new Set([
+    'rules',
+    'rule-providers',
+    'sub-rules',
+    'script',
+    'hosts',
+    'payload'
+]);
+
+const TOP_LEVEL_YAML_KEY_RE = /^([A-Za-z0-9_-]+)[ \t]*:(?:[ \t]|$|#)/;
+
+/**
+ * Fast zero-split top-level Clash YAML slicer.
+ * Drops massive `rules:` / `rule-providers:` sections (95%+ of typical airport YAML size)
+ * before comment scanning or `yaml.load()`, keeping Cloudflare Worker CPU well under 10ms.
+ */
+export function sliceClashYamlSections(text, { proxiesOnly = false, keepProxyProviders = false } = {}) {
+    if (!text || typeof text !== 'string' || text.length < 512) {
+        return text;
+    }
+    if (!/(?:^|\n)proxies[ \t]*:/m.test(text)) {
+        return text;
+    }
+
+    const len = text.length;
+    const chunks = [];
+    let keepCurrent = !proxiesOnly;
+    let keepRangeStart = keepCurrent ? 0 : -1;
+    let sawProxiesKey = false;
+    let pos = 0;
+
+    while (pos < len) {
+        let nlIdx = text.indexOf('\n', pos);
+        if (nlIdx === -1) nlIdx = len;
+
+        const firstCode = text.charCodeAt(pos);
+        if ((firstCode >= 65 && firstCode <= 90) || (firstCode >= 97 && firstCode <= 122)) {
+            const lineSlice = text.slice(pos, Math.min(nlIdx, pos + 64));
+            const m = lineSlice.match(TOP_LEVEL_YAML_KEY_RE);
+            if (m) {
+                const key = m[1].toLowerCase();
+                if (key === 'proxies') sawProxiesKey = true;
+
+                let nextKeep;
+                if (proxiesOnly) {
+                    nextKeep = key === 'proxies' || (keepProxyProviders && key === 'proxy-providers');
+                } else {
+                    nextKeep = !IGNORED_CLASH_TOP_SECTIONS.has(key);
+                }
+
+                if (keepCurrent && !nextKeep) {
+                    if (keepRangeStart >= 0 && pos > keepRangeStart) {
+                        chunks.push(text.slice(keepRangeStart, pos));
+                    }
+                    keepRangeStart = -1;
+                } else if (!keepCurrent && nextKeep) {
+                    keepRangeStart = pos;
+                }
+                keepCurrent = nextKeep;
+            }
+        }
+
+        pos = nlIdx + 1;
+    }
+
+    if (!sawProxiesKey) {
+        return text;
+    }
+    if (keepCurrent && keepRangeStart >= 0 && keepRangeStart < len) {
+        if (keepRangeStart === 0 && chunks.length === 0) {
+            return text;
+        }
+        chunks.push(text.slice(keepRangeStart));
+    }
+    return chunks.length > 0 ? chunks.join('') : text;
+}
+
+/**
+ * Fast-path YAML comment cleaner: `js-yaml` natively strips standard `#` comments at C-like speed.
+ * Only invoke the character-by-character scanner when non-YAML `/*`, `//`, or `;` comments exist.
+ */
+export function stripNonStandardYamlCommentsFast(text) {
+    if (!text || typeof text !== 'string') return '';
+    if (!text.includes('/*') && !/(?:^|[\s,}\]"'])\/\//m.test(text) && !/^[ \t]*;/m.test(text)) {
+        return text;
+    }
+    return stripCommentsPreservingLines(text);
+}
+
 /**
  * Try to parse content as Sing-Box JSON (or JSONC with comments) format
  * @param {string} content - The content to parse
  * @returns {object|null} - Parsed result or null if not Sing-Box format
  */
 export function parseSingboxJson(content) {
+    if (!content || typeof content !== 'string') return null;
+    const lead = content.trimStart();
+    if (!lead) return null;
+    const c0 = lead[0];
+    if (c0 !== '{' && c0 !== '/' && c0 !== '#' && c0 !== ';') {
+        return null;
+    }
     try {
-        const cleaned = stripJsoncComments(content).trim();
+        const cleaned = (c0 === '{' && !lead.includes('//') && !lead.includes('/*') && !lead.includes('#'))
+            ? lead
+            : stripJsoncComments(content).trim();
         if (!cleaned.startsWith('{')) return null;
         const parsed = JSON.parse(cleaned);
         if (parsed && typeof parsed === 'object' && Array.isArray(parsed.outbounds)) {
@@ -32,10 +130,8 @@ export function parseSingboxJson(content) {
                 !SINGBOX_NON_PROXY_TYPES.has(o.type)
             );
             if (proxies.length > 0) {
-                const configOverrides = deepCopy(parsed);
-                delete configOverrides.outbounds;
+                const { outbounds: _ob, ...configOverrides } = parsed;
 
-                // Extract selector/urltest outbounds and convert to Clash proxy-groups format
                 const proxyGroups = parsed.outbounds
                     .filter(o => o && SINGBOX_GROUP_TYPES.has(o.type))
                     .map(o => convertSingboxGroupToClashFormat(o))
@@ -117,21 +213,44 @@ function parseInterval(interval) {
  * @param {string} content - The content to parse
  * @returns {object|null} - Parsed result or null if not Clash format
  */
-export function parseClashYaml(content) {
+export function parseClashYaml(content, options = {}) {
+    if (!content || typeof content !== 'string') return null;
+    if (!content.includes('proxies') && !content.includes('server')) return null;
     try {
-        const cleaned = stripCommentsPreservingLines(content);
+        const sliced = sliceClashYamlSections(content, { proxiesOnly: Boolean(options?.proxiesOnly) });
+        const cleaned = options?.alreadyCleaned ? sliced : stripNonStandardYamlCommentsFast(sliced);
         const parsed = yaml.load(cleaned);
         if (parsed && typeof parsed === 'object' && Array.isArray(parsed.proxies)) {
-            const proxies = parsed.proxies
-                .map(p => convertYamlProxyToObject(p))
-                .filter(p => p != null);
+            const rawProxies = [];
+            const proxies = [];
+            for (const rawItem of parsed.proxies) {
+                const converted = convertYamlProxyToObject(rawItem);
+                if (converted != null) {
+                    proxies.push(converted);
+                    if (options?.includeRawProxies) {
+                        rawProxies.push(rawItem);
+                    }
+                }
+            }
             if (proxies.length > 0) {
-                const configOverrides = deepCopy(parsed);
-                delete configOverrides.proxies;
+                let configOverrides = null;
+                if (!options?.proxiesOnly) {
+                    const {
+                        proxies: _p,
+                        rules: _r,
+                        'rule-providers': _rp,
+                        'sub-rules': _sr,
+                        ...rest
+                    } = parsed;
+                    if (Object.keys(rest).length > 0) {
+                        configOverrides = deepCopy(rest);
+                    }
+                }
                 return {
                     type: 'yamlConfig',
                     proxies,
-                    config: Object.keys(configOverrides).length > 0 ? configOverrides : null
+                    ...(options?.includeRawProxies ? { rawProxies } : {}),
+                    config: configOverrides
                 };
             }
         }
@@ -146,8 +265,12 @@ export function parseClashYaml(content) {
  * @param {string} content - The content to parse
  * @returns {object|null} - Parsed result or null if not Surge format
  */
-export function parseSurgeIni(content) {
-    const cleaned = stripCommentsPreservingLines(content);
+export function parseSurgeIni(content, options = {}) {
+    if (!content || typeof content !== 'string') return null;
+    if (!/\[(?:Proxy|General)\]/i.test(content)) {
+        return null;
+    }
+    const cleaned = options?.alreadyCleaned ? content : stripCommentsPreservingLines(content);
     const hasSurgeSection = /\[Proxy\]/i.test(cleaned) ||
         (/\[General\]/i.test(cleaned) && /\[Rule\]/i.test(cleaned));
     if (!hasSurgeSection) {
@@ -161,8 +284,7 @@ export function parseSurgeIni(content) {
                 .map(line => convertSurgeProxyToObject(line))
                 .filter(p => p != null);
             if (proxies.length > 0) {
-                const configOverrides = deepCopy(parsed);
-                delete configOverrides.proxies;
+                const { proxies: _p, ...configOverrides } = parsed;
 
                 if (Array.isArray(parsed['proxy-groups']) && parsed['proxy-groups'].length > 0) {
                     const proxyGroups = parsed['proxy-groups']
@@ -242,37 +364,36 @@ function parseSurgeProxyGroupLine(line) {
  * Tries multiple formats in order: Sing-Box JSON -> Clash YAML -> Surge INI -> Line-by-line
  *
  * @param {string} content - The decoded subscription content
+ * @param {object} [options] - Optional `{ proxiesOnly, includeRawProxies, alreadyCleaned }`
  * @returns {object|string[]} - Parsed config object or array of lines
  */
-export function parseSubscriptionContent(content) {
+export function parseSubscriptionContent(content, options = {}) {
     if (!content || typeof content !== 'string') {
         return [];
     }
 
-    const cleaned = stripCommentsPreservingLines(content);
-    const trimmed = cleaned.trim();
-    if (!trimmed) {
+    const trimmedRaw = content.trim();
+    if (!trimmedRaw) {
         return [];
     }
 
-    // Try Sing-Box JSON / JSONC first
     const singboxResult = parseSingboxJson(content);
     if (singboxResult) {
         return singboxResult;
     }
 
-    // Try Clash YAML
-    const clashResult = parseClashYaml(cleaned);
+    const clashResult = parseClashYaml(content, options);
     if (clashResult) {
         return clashResult;
     }
 
-    // Try Surge INI
-    const surgeResult = parseSurgeIni(cleaned);
+    const surgeResult = parseSurgeIni(content, options);
     if (surgeResult) {
         return surgeResult;
     }
 
-    // Fallback: split by lines (for URI lists)
+    const cleaned = options?.alreadyCleaned ? content : stripCommentsPreservingLines(content);
+    const trimmed = cleaned.trim();
+    if (!trimmed) return [];
     return trimmed.split('\n').map(line => line.trim()).filter(Boolean);
 }

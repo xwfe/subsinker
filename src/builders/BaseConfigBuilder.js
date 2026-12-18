@@ -263,7 +263,7 @@ export class BaseConfigBuilder {
     async collectProviderNodeNames(content) {
         try {
             const { parseSubscriptionContent } = await import('../parsers/subscription/subscriptionContentParser.js');
-            const result = parseSubscriptionContent(content);
+            const result = parseSubscriptionContent(content, { proxiesOnly: true });
             const proxies = Array.isArray(result?.proxies) ? result.proxies : [];
             proxies.forEach(proxy => {
                 const name = proxy?.tag ?? proxy?.name;

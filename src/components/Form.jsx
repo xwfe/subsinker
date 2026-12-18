@@ -55,6 +55,16 @@ export const Form = (props) => {
           </button>
           <button
             type="button"
+            x-show="!inspectedNodeLoading && !inspectedNodeError && inspectedNodeSummary"
+            x-on:click="openSingleNodeQrModal(inspectedNodeSummary)"
+            class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-primary-600 dark:hover:text-primary-400 transition-colors flex items-center gap-1"
+            title="离线生成该单节点分享二维码"
+          >
+            <i class="fas fa-qrcode text-[10px]"></i>
+            <span>分享二维码</span>
+          </button>
+          <button
+            type="button"
             x-show="!inspectedNodeLoading && !inspectedNodeError && Boolean(getActiveNodeSourceText())"
             x-on:click="copyActiveNodeSource()"
             class="px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-primary-600 hover:bg-primary-500 text-white transition-colors flex items-center gap-1"
@@ -866,6 +876,15 @@ export const Form = (props) => {
                                     <div class="inline-flex items-center justify-end gap-1">
                                       <button
                                         type="button"
+                                        {...{ 'x-on:click.stop': 'openSingleNodeQrModal(sNode, sIdx)' }}
+                                        class="px-2 py-0.5 rounded text-[11px] text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/50 transition-colors inline-flex items-center gap-1"
+                                        title="生成该单节点分享二维码（纯本地离线生成，零云端请求）"
+                                      >
+                                        <i class="fas fa-qrcode text-[10px]"></i>
+                                        <span>二维码</span>
+                                      </button>
+                                      <button
+                                        type="button"
                                         {...{ 'x-on:click.stop': "toggleInspectNode(sNode, 'source', sIdx)" }}
                                         class="px-2 py-0.5 rounded text-[11px] transition-colors"
                                         x-bind:class="isInspectedNode(sNode, 'source', sIdx)
@@ -1181,6 +1200,15 @@ export const Form = (props) => {
                         <td class="py-1.5 px-3 text-slate-500 dark:text-slate-400 text-[11px]" x-text="node.sourceIndex ? ('#' + node.sourceIndex) : '-'"></td>
                         <td class="py-1.5 px-3 text-right font-sans">
                           <div class="inline-flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              {...{ 'x-on:click.stop': 'openSingleNodeQrModal(node, nIdx)' }}
+                              class="px-2 py-0.5 rounded text-[11px] text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/50 transition-colors inline-flex items-center gap-1"
+                              title="生成该单节点分享二维码（纯本地离线生成，零云端请求）"
+                            >
+                              <i class="fas fa-qrcode text-[10px]"></i>
+                              <span>二维码</span>
+                            </button>
                             <button
                               type="button"
                               {...{ 'x-on:click.stop': "toggleInspectNode(node, 'global', nIdx)" }}
@@ -1893,14 +1921,24 @@ export const Form = (props) => {
           {...{ 'x-on:click.outside': 'qrModalOpen = false' }}
           class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl max-w-sm w-full p-5 text-center space-y-3.5"
         >
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-slate-900 dark:text-white" x-text="qrModalTitle + ' · 扫码导入'"></h3>
-            <button type="button" x-on:click="qrModalOpen = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+          <div class="flex items-center justify-between gap-2">
+            <h3
+              class="text-sm font-semibold text-slate-900 dark:text-white truncate"
+              x-text="qrModalIsSingleNode ? ('单节点分享 · ' + qrModalTitle) : (qrModalTitle + ' · 扫码导入')"
+            ></h3>
+            <button type="button" x-on:click="qrModalOpen = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0">
               <i class="fas fa-times text-sm"></i>
             </button>
           </div>
 
-          <div x-show="qrModalFieldKey !== 'xray'" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 text-xs">
+          <div x-show="qrModalIsSingleNode && qrModalNodeMeta" class="flex items-center justify-center">
+            <span
+              class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60"
+              x-text="qrModalNodeMeta"
+            ></span>
+          </div>
+
+          <div x-show="!qrModalIsSingleNode && qrModalFieldKey !== 'xray'" class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 text-xs">
             <button
               type="button"
               x-on:click="updateQrModalMode('raw')"
@@ -1919,7 +1957,7 @@ export const Form = (props) => {
             </button>
           </div>
 
-          <div x-show="qrModalFieldKey === 'clash' && qrModalMode !== 'raw'" class="flex items-center justify-center gap-1.5 text-[11px]">
+          <div x-show="!qrModalIsSingleNode && qrModalFieldKey === 'clash' && qrModalMode !== 'raw'" class="flex items-center justify-center gap-1.5 text-[11px]">
             {[
               { id: 'scheme', label: 'clash://' },
               { id: 'flclash', label: 'flclash://' },
@@ -1938,16 +1976,18 @@ export const Form = (props) => {
           </div>
 
           <div class="bg-white p-3.5 rounded-xl border border-slate-200/80 inline-block mx-auto w-52 h-52 flex items-center justify-center" x-html="qrSvgHtml"></div>
+          <p x-show="qrModalIsSingleNode" class="text-[11px] text-slate-500 dark:text-slate-400">
+            客户端（Shadowrocket / v2rayNG / NekoBox / Sing-Box / Stash / Surge 等）扫码即可直接导入此节点
+          </p>
           <p class="text-[11px] text-slate-500 dark:text-slate-400 font-mono break-all line-clamp-2" x-text="qrModalUrl"></p>
 
           <div class="flex items-center justify-center gap-2 pt-1">
             <button
               type="button"
-              x-on:click="navigator.clipboard.writeText(qrModalUrl); notify('已复制二维码链接', 'success')"
+              x-on:click="navigator.clipboard.writeText(qrModalUrl); notify(qrModalIsSingleNode ? '已复制单节点分享链接' : '已复制二维码链接', 'success')"
               class="flex-1 py-1.5 px-3 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-            >
-              复制链接
-            </button>
+              x-text="qrModalIsSingleNode ? '复制节点链接' : '复制链接'"
+            ></button>
             <button
               type="button"
               x-on:click="downloadQrSvg()"
@@ -2030,7 +2070,7 @@ export const Form = (props) => {
               </button>
               <button
                 type="button"
-                x-on:click="loadSyncedSnapshots()"
+                x-on:click="loadSyncedSnapshots(true)"
                 x-bind:disabled="snapshotLoading"
                 class="px-2 py-1 rounded-md text-[11px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 transition-colors flex items-center gap-1"
               >

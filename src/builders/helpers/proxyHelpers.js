@@ -288,8 +288,13 @@ function extractTransportSignature(proxy, normalizedType, normalizedServer) {
  * SSR protocol-param/obfs-param, Hysteria2 obfs/ports, ShadowTLS/v2ray-plugin opts,
  * HTTP custom headers, WireGuard tunnel IP/reserved/PSK, Snell version/obfs, and dialer chain).
  */
+const FINGERPRINT_MEMO = new WeakMap();
+
 export function buildProxyFingerprint(proxy) {
     if (!proxy || typeof proxy !== 'object') return null;
+    if (FINGERPRINT_MEMO.has(proxy)) {
+        return FINGERPRINT_MEMO.get(proxy);
+    }
     const type = normalizeProxyType(proxy.type);
     const server = normalizeServerHost(proxy.server);
     const port = extractPort(proxy);
@@ -390,7 +395,9 @@ export function buildProxyFingerprint(proxy) {
 
     const transportSig = extractTransportSignature(proxy, type, server);
     const dialer = String(proxy['dialer-proxy'] ?? proxy.detour ?? '').trim();
-    return `${type}|${server}|${port}|${credential}|${transportSig}|${dialer}`;
+    const fp = `${type}|${server}|${port}|${credential}|${transportSig}|${dialer}`;
+    FINGERPRINT_MEMO.set(proxy, fp);
+    return fp;
 }
 
 export function extractNodeRegionCode(proxy) {

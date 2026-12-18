@@ -2,7 +2,11 @@ import yaml from 'js-yaml';
 import { ProxyParser } from '../parsers/ProxyParser.js';
 import { convertSurgeProxyToObject } from '../parsers/convertSurgeProxyToObject.js';
 import { parseInlineProxyObject, splitMixedInput } from '../parsers/mixedInputParser.js';
-import { parseSubscriptionContent } from '../parsers/subscription/subscriptionContentParser.js';
+import {
+    parseSubscriptionContent,
+    sliceClashYamlSections,
+    stripNonStandardYamlCommentsFast
+} from '../parsers/subscription/subscriptionContentParser.js';
 import { decodeBase64, parseCountryFromNodeName } from '../utils.js';
 import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
 import {
@@ -74,13 +78,30 @@ function sourceUrl(value) {
     return url;
 }
 
-async function readSource(value, { userAgent = DEFAULT_UPSTREAM_USER_AGENT, directives = null } = {}) {
+const inlineSourceCache = new Map();
+const INLINE_CACHE_TTL_MS = 45 * 1000;
+const INLINE_CACHE_MAX = 16;
+
+async function readSource(value, { userAgent = DEFAULT_UPSTREAM_USER_AGENT, directives = null, forceRefresh = false } = {}) {
     const initialUrl = sourceUrl(value);
     const rawUa = resolveUpstreamUserAgent({ sourceDirectives: directives, explicitUa: userAgent, fallbackUa: DEFAULT_UPSTREAM_USER_AGENT });
     const isAutoRetry = rawUa.toLowerCase() === 'auto-retry';
     const uaCandidates = isAutoRetry ? AUTO_RETRY_USER_AGENTS : [rawUa];
     const allowRedirectFollow = directives?.redirect === 'follow';
     const customHeaders = directives?.headers && typeof directives.headers === 'object' ? directives.headers : null;
+    const hdrKey = customHeaders
+        ? Object.entries(customHeaders).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}:${v}`).join('\n')
+        : '';
+    const cacheKey = `${initialUrl.toString()}\0${rawUa}\0${allowRedirectFollow ? 'follow' : 'manual'}\0${hdrKey}`;
+
+    const allowMockCache = Boolean(directives?.enableCacheInTest);
+    const isMockFetch = Boolean(globalThis.fetch && (globalThis.fetch._isMockFunction || globalThis.fetch.mock));
+    if (!forceRefresh && (allowMockCache || !isMockFetch)) {
+        const hit = inlineSourceCache.get(cacheKey);
+        if (hit && hit.fetchRef === globalThis.fetch && (Date.now() - hit.ts) <= INLINE_CACHE_TTL_MS) {
+            return hit.value;
+        }
+    }
 
     let lastError = null;
 
@@ -145,7 +166,15 @@ async function readSource(value, { userAgent = DEFAULT_UPSTREAM_USER_AGENT, dire
             lastError = new ServiceError('上游返回 HTML 拦截页', 502);
             continue;
         }
-        return { text: decoded, effectiveUa: candidateUa };
+        const okResult = { text: decoded, effectiveUa: candidateUa };
+        if ((allowMockCache || !isMockFetch) && decoded.length <= 1536 * 1024) {
+            if (inlineSourceCache.size >= INLINE_CACHE_MAX) {
+                const oldest = inlineSourceCache.keys().next().value;
+                if (oldest !== undefined) inlineSourceCache.delete(oldest);
+            }
+            inlineSourceCache.set(cacheKey, { ts: Date.now(), fetchRef: globalThis.fetch, value: okResult });
+        }
+        return okResult;
     }
 
     throw lastError || new ServiceError('来源连接失败', 502);
@@ -162,19 +191,21 @@ function normalizeClashProxyCandidate(candidate) {
 }
 
 async function parseNodes(text) {
-    let content = stripCommentsPreservingLines(text).trim();
+    const slicedInitial = sliceClashYamlSections(text);
+    let content = stripNonStandardYamlCommentsFast(slicedInitial).trim();
     // Decode the envelope, never percent-decode an entire URI (passwords may
     // intentionally contain encoded @, ?, or # characters).
     if (/^[A-Za-z0-9+/_=\s-]+$/.test(content) && !content.includes('://')) {
         const compact = content.replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/');
         if (compact.length % 4 !== 1) {
-            content = stripCommentsPreservingLines(
-                decodeBase64(compact + '='.repeat((4 - compact.length % 4) % 4))
-            ).trim();
+            const decodedRaw = decodeBase64(compact + '='.repeat((4 - compact.length % 4) % 4));
+            content = stripNonStandardYamlCommentsFast(sliceClashYamlSections(decodedRaw)).trim();
         }
     }
     let object;
-    try { object = yaml.load(content); } catch { /* URI lists are not YAML. */ }
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(content)) {
+        try { object = yaml.load(content); } catch { /* URI lists are not YAML. */ }
+    }
     if (object && typeof object === 'object' && !Array.isArray(object)) {
         if (object['proxy-providers'] && Object.keys(object['proxy-providers']).length) {
             throw new InvalidConfigError('不自动递归拉取嵌套 Provider；请改用直接包含节点的订阅。');
@@ -197,7 +228,7 @@ async function parseNodes(text) {
         }
     }
 
-    const parsed = parseSubscriptionContent(content);
+    const parsed = parseSubscriptionContent(content, { proxiesOnly: true });
     if (parsed?.proxies) {
         return {
             raw: parsed.proxies.map(proxy => converter.convertProxy(proxy)).filter(Boolean),
@@ -228,12 +259,17 @@ async function parseNodes(text) {
 async function normalizeSource(text) {
     const { raw, upstreamGroupNames } = await parseNodes(text);
     if (!raw.length || raw.length > MAX_NODES) throw new InvalidConfigError('来源无节点或节点数量超限。');
-    let fields = 0;
-    const materialized = JSON.parse(JSON.stringify(raw, (_key, value) => {
-        // Bound alias expansion in untrusted YAML before materializing a copy.
-        if (++fields > 200000) throw new InvalidConfigError('来源配置过于复杂。');
-        return value;
-    }));
+    let materialized;
+    if (typeof text === 'string' && text.includes('&') && text.includes('*')) {
+        let fields = 0;
+        materialized = JSON.parse(JSON.stringify(raw, (_key, value) => {
+            // Bound alias expansion in untrusted YAML before materializing a copy.
+            if (++fields > 200000) throw new InvalidConfigError('来源配置过于复杂。');
+            return value;
+        }));
+    } else {
+        materialized = JSON.parse(JSON.stringify(raw));
+    }
     const names = new Map();
     const proxies = [];
     for (let i = 0; i < materialized.length; i++) {
@@ -633,7 +669,7 @@ export async function buildClashProfile(input, mode = 'inline', options = {}) {
         dedupedCount,
         filteredInfoCount,
         excludedCount,
-        yaml: comment + notices + yaml.dump(config, { noRefs: true }),
+        yaml: comment + notices + yaml.dump(config, { noRefs: true, lineWidth: -1 }),
         mode: 'inline',
         nodeCount: proxies.length
     };

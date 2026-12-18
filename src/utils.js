@@ -381,11 +381,7 @@ export const COUNTRY_DATA = {
 	'AE': { name: 'United Arab Emirates', emoji: '🇦🇪', aliases: ['阿联酋', 'United Arab Emirates'] },
 };
 
-export function parseCountryFromNodeName(nodeName) {
-	if (!nodeName || typeof nodeName !== 'string') return null;
-	// Build patterns sorted by length descending so longer aliases match first
-	// (e.g. "Indonesia" before "India", "United States" before "US").
-	// Include each country's flag emoji so names like "🇯🇵 东京 01" classify as JP.
+const { COMPILED_COUNTRY_REGEX, COMPILED_COUNTRY_LOOKUP } = (() => {
 	const allEntries = Object.entries(COUNTRY_DATA).flatMap(([code, c]) => {
 		const tokens = c.emoji ? [...c.aliases, c.emoji] : c.aliases;
 		return tokens.map(alias => ({
@@ -396,6 +392,14 @@ export function parseCountryFromNodeName(nodeName) {
 	});
 	allEntries.sort((a, b) => b.alias.length - a.alias.length);
 
+	const lookup = new Map();
+	for (const entry of allEntries) {
+		const key = entry.alias.toLowerCase();
+		if (!lookup.has(key)) {
+			lookup.set(key, { code: entry.code, ...COUNTRY_DATA[entry.code] });
+		}
+	}
+
 	const patterns = allEntries.map(({ alias, escaped }) => {
 		if (alias.length <= 3 && /^[A-Za-z]+$/.test(alias)) {
 			return `\\b${escaped}\\b`;
@@ -403,18 +407,28 @@ export function parseCountryFromNodeName(nodeName) {
 		return escaped;
 	});
 
-	const regex = new RegExp(patterns.join('|'), 'i');
-	const match = nodeName.match(regex);
+	return {
+		COMPILED_COUNTRY_REGEX: new RegExp(patterns.join('|'), 'i'),
+		COMPILED_COUNTRY_LOOKUP: lookup
+	};
+})();
 
-	if (match) {
-		const matchedAlias = match[0].toLowerCase();
-		const hit = allEntries.find(entry => entry.alias.toLowerCase() === matchedAlias);
-		if (hit) {
-			return { code: hit.code, ...COUNTRY_DATA[hit.code] };
-		}
+const COUNTRY_NAME_CACHE = new Map();
+const COUNTRY_NAME_CACHE_MAX = 2048;
+
+export function parseCountryFromNodeName(nodeName) {
+	if (!nodeName || typeof nodeName !== 'string') return null;
+	if (COUNTRY_NAME_CACHE.has(nodeName)) {
+		return COUNTRY_NAME_CACHE.get(nodeName);
 	}
-
-	return null;
+	const match = nodeName.match(COMPILED_COUNTRY_REGEX);
+	const resolved = match ? (COMPILED_COUNTRY_LOOKUP.get(match[0].toLowerCase()) || null) : null;
+	if (COUNTRY_NAME_CACHE.size >= COUNTRY_NAME_CACHE_MAX) {
+		const oldest = COUNTRY_NAME_CACHE.keys().next().value;
+		if (oldest !== undefined) COUNTRY_NAME_CACHE.delete(oldest);
+	}
+	COUNTRY_NAME_CACHE.set(nodeName, resolved);
+	return resolved;
 }
 
 // Build a mihomo proxy-group `filter` regex matching node names of one country.

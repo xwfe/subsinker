@@ -1,8 +1,13 @@
 import yaml from 'js-yaml';
 import { splitMixedInput, parseLocalSegment } from '../parsers/mixedInputParser.js';
 import { ProxyParser } from '../parsers/ProxyParser.js';
+import { convertYamlProxyToObject } from '../parsers/convertYamlProxyToObject.js';
 import { fetchSubscriptionWithFormat, isSafeRemoteSubscriptionUrl } from '../parsers/subscription/httpSubscriptionFetcher.js';
-import { parseSubscriptionContent } from '../parsers/subscription/subscriptionContentParser.js';
+import {
+    parseSubscriptionContent,
+    sliceClashYamlSections,
+    stripNonStandardYamlCommentsFast
+} from '../parsers/subscription/subscriptionContentParser.js';
 import { proxyToUri } from '../parsers/proxyToUri.js';
 import { decodeBase64, parseCountryFromNodeName } from '../utils.js';
 import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
@@ -20,11 +25,17 @@ import {
     summarizeDirectivesSafe
 } from '../parsers/sourceDirectives.js';
 import {
+    buildProxyFingerprint,
     deduplicateProxies,
     filterProxiesByOptions,
     isInfoHintNodeName,
     isValidProxyNode
 } from '../builders/helpers/proxyHelpers.js';
+
+const SHARED_CLASH_CONVERTER = new ClashConfigBuilder('', [], [], {}, 'zh-CN');
+const SHARED_SINGBOX_CONVERTER = new SingboxConfigBuilder('', [], [], {}, 'zh-CN');
+const SHARED_SURGE_CONVERTER = new SurgeConfigBuilder('', [], [], {}, 'zh-CN');
+const RAW_PROXY_META_SYM = Symbol('rawProxyMeta');
 
 const PROTOCOL_DISPLAY = {
     shadowsocks: 'SS',
@@ -59,7 +70,84 @@ function normalizeProtocolLabel(type) {
     return PROTOCOL_DISPLAY[key] || key.toUpperCase();
 }
 
-function summarizeNodeSafe(proxy, originMeta = null) {
+function buildLightweightNodePayload(proxy, finalName) {
+    const rawMeta = proxy?.[RAW_PROXY_META_SYM] || null;
+    const isNativeClash = !proxy?.tag && Boolean(proxy?.name && proxy?.type);
+    const sbBase = proxy?.tag ? proxy : (isNativeClash ? convertYamlProxyToObject(proxy) : null);
+    const sbNamed = sbBase ? { ...sbBase, tag: finalName } : null;
+    if (sbNamed && sbNamed[RAW_PROXY_META_SYM]) {
+        delete sbNamed[RAW_PROXY_META_SYM];
+    }
+
+    let clashObj = null;
+    try {
+        if (rawMeta?.rawClash && typeof rawMeta.rawClash === 'object') {
+            clashObj = pruneUndefinedDeep({ ...rawMeta.rawClash, name: finalName });
+        } else if (isNativeClash) {
+            const copy = { ...proxy, name: finalName };
+            delete copy[RAW_PROXY_META_SYM];
+            clashObj = pruneUndefinedDeep(copy);
+        } else if (sbNamed) {
+            const converted = SHARED_CLASH_CONVERTER.convertProxy(sbNamed);
+            if (converted) clashObj = pruneUndefinedDeep(converted);
+        }
+    } catch {
+        clashObj = null;
+    }
+
+    let singboxObj = null;
+    try {
+        if (sbNamed) {
+            const convertedSb = SHARED_SINGBOX_CONVERTER.convertProxy(sbNamed);
+            if (convertedSb) singboxObj = pruneUndefinedDeep(convertedSb);
+        }
+    } catch {
+        singboxObj = null;
+    }
+
+    let shareUri = '';
+    try {
+        if (sbNamed) {
+            shareUri = proxyToUri(sbNamed) || '';
+        }
+    } catch {
+        shareUri = '';
+    }
+
+    let surgeLine = '';
+    try {
+        if (sbNamed) {
+            const rawSurge = SHARED_SURGE_CONVERTER.convertProxy(sbNamed);
+            if (typeof rawSurge === 'string' && rawSurge.trim() && !rawSurge.trim().startsWith('#')) {
+                surgeLine = rawSurge.trim();
+            }
+        }
+    } catch {
+        surgeLine = '';
+    }
+
+    let fingerprint = '';
+    try {
+        fingerprint = buildProxyFingerprint(isNativeClash ? proxy : (sbNamed || proxy)) || '';
+    } catch {
+        fingerprint = '';
+    }
+
+    return {
+        origName: rawMeta?.origName || finalName,
+        rawClash: rawMeta?.rawClash ? pruneUndefinedDeep(rawMeta.rawClash) : (isNativeClash ? clashObj : null),
+        rawLine: rawMeta?.rawLine || '',
+        rawLabel: rawMeta?.rawLabel || '',
+        clashObj,
+        singboxObj,
+        shareUri,
+        surgeLine,
+        fingerprint,
+        dialerProxy: String(proxy?.['dialer-proxy'] || proxy?.detour || '')
+    };
+}
+
+function summarizeNodeSafe(proxy, originMeta = null, includeNodePayloads = false) {
     const name = String(proxy.tag || proxy.name || proxy.type || '未命名节点').trim();
     const protocol = normalizeProtocolLabel(proxy.type);
     const country = parseCountryFromNodeName(name);
@@ -68,7 +156,11 @@ function summarizeNodeSafe(proxy, originMeta = null) {
     const hasTls = hasReality || Boolean(proxy.tls?.enabled || proxy.tls === true || ['trojan', 'hysteria2', 'hysteria', 'tuic', 'anytls'].includes(proxy.type));
     const isInfoHint = isInfoHintNodeName(name);
 
-    // Never expose server host/IP, port, passwords, UUIDs, or subscription tokens.
+    // Default `/api/preview` never exposes server host/IP, port, passwords, UUIDs, or tokens.
+    // Only when `includeNodePayloads` is requested by the authenticated workbench UI do we
+    // attach lightweight structured node payloads so all post-check actions (viewing source,
+    // generating single-node QR codes, filtering, excluding, prefixing) run 100% locally in
+    // browser RAM with ZERO extra Cloudflare Worker requests.
     const summary = {
         name,
         protocol,
@@ -88,6 +180,10 @@ function summarizeNodeSafe(proxy, originMeta = null) {
             summary.sourceNodeIndex = originMeta.sourceNodeIndex;
         }
     }
+
+    if (includeNodePayloads) {
+        summary.nodePayload = buildLightweightNodePayload(proxy, name);
+    }
     return summary;
 }
 
@@ -101,7 +197,8 @@ function finalizeSourceReport({
     proxies,
     originMap,
     directives = null,
-    effectiveUa = ''
+    effectiveUa = '',
+    includeNodePayloads = false
 }) {
     const validList = Array.isArray(proxies) ? proxies : [];
     const nodeCount = validList.length;
@@ -123,7 +220,7 @@ function finalizeSourceReport({
             singleNode: singleNodeFallback,
             sourceNodeIndex: idxInSource
         };
-        const item = summarizeNodeSafe(p, meta);
+        const item = summarizeNodeSafe(p, meta, includeNodePayloads);
         if (item.isInfoHint) infoNodeCount += 1;
         protocolCounts[item.protocol] = (protocolCounts[item.protocol] || 0) + 1;
         regionCounts[item.region] = (regionCounts[item.region] || 0) + 1;
@@ -150,7 +247,7 @@ function finalizeSourceReport({
         infoNodeCount,
         protocolCounts,
         regionCounts,
-        nodes: summarizedNodes.slice(0, 120),
+        nodes: includeNodePayloads ? summarizedNodes.slice(0, 400) : summarizedNodes.slice(0, 120),
         reason: finalReason,
         startLine,
         endLine,
@@ -360,7 +457,8 @@ export async function buildNodePreview(inputString, {
     userAgent,
     dedupe = true,
     filterInfoNodes = false,
-    exclude = ''
+    exclude = '',
+    includeNodePayloads = false
 } = {}) {
     const trimmed = (inputString || '').trim();
     const activeTrimmed = stripCommentsPreservingLines(inputString || '').trim();
@@ -379,6 +477,7 @@ export async function buildNodePreview(inputString, {
         };
     }
 
+    const withPayloads = Boolean(includeNodePayloads);
     const globalUpstreamUa = resolveUpstreamUserAgent({
         explicitUa: userAgent,
         fallbackUa: DEFAULT_UPSTREAM_USER_AGENT
@@ -402,9 +501,11 @@ export async function buildNodePreview(inputString, {
             proxies: r.proxies,
             originMap: result.originMap,
             directives: r.directives,
-            effectiveUa: r.effectiveUa
+            effectiveUa: r.effectiveUa,
+            includeNodePayloads: withPayloads
         }));
-        const nodes = rawProxies.slice(0, 250).map(p => summarizeNodeSafe(p, result.originMap?.get(p)));
+        const nodeCap = withPayloads ? 400 : 250;
+        const nodes = rawProxies.slice(0, nodeCap).map(p => summarizeNodeSafe(p, result.originMap?.get(p), withPayloads));
         const protocolCounts = {};
         const regionCounts = {};
         for (const p of rawProxies) {
@@ -432,6 +533,7 @@ export async function buildNodePreview(inputString, {
     const sources = [];
     const originMap = new WeakMap();
     const segments = splitMixedInput(inputString);
+    const rawInputLines = withPayloads ? String(inputString).split(/\r?\n/) : [];
     let skippedInvalidTotal = 0;
 
     for (let i = 0; i < segments.length; i++) {
@@ -489,14 +591,42 @@ export async function buildNodePreview(inputString, {
             }
 
             const segCandidates = [];
-            const parsed = parseSubscriptionContent(fetched.content);
+            const parsed = parseSubscriptionContent(fetched.content, {
+                proxiesOnly: true,
+                includeRawProxies: withPayloads
+            });
             if (parsed && typeof parsed === 'object' && Array.isArray(parsed.proxies)) {
-                segCandidates.push(...parsed.proxies);
+                const rawList = Array.isArray(parsed.rawProxies) ? parsed.rawProxies : [];
+                const rawLabel = parsed.type === 'yamlConfig'
+                    ? '上游原始 YAML'
+                    : (parsed.type === 'singboxConfig' ? '上游原始 JSON' : '上游原始节点');
+                for (let pIdx = 0; pIdx < parsed.proxies.length; pIdx++) {
+                    const p = parsed.proxies[pIdx];
+                    if (withPayloads && p && typeof p === 'object') {
+                        p[RAW_PROXY_META_SYM] = {
+                            origName: String(p.tag || p.name || '').trim(),
+                            rawClash: parsed.type === 'yamlConfig' ? (rawList[pIdx] || null) : null,
+                            rawLine: '',
+                            rawLabel
+                        };
+                    }
+                    segCandidates.push(p);
+                }
             } else {
                 for (const rSeg of splitMixedInput(fetched.content)) {
                     if (rSeg.kind === 'remote') continue;
                     const localRes = await parseLocalSegment(rSeg, sourceUa);
-                    segCandidates.push(...localRes.proxies);
+                    for (const p of localRes.proxies) {
+                        if (withPayloads && p && typeof p === 'object') {
+                            p[RAW_PROXY_META_SYM] = {
+                                origName: String(p.tag || p.name || '').trim(),
+                                rawClash: null,
+                                rawLine: localRes.proxies.length === 1 ? String(rSeg.raw || '').trim() : '',
+                                rawLabel: '上游原始节点'
+                            };
+                        }
+                        segCandidates.push(p);
+                    }
                 }
             }
             const validRawProxies = segCandidates.filter(isValidProxyNode);
@@ -537,13 +667,29 @@ export async function buildNodePreview(inputString, {
                     proxies: validSegProxies,
                     originMap,
                     directives: segDirectives,
-                    effectiveUa: fetched.effectiveUa || sourceUa
+                    effectiveUa: fetched.effectiveUa || sourceUa,
+                    includeNodePayloads: withPayloads
                 }));
             }
             continue;
         }
 
         const { proxies } = await parseLocalSegment(seg, sourceUa);
+        if (withPayloads && proxies.length > 0) {
+            const editorSlice = (proxies.length === 1 && seg.kind !== 'configDoc')
+                ? rawInputLines.slice(Math.max(0, (seg.startLine || 1) - 1), Math.max(seg.startLine || 1, seg.endLine || 1)).join('\n').trim()
+                : '';
+            for (const p of proxies) {
+                if (p && typeof p === 'object') {
+                    p[RAW_PROXY_META_SYM] = {
+                        origName: String(p.tag || p.name || '').trim(),
+                        rawClash: null,
+                        rawLine: editorSlice,
+                        rawLabel: '编辑器原始源码'
+                    };
+                }
+            }
+        }
         const validRawLocal = proxies.filter(isValidProxyNode);
         skippedInvalidTotal += proxies.length - validRawLocal.length;
         const { proxies: validLocalProxies } = applyPerSourceTransforms(validRawLocal, segDirectives);
@@ -585,7 +731,8 @@ export async function buildNodePreview(inputString, {
                 status: 'ok',
                 proxies: validLocalProxies,
                 originMap,
-                directives: segDirectives
+                directives: segDirectives,
+                includeNodePayloads: withPayloads
             }));
         }
     }
@@ -632,6 +779,7 @@ export async function buildNodePreview(inputString, {
         warnings.push(`含 ${vlessOrAnytlsCount} 个 VLESS/AnyTLS/SSR/WireGuard 节点：Surge 输出会将其标记为注释并从策略组排除。`);
     }
 
+    const nodeCap = withPayloads ? 400 : 250;
     return {
         nodeCount: allProxies.length,
         dedupedCount,
@@ -640,7 +788,7 @@ export async function buildNodePreview(inputString, {
         protocolCounts,
         regionCounts,
         sources,
-        nodes: allProxies.slice(0, 250).map(p => summarizeNodeSafe(p, originMap.get(p))),
+        nodes: allProxies.slice(0, nodeCap).map(p => summarizeNodeSafe(p, originMap.get(p), withPayloads)),
         warnings,
         mode: mode === 'standard' ? 'standard' : 'custom'
     };
@@ -670,26 +818,30 @@ function tryExtractRawEntriesMap(rawContent, isLocalEditor = false) {
     const text = String(rawContent || '').trim();
     if (!text) return { label: isLocalEditor ? '编辑器原始源码' : '上游原始源码', byName, ordered };
 
-    const stripped = stripCommentsPreservingLines(text).trim();
+    const lead = text.trimStart();
 
     // 1. Try JSON / JSONC (Sing-Box outbounds or single inline JSON proxy)
-    if (stripped.startsWith('{') || stripped.startsWith('[')) {
+    if (lead.startsWith('{') || lead.startsWith('[') || lead.startsWith('/')) {
         try {
-            const jsonDoc = JSON.parse(stripped);
-            if (jsonDoc && typeof jsonDoc === 'object' && Array.isArray(jsonDoc.outbounds)) {
-                for (const ob of jsonDoc.outbounds) {
-                    if (!ob || typeof ob !== 'object' || !ob.type) continue;
-                    if (['direct', 'block', 'dns', 'selector', 'urltest'].includes(String(ob.type).toLowerCase())) continue;
-                    const itemName = String(ob.tag || ob.name || '').trim();
-                    const entry = {
-                        rawText: JSON.stringify(pruneUndefinedDeep(ob), null, 2),
-                        clashObj: null
-                    };
-                    ordered.push(entry);
-                    if (itemName && !byName.has(itemName)) byName.set(itemName, entry);
-                }
-                if (ordered.length > 0) {
-                    return { label: isLocalEditor ? '编辑器原始 JSON' : '上游原始 JSON', byName, ordered };
+            const strippedJson = stripCommentsPreservingLines(text).trim();
+            if (strippedJson.startsWith('{') || strippedJson.startsWith('[')) {
+                const jsonDoc = JSON.parse(strippedJson);
+                if (jsonDoc && typeof jsonDoc === 'object' && Array.isArray(jsonDoc.outbounds)) {
+                    for (const ob of jsonDoc.outbounds) {
+                        if (!ob || typeof ob !== 'object' || !ob.type) continue;
+                        if (['direct', 'block', 'dns', 'selector', 'urltest'].includes(String(ob.type).toLowerCase())) continue;
+                        const itemName = String(ob.tag || ob.name || '').trim();
+                        const entry = {
+                            lazyJsonObj: ob,
+                            rawText: '',
+                            clashObj: null
+                        };
+                        ordered.push(entry);
+                        if (itemName && !byName.has(itemName)) byName.set(itemName, entry);
+                    }
+                    if (ordered.length > 0) {
+                        return { label: isLocalEditor ? '编辑器原始 JSON' : '上游原始 JSON', byName, ordered };
+                    }
                 }
             }
         } catch {
@@ -697,33 +849,38 @@ function tryExtractRawEntriesMap(rawContent, isLocalEditor = false) {
         }
     }
 
-    // 2. Try YAML (Clash `proxies:` doc or YAML proxy list `- name: ...`)
-    try {
-        const yamlDoc = yaml.load(stripped);
-        const rawList = Array.isArray(yamlDoc)
-            ? yamlDoc
-            : (yamlDoc && typeof yamlDoc === 'object' && Array.isArray(yamlDoc.proxies) ? yamlDoc.proxies : null);
-        if (Array.isArray(rawList) && rawList.length > 0) {
-            for (const item of rawList) {
-                if (!item || typeof item !== 'object' || !item.type) continue;
-                const cleanObj = pruneUndefinedDeep(item);
-                const itemName = String(cleanObj.name || cleanObj.tag || '').trim();
-                const entry = {
-                    rawText: yaml.dump([cleanObj], { lineWidth: -1, noRefs: true }).trim(),
-                    clashObj: cleanObj.name ? cleanObj : null
-                };
-                ordered.push(entry);
-                if (itemName && !byName.has(itemName)) byName.set(itemName, entry);
+    // 2. Try YAML (slice out massive `rules:` first, and NEVER run yaml.dump in a loop!)
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(lead)) {
+        try {
+            const slicedYaml = sliceClashYamlSections(text, { proxiesOnly: true });
+            const cleanedYaml = stripNonStandardYamlCommentsFast(slicedYaml).trim();
+            const yamlDoc = yaml.load(cleanedYaml);
+            const rawList = Array.isArray(yamlDoc)
+                ? yamlDoc
+                : (yamlDoc && typeof yamlDoc === 'object' && Array.isArray(yamlDoc.proxies) ? yamlDoc.proxies : null);
+            if (Array.isArray(rawList) && rawList.length > 0) {
+                for (const item of rawList) {
+                    if (!item || typeof item !== 'object' || !item.type) continue;
+                    const itemName = String(item.name || item.tag || '').trim();
+                    const entry = {
+                        lazyYamlObj: item,
+                        rawText: '',
+                        clashObj: item.name ? item : null
+                    };
+                    ordered.push(entry);
+                    if (itemName && !byName.has(itemName)) byName.set(itemName, entry);
+                }
+                if (ordered.length > 0) {
+                    return { label: isLocalEditor ? '编辑器原始 YAML' : '上游原始 YAML', byName, ordered };
+                }
             }
-            if (ordered.length > 0) {
-                return { label: isLocalEditor ? '编辑器原始 YAML' : '上游原始 YAML', byName, ordered };
-            }
+        } catch {
+            // Fall through to Base64 / line-level URI & Surge extraction
         }
-    } catch {
-        // Fall through to Base64 / line-level URI & Surge extraction
     }
 
     // 3. Try Base64 decode if single compact base64 block without `://`
+    const stripped = stripNonStandardYamlCommentsFast(text).trim();
     let candidateLinesText = text;
     let decodedFromBase64 = false;
     if (!/^[a-z][a-z0-9+.-]*:\/\//im.test(stripped) && !stripped.includes('=')) {
@@ -816,10 +973,6 @@ export async function resolveNodeSourceDetail(inputString, {
         if (i !== targetSourceIdx - 1) candidateIndices.push(i);
     }
 
-    const clashConverter = new ClashConfigBuilder('', [], [], {}, 'zh-CN');
-    const singboxConverter = new SingboxConfigBuilder('', [], [], {}, 'zh-CN');
-    const surgeConverter = new SurgeConfigBuilder('', [], [], {}, 'zh-CN');
-
     const buildDetailPayload = ({ proxy, rawEntry, rawLabel, seg, segIdx1 }) => {
         const finalName = String(proxy.tag || proxy.name || targetName || '未命名节点').trim();
         const summary = summarizeNodeSafe(proxy);
@@ -833,7 +986,7 @@ export async function resolveNodeSourceDetail(inputString, {
             } else if (!proxy.tag && proxy.name && proxy.type) {
                 clashObj = { ...pruneUndefinedDeep(proxy), name: finalName };
             } else {
-                const converted = clashConverter.convertProxy(normalizedForBuilders);
+                const converted = SHARED_CLASH_CONVERTER.convertProxy(normalizedForBuilders);
                 if (converted) clashObj = pruneUndefinedDeep(converted);
             }
             if (clashObj) {
@@ -846,7 +999,7 @@ export async function resolveNodeSourceDetail(inputString, {
         let singboxJson = '';
         try {
             if (proxy.tag || proxy.server_port !== undefined) {
-                const sbObj = singboxConverter.convertProxy(normalizedForBuilders);
+                const sbObj = SHARED_SINGBOX_CONVERTER.convertProxy(normalizedForBuilders);
                 if (sbObj) {
                     singboxJson = JSON.stringify(pruneUndefinedDeep(sbObj), null, 2);
                 }
@@ -867,7 +1020,7 @@ export async function resolveNodeSourceDetail(inputString, {
         let surgeLine = '';
         try {
             if (proxy.tag || proxy.server_port !== undefined) {
-                const rawSurge = surgeConverter.convertProxy(normalizedForBuilders);
+                const rawSurge = SHARED_SURGE_CONVERTER.convertProxy(normalizedForBuilders);
                 if (typeof rawSurge === 'string' && rawSurge.trim() && !rawSurge.trim().startsWith('#')) {
                     surgeLine = rawSurge.trim();
                 }
@@ -876,11 +1029,18 @@ export async function resolveNodeSourceDetail(inputString, {
             surgeLine = '';
         }
 
+        let materializedEntryRaw = rawEntry?.rawText || '';
+        if (!materializedEntryRaw && rawEntry?.lazyYamlObj) {
+            materializedEntryRaw = yaml.dump([pruneUndefinedDeep(rawEntry.lazyYamlObj)], { lineWidth: -1, noRefs: true }).trim();
+        } else if (!materializedEntryRaw && rawEntry?.lazyJsonObj) {
+            materializedEntryRaw = JSON.stringify(pruneUndefinedDeep(rawEntry.lazyJsonObj), null, 2);
+        }
+
         const fallbackEditorSlice = seg.kind !== 'remote'
             ? rawInputLines.slice(Math.max(0, (seg.startLine || 1) - 1), Math.max(seg.startLine || 1, seg.endLine || 1)).join('\n').trim()
             : '';
 
-        const rawText = (rawEntry?.rawText && rawEntry.rawText.trim())
+        const rawText = (materializedEntryRaw && materializedEntryRaw.trim())
             || fallbackEditorSlice
             || clashYaml
             || shareUri
@@ -920,6 +1080,7 @@ export async function resolveNodeSourceDetail(inputString, {
 
         let rawSourceContent = '';
         let segCandidates = [];
+        let parsedClashRawList = null;
 
         if (seg.kind === 'remote') {
             if (!isSafeRemoteSubscriptionUrl(seg.raw)) continue;
@@ -934,9 +1095,12 @@ export async function resolveNodeSourceDetail(inputString, {
             if (!fetched || fetched.errorReason || !fetched.content) continue;
             rawSourceContent = fetched.content;
 
-            const parsed = parseSubscriptionContent(rawSourceContent);
+            const parsed = parseSubscriptionContent(rawSourceContent, { proxiesOnly: true, includeRawProxies: true });
             if (parsed && typeof parsed === 'object' && Array.isArray(parsed.proxies)) {
                 segCandidates.push(...parsed.proxies);
+                if (parsed.type === 'yamlConfig' && Array.isArray(parsed.rawProxies)) {
+                    parsedClashRawList = parsed.rawProxies;
+                }
             } else {
                 for (const rSeg of splitMixedInput(rawSourceContent)) {
                     if (rSeg.kind === 'remote') continue;
@@ -952,10 +1116,17 @@ export async function resolveNodeSourceDetail(inputString, {
             segCandidates.push(...proxies);
         }
 
-        const rawMapInfo = tryExtractRawEntriesMap(rawSourceContent, seg.kind !== 'remote');
+        // Fast reuse of already-parsed YAML proxies without running yaml.load a second time
+        const rawMapInfo = parsedClashRawList
+            ? {
+                label: seg.kind === 'remote' ? '上游原始 YAML' : '编辑器原始 YAML',
+                byName: new Map(parsedClashRawList.map(item => [String(item?.name || '').trim(), { lazyYamlObj: item, clashObj: item }])),
+                ordered: parsedClashRawList.map(item => ({ lazyYamlObj: item, clashObj: item }))
+            }
+            : tryExtractRawEntriesMap(rawSourceContent, seg.kind !== 'remote');
+
         const validRaw = segCandidates.filter(isValidProxyNode);
 
-        // Attach pre-rename raw entry reference before per-source @prefix/@suffix mutates clones
         const rawRefSymbol = Symbol('rawEntryRef');
         const taggedValidRaw = validRaw.map((p, idx) => {
             const origName = String(p.tag || p.name || '').trim();
