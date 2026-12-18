@@ -68,7 +68,7 @@ npm run dev:node
    ```
    ```toml
    routes = [
-     { pattern = "xdw.cc.cd", custom_domain = true }
+     { pattern = "c.xdw.cc.cd", custom_domain = true }
    ]
    ```
 3. 创建 `.dev.vars`（已被 Git 忽略）设置高强度管理员密码：

@@ -6,7 +6,7 @@
 
 多机场与本地 `smart.js` 配合时，建议先阅读 [多源聚合、无损去重与失效订阅/节点动态清理指南](smart-subscription.md)。
 
-1. 浏览器打开部署域名（如 `https://xdw.cc.cd`），在专属 Web 登录页输入管理员密码并完成算术安全验证登录（默认勾选本机 30 天免输密码，采用无状态 `HttpOnly` 签名 Cookie，不弹浏览器原生 Basic Auth 弹窗；顶部导航栏右侧常驻**「操作历史」**与**「退出」**按钮）。
+1. 浏览器打开部署域名（如 `https://c.xdw.cc.cd`），在专属 Web 登录页输入管理员密码并完成算术安全验证登录（默认勾选本机 30 天免输密码，采用无状态 `HttpOnly` 签名 Cookie，不弹浏览器原生 Basic Auth 弹窗；顶部导航栏右侧常驻**「操作历史」**与**「退出」**按钮）。
 2. 在「输入源」默认 **18 行**（`402px`）CodeMirror 6 编辑区中逐行或混合粘贴机场 `https://` 订阅、各协议单节点链接或 YAML / JSON / Surge 节点片段，并在下方选择**「自定义（`clashMode = custom`）」**或**「纯净节点池（`clashMode = inline`）」**。
 3. 点击工作台右上角的**「节点体检」**：
    - **逐源节点与源码检视**：点击体检列表中**任意一行输入源**，即可展开查看该源解析出的**节点情况**（有效节点数、提示占位节点、协议与地区统计、逐节点明细）以及**详情 / 源码**（对应行号、原始源码展示、一键定位编辑器与复制源码）；
@@ -16,11 +16,11 @@
 
 ## 首次部署、自定义域名与日常更新
 
-1. 复制 `wrangler.private.example.toml` 为 `wrangler.private.toml`，将 `kv_namespaces` 中的 `id` 替换为你自己账户下的 Cloudflare KV ID，并在 `routes` 中绑定 Cloudflare 托管的自定义域名（例如 `xdw.cc.cd`）：
+1. 复制 `wrangler.private.example.toml` 为 `wrangler.private.toml`，将 `kv_namespaces` 中的 `id` 替换为你自己账户下的 Cloudflare KV ID，并在 `routes` 中绑定 Cloudflare 托管的自定义域名（例如 `c.xdw.cc.cd`）：
 
 ```toml
 routes = [
-  { pattern = "xdw.cc.cd", custom_domain = true }
+  { pattern = "c.xdw.cc.cd", custom_domain = true }
 ]
 ```
 
@@ -49,7 +49,7 @@ npm test
 npm run deploy:private
 ```
 
-发布后可运行 `node scripts/smoke-profiles.mjs https://xdw.cc.cd` 使用纯虚构节点完成鉴权、纯净节点池及防覆盖保护验收。
+发布后可运行 `node scripts/smoke-profiles.mjs https://c.xdw.cc.cd` 使用纯虚构节点完成鉴权、纯净节点池及防覆盖保护验收。
 
 ## 多重防攻击与安全边界
 
