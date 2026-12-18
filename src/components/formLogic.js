@@ -921,6 +921,7 @@ export const formLogicFn = (t) => {
             loading: false,
             previewLoading: false,
             previewData: null,
+            previewStale: false,
             showPreviewNodesTable: false,
             nodeSearchQuery: '',
             selectedSourceFilter: 0,
@@ -1012,39 +1013,29 @@ export const formLogicFn = (t) => {
                 this.applyPredefinedRule();
 
                 this.$watch('input', val => {
-                    this.generatedLinks = null;
-                    this.shortenedLinks = null;
-                    this.linksStale = false;
                     this.validationMessage = '';
                     localStorage.setItem('inputTextarea', val);
                     if (this._restoringSnapshot) {
-                        this.previewData = null;
                         this.nodeDelayMap = {};
                         return;
                     }
                     this.markSnapshotDirty();
+                    this.markLinksStale();
                     if (this._suppressPreviewClear) {
                         this._suppressPreviewClear = false;
-                        if (!val || !val.trim()) {
-                            this.previewData = null;
-                            this.nodeDelayMap = {};
-                        }
                         return;
                     }
-                    this.previewData = null;
+                    this.markPreviewStale();
                     this.nodeDelayMap = {};
                     this.handleInputChange(val);
                 });
                 this.$watch('showAdvanced', val => localStorage.setItem('advancedToggle', val));
                 this.$watch('clashMode', val => {
                     localStorage.setItem('clashMode', val);
-                    this.generatedLinks = null;
-                    this.shortenedLinks = null;
-                    this.linksStale = false;
-                    this.previewData = null;
-                    this.nodeDelayMap = {};
                     this.validationMessage = '';
                     this.markSnapshotDirty();
+                    this.markLinksStale();
+                    this.markPreviewStale();
                 });
                 this.$watch('groupByCountry', val => { localStorage.setItem('groupByCountry', val); this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('includeAutoSelect', val => { localStorage.setItem('includeAutoSelect', val); this.markSnapshotDirty(); this.markLinksStale(); });
@@ -1052,7 +1043,7 @@ export const formLogicFn = (t) => {
                 this.$watch('enableClashUI', val => { localStorage.setItem('enableClashUI', val); this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('externalController', val => { localStorage.setItem('externalController', val); this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('externalUiDownloadUrl', val => { localStorage.setItem('externalUiDownloadUrl', val); this.markSnapshotDirty(); this.markLinksStale(); });
-                this.$watch('customUA', val => { localStorage.setItem('userAgent', val); this.markSnapshotDirty(); this.markLinksStale(); });
+                this.$watch('customUA', val => { localStorage.setItem('userAgent', val); this.markSnapshotDirty(); this.markLinksStale(); this.markPreviewStale(); });
                 this.$watch('configEditor', val => {
                     localStorage.setItem('configEditor', val);
                     this.resetConfigValidation();
@@ -1073,16 +1064,19 @@ export const formLogicFn = (t) => {
                     localStorage.setItem('xukerDedupeNodes', val);
                     this.markSnapshotDirty();
                     this.markLinksStale();
+                    this.markPreviewStale();
                 });
                 this.$watch('filterInfoNodes', val => {
                     localStorage.setItem('xukerFilterInfoNodes', val);
                     this.markSnapshotDirty();
                     this.markLinksStale();
+                    this.markPreviewStale();
                 });
                 this.$watch('excludeNodes', val => {
                     localStorage.setItem('xukerExcludeNodes', val);
                     this.markSnapshotDirty();
                     this.markLinksStale();
+                    this.markPreviewStale();
                 });
 
                 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -1480,13 +1474,13 @@ export const formLogicFn = (t) => {
                         throw new Error(await response.text());
                     }
                     this.previewData = await response.json();
+                    this.previewStale = false;
                     this.outputTab = 'preview';
                     if (!preserveTableState) {
-                        this.showPreviewNodesTable = false;
                         this.nodeSearchQuery = '';
                         this.selectedSourceFilter = 0;
                         this.inspectedSourceIndex = 0;
-                        this.scrollToOutput('workbench-output');
+                        this.scrollToOutput('node-preview-panel');
                     }
                     // Simple node previews are recorded strictly on this device (localStorage), never synced to backend KV.
                     this.recordLocalPreviewSnapshot(this.previewData);
@@ -1496,6 +1490,31 @@ export const formLogicFn = (t) => {
                 } finally {
                     this.previewLoading = false;
                 }
+            },
+
+            togglePreviewNodesTable() {
+                this.showPreviewNodesTable = !this.showPreviewNodesTable;
+            },
+
+            collapsePreviewPanel() {
+                this.previewData = null;
+                this.previewStale = false;
+                this.showPreviewNodesTable = false;
+                this.nodeSearchQuery = '';
+                this.selectedSourceFilter = 0;
+                this.inspectedSourceIndex = 0;
+                this.previewClashConfigOpen = false;
+            },
+
+            collapseSubscriptionResults() {
+                this.generatedLinks = null;
+                this.shortenedLinks = null;
+                this.linksStale = false;
+            },
+
+            toCountEntries(countsObj) {
+                if (!countsObj || typeof countsObj !== 'object') return [];
+                return Object.entries(countsObj).map(([label, count]) => ({ label, count }));
             },
 
             toggleInspectSource(src) {
@@ -1608,7 +1627,18 @@ export const formLogicFn = (t) => {
                 this.selectedSourceFilter = 0;
                 this.inspectedSourceIndex = 0;
                 if (!nextInput) {
-                    this.previewData = null;
+                    if (this.previewData) {
+                        this.previewData = {
+                            ...this.previewData,
+                            nodeCount: 0,
+                            sources: [],
+                            nodes: [],
+                            protocolCounts: {},
+                            regionCounts: {},
+                            warnings: ['输入源已全部移除，当前无剩余有效节点。']
+                        };
+                        this.previewStale = false;
+                    }
                     this.nodeDelayMap = {};
                 }
                 this.notify(successMessage || `已精准移除 ${dropSet.size} 行失效配置`, 'success');
@@ -2192,6 +2222,7 @@ export const formLogicFn = (t) => {
                 this.linksStale = false;
                 this.outputTab = 'links';
                 this.previewData = null;
+                this.previewStale = false;
                 this.showPreviewNodesTable = false;
                 this.nodeSearchQuery = '';
                 this.selectedSourceFilter = 0;
@@ -2719,11 +2750,13 @@ export const formLogicFn = (t) => {
                     this.showAdvanced = true;
                 }
 
-                this.generatedLinks = null;
-                this.shortenedLinks = null;
-                this.linksStale = false;
-                this.outputTab = 'links';
-                this.previewData = null;
+                if (this.generatedLinks) {
+                    this.linksStale = true;
+                    this.shortenedLinks = null;
+                }
+                if (this.previewData) {
+                    this.previewStale = true;
+                }
                 this.inspectedSourceIndex = 0;
                 this.nodeDelayMap = {};
                 this.validationMessage = '';
@@ -2761,6 +2794,13 @@ export const formLogicFn = (t) => {
                 if (this.generatedLinks) {
                     this.linksStale = true;
                     this.shortenedLinks = null;
+                }
+            },
+
+            markPreviewStale() {
+                if (this._restoringSnapshot) return;
+                if (this.previewData) {
+                    this.previewStale = true;
                 }
             },
 

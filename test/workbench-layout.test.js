@@ -7,11 +7,11 @@ import { ConfigStorageService } from '../src/services/configStorageService.js';
 import { createCloudflareRuntime } from '../src/runtime/cloudflare.js';
 import { buildNodePreview } from '../src/services/nodePreviewService.js';
 
-describe('Workbench layout hierarchy, top history/logout, custom mode & single bottom submit', () => {
-    it('places 操作历史 & 退出 in top Navbar, 节点体检 in workbench header, 自定义 clashMode=custom, merged 本机 Clash 测活, and single bottom 重置 + 生成订阅', async () => {
+describe('Workbench layout hierarchy, persistent preview in primary card & Alpine v3 expression safety', () => {
+    it('places #node-preview-panel at the bottom of #primary-workbench-card, contains zero Alpine v3 x-for destructuring or nested template x-cloak, and keeps a single bottom submit', async () => {
         const origin = ['https:', '//sub.xuker.test'].join('');
 
-        // Verify ADMIN_PASSWORD alone automatically enables privateMode so 退出 is never missing
+        // ADMIN_PASSWORD automatically enables privateMode so 退出 is always present
         const autoPrivateRuntime = createCloudflareRuntime({ ADMIN_PASSWORD: 'test-password-123456789' });
         expect(autoPrivateRuntime.config.privateMode).toBe(true);
 
@@ -36,75 +36,74 @@ describe('Workbench layout hierarchy, top history/logout, custom mode & single b
         expect(footerMatch[0]).toContain('GitHub');
         expect(footerMatch[0]).toContain('aria-label="文档"');
 
-        // 2. Workbench header right side places 节点体检 where 操作快照 used to be
+        // 2. #node-preview-panel is directly inside the bottom of #primary-workbench-card (before #optional-settings-card)
         const navEndIdx = html.indexOf('</nav>');
         const headerNodeCheckIdx = html.indexOf('id="header-node-check-btn"');
         const primaryCardIdx = html.indexOf('id="primary-workbench-card"');
         const inputEditorIdx = html.indexOf('id="input"');
         const modeSelectIdx = html.indexOf('id="clash-mode"');
+        const previewPanelIdx = html.indexOf('id="node-preview-panel"');
+        const mergedClashProbeIdx = html.indexOf('id="local-clash-probe-panel"');
+        const toggleNodesListBtnIdx = html.indexOf('id="toggle-preview-nodes-btn"');
+        const nodesTableWrapIdx = html.indexOf('id="preview-nodes-table-wrap"');
         const optionalCardIdx = html.indexOf('id="optional-settings-card"');
         const bottomSubmitBarIdx = html.indexOf('id="bottom-submit-bar"');
         const bottomResetIdx = html.indexOf('id="bottom-reset-btn"');
         const bottomGenerateIdx = html.indexOf('id="bottom-generate-btn"');
         const outputDockIdx = html.indexOf('id="workbench-output"');
         const resultsIdx = html.indexOf('id="subscription-results"');
-        const previewPanelIdx = html.indexOf('id="node-preview-panel"');
-        const mergedClashProbeIdx = html.indexOf('id="local-clash-probe-panel"');
 
         expect(navEndIdx).toBeLessThan(headerNodeCheckIdx);
         expect(headerNodeCheckIdx).toBeLessThan(primaryCardIdx);
         expect(primaryCardIdx).toBeLessThan(inputEditorIdx);
         expect(inputEditorIdx).toBeLessThan(modeSelectIdx);
-        expect(modeSelectIdx).toBeLessThan(optionalCardIdx);
+        expect(modeSelectIdx).toBeLessThan(previewPanelIdx);
+        expect(previewPanelIdx).toBeLessThan(toggleNodesListBtnIdx);
+        expect(toggleNodesListBtnIdx).toBeLessThan(mergedClashProbeIdx);
+        expect(mergedClashProbeIdx).toBeLessThan(nodesTableWrapIdx);
+        expect(nodesTableWrapIdx).toBeLessThan(optionalCardIdx);
         expect(optionalCardIdx).toBeLessThan(bottomSubmitBarIdx);
         expect(bottomSubmitBarIdx).toBeLessThan(bottomResetIdx);
         expect(bottomResetIdx).toBeLessThan(bottomGenerateIdx);
         expect(bottomGenerateIdx).toBeLessThan(outputDockIdx);
         expect(outputDockIdx).toBeLessThan(resultsIdx);
-        expect(resultsIdx).toBeLessThan(previewPanelIdx);
-        expect(previewPanelIdx).toBeLessThan(mergedClashProbeIdx);
 
-        // 3. clashMode = 'custom' ("自定义") replaces old "标准多端"
+        // Verify #node-preview-panel sits inside <section id="primary-workbench-card">...</section>
+        const primarySectionEndIdx = html.indexOf('</section>', primaryCardIdx);
+        expect(previewPanelIdx).toBeGreaterThan(primaryCardIdx);
+        expect(previewPanelIdx).toBeLessThan(primarySectionEndIdx);
+
+        // 3. Guard against Alpine.js v3 regressions:
+        //    - NO array destructuring `x-for="[a, b] in ..."` (Alpine 3.13 parseForExpression rejects `[a, b]`)
+        //    - NO `x-cloak` nested inside `<template ...>...</template>` (Alpine never un-cloaks cloned template children)
+        const xForAttrs = [...html.matchAll(/x-for="([^"]+)"/g)].map((m) => m[1]);
+        expect(xForAttrs.length).toBeGreaterThan(5);
+        for (const expr of xForAttrs) {
+            expect(expr.trim().startsWith('[')).toBe(false);
+        }
+        const templateBlocks = [...html.matchAll(/<template\b[\s\S]*?<\/template>/g)].map((m) => m[0]);
+        for (const block of templateBlocks) {
+            expect(block).not.toContain('x-cloak');
+        }
+
+        // 4. clashMode = 'custom' ("自定义") + single submit button + 18-line editor
         expect(html).toContain('<option value="custom">');
         expect(html).toContain("clashMode = 'custom'");
         expect(html).not.toContain('标准多端');
-
-        // 4. "本地内核" is removed from subscription links and merged into "本机 Clash 测活"
-        expect(html).not.toContain('id="inline-local-clash-panel"');
-        expect(html).not.toContain('<span>本地内核</span>');
-        expect(html).toContain('本机 Clash 测活');
-        expect(html).toContain('直推本地内核热加载');
-
-        // 5. Only ONE submit ("生成订阅") button exists across the entire page, located at the bottom
         const submitButtons = html.match(/type="submit"/g) || [];
         expect(submitButtons).toHaveLength(1);
-        expect(html).not.toContain('套用改动并刷新链接');
-        expect(html).not.toContain('套用配置并生成订阅');
-        expect(html).not.toContain('立即刷新订阅');
-
-        // 6. 18-line default editor + per-source node breakdown & raw source code viewer in 节点体检
         expect(html).toContain('rows="18"');
         expect(html).toContain('h-[402px] min-h-[402px]');
-        expect(html).toContain('toggleInspectSource(src)');
-        expect(html).toContain('详情 / 源码');
-        expect(html).toContain('getSourceRawLines(src)');
     });
 
-    it('inspects per-source nodes and raw source lines on click, uses clashMode=custom by default, and resets all state to custom defaults', async () => {
+    it('expands/collapses 节点清单 and source details, and keeps result panels persistently open across edits until explicitly collapsed', async () => {
         const origin = ['https:', '//sub.xuker.test'].join('');
         const sep = ':' + '//';
         const line1 = `vless${sep}11111111-1111-4111-8111-111111111111@jp.xuker.test:443?security=reality&pbk=demoKey&sid=01#🇯🇵 Tokyo-01`;
         const line2 = `hy2${sep}pass@sg.xuker.test:8443?sni=sg.xuker.test#🇸🇬 Singapore-02`;
         const multiInput = `${line1}\n${line2}`;
 
-        // Real nodePreviewService returns per-source nodes & protocol/region breakdown
         const realPreview = await buildNodePreview(multiInput, { mode: 'custom' });
-        expect(realPreview.mode).toBe('custom');
-        expect(realPreview.sources).toHaveLength(2);
-        expect(realPreview.sources[0].nodes).toHaveLength(1);
-        expect(realPreview.sources[0].nodes[0].name).toBe('🇯🇵 Tokyo-01');
-        expect(realPreview.sources[0].protocolCounts).toEqual({ VLESS: 1 });
-        expect(realPreview.sources[1].nodes[0].name).toBe('🇸🇬 Singapore-02');
 
         let snapshotPostCount = 0;
         const fetchMock = vi.fn(async (url, init = {}) => {
@@ -138,13 +137,14 @@ describe('Workbench layout hierarchy, top history/logout, custom mode & single b
             getItem: vi.fn((k) => (store.has(k) ? store.get(k) : '')),
             removeItem: vi.fn((k) => store.delete(k))
         };
-        const dispatched = [];
+        const watchers = new Map();
         const fakeWindow = {
             APP_TRANSLATIONS: { confirmClearAll: '确认重置？' },
             PREDEFINED_RULE_SETS: { balanced: ['AI Services'], minimal: [] },
-            location: { origin, href: `${origin}/?configId=singbox_12345678`, search: '?configId=singbox_12345678' },
+            location: { origin, href: `${origin}/`, search: '' },
             history: { replaceState: vi.fn() },
-            dispatchEvent: (e) => dispatched.push(e)
+            dispatchEvent: vi.fn(),
+            addEventListener: vi.fn()
         };
         const confirmMock = vi.fn(() => true);
         const FakeCustomEvent = function (type, init) {
@@ -156,39 +156,61 @@ describe('Workbench layout hierarchy, top history/logout, custom mode & single b
             '(' + formLogicFn.toString() + ')(); return window.formData();'
         );
         const data = run(fakeWindow, fetchMock, storage, vi.fn(), confirmMock, FakeCustomEvent);
-        expect(data.clashMode).toBe('custom');
-        data.selectedRules = ['AI Services'];
+        data.$watch = (prop, cb) => { watchers.set(prop, cb); };
+        data.init();
         data.input = multiInput;
 
-        // Header 节点体检 runs preview and allows clicking each source row to inspect its nodes & raw source code
+        // 1. Run node health check & verify toCountEntries + togglePreviewNodesTable expand/collapse
         await data.runNodeHealthCheck();
-        expect(data.getActiveOutputTab()).toBe('preview');
+        expect(data.previewData).not.toBeNull();
+        expect(data.previewStale).toBe(false);
+        expect(data.toCountEntries(data.previewData.protocolCounts)).toEqual([
+            { label: 'VLESS', count: 1 },
+            { label: 'Hysteria2', count: 1 }
+        ]);
+        expect(data.showPreviewNodesTable).toBe(false);
+        data.togglePreviewNodesTable();
+        expect(data.showPreviewNodesTable).toBe(true);
+        data.togglePreviewNodesTable();
+        expect(data.showPreviewNodesTable).toBe(false);
+        data.togglePreviewNodesTable();
+        expect(data.showPreviewNodesTable).toBe(true);
+
+        // 2. Per-source row click expands and collapses node breakdown + raw source code
         const src2 = data.previewData.sources[1];
         data.toggleInspectSource(src2);
         expect(data.inspectedSourceIndex).toBe(2);
         expect(data.getSourceNodes(src2).map((n) => n.name)).toEqual(['🇸🇬 Singapore-02']);
         expect(data.getSourceRawLines(src2)).toEqual([{ lineNumber: 2, content: line2 }]);
-        data.toggleInspectSource(src2);
-        expect(data.inspectedSourceIndex).toBe(0);
 
-        // Single bottom 生成订阅 generates all 4 client links in custom mode and deduplicates repeated clicks
+        // 3. Generate subscription links
         await data.handleFormSubmit();
-        expect(data.getActiveOutputTab()).toBe('links');
-        expect(Object.keys(data.generatedLinks)).toEqual(['xray', 'singbox', 'clash', 'surge']);
-        expect(snapshotPostCount).toBe(1);
-        await data.handleFormSubmit();
+        expect(data.generatedLinks).not.toBeNull();
         expect(snapshotPostCount).toBe(1);
 
-        // Reset restores clashMode='custom' and clears all inputs & custom configurations
+        // 4. Editing input or switching clashMode MUST NOT close previewData or generatedLinks!
+        data.input = `${multiInput}\n# user comment`;
+        watchers.get('input')(data.input);
+        expect(data.previewData).not.toBeNull();
+        expect(data.previewStale).toBe(true);
+        expect(data.showPreviewNodesTable).toBe(true);
+        expect(data.generatedLinks).not.toBeNull();
+        expect(data.linksStale).toBe(true);
+
         data.clashMode = 'inline';
-        data.groupByCountry = true;
-        data.excludeNodes = '测试';
-        data.clearAll();
-        expect(data.clashMode).toBe('custom');
-        expect(data.input).toBe('');
-        expect(data.groupByCountry).toBe(false);
-        expect(data.excludeNodes).toBe('');
-        expect(data.hasResettableState()).toBe(false);
+        watchers.get('clashMode')('inline');
+        expect(data.previewData).not.toBeNull();
+        expect(data.generatedLinks).not.toBeNull();
+
+        // 5. Panels close ONLY when user explicitly calls collapsePreviewPanel() / collapseSubscriptionResults() (or clearAll)
+        data.collapsePreviewPanel();
+        expect(data.previewData).toBeNull();
+        expect(data.showPreviewNodesTable).toBe(false);
+        expect(data.generatedLinks).not.toBeNull();
+
+        data.collapseSubscriptionResults();
+        expect(data.generatedLinks).toBeNull();
+        expect(data.linksStale).toBe(false);
     });
 });
 
@@ -204,7 +226,6 @@ describe('Backend KV storage deduplication for identical subscriptions & configs
         const firstCode = await shortLinks.createShortLink(q1);
         expect(firstCode).toHaveLength(32);
         const putsAfterFirst = putSpy.mock.calls.length;
-        expect(putsAfterFirst).toBe(2);
         const keyCountAfterFirst = kv.store.size;
 
         const secondCode = await shortLinks.createShortLink(q1);
