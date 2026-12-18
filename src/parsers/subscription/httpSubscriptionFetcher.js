@@ -157,55 +157,128 @@ function detectFormat(content) {
 
 /**
  * Fetch subscription content and detect its format without parsing.
- * Enforces SSRF host guard, request timeout, payload size cap, and credential-safe logging.
+ * Enforces SSRF host guard, request timeout, payload size cap, per-source custom headers,
+ * optional multi-client UA fallback (`auto-retry`), and credential-safe logging.
  * @param {string} url - The subscription URL to fetch
- * @param {string} userAgent - Optional User-Agent header
- * @returns {Promise<{content: string, format: 'clash'|'singbox'|'surge'|'unknown', url: string, subscriptionUserinfo?: string}|null>}
+ * @param {string} userAgent - Optional User-Agent header (defaults to clash.meta; supports 'auto-retry')
+ * @param {object} [fetchOptions] - Optional per-source fetch directives ({ headers, redirect, returnError })
+ * @returns {Promise<{content: string, format: 'clash'|'singbox'|'surge'|'unknown', url: string, subscriptionUserinfo?: string, effectiveUa?: string, errorReason?: string, statusCode?: number}|null>}
  */
-export async function fetchSubscriptionWithFormat(url, userAgent) {
+export async function fetchSubscriptionWithFormat(url, userAgent, fetchOptions = {}) {
     if (!isSafeRemoteSubscriptionUrl(url)) {
         console.warn('Blocked unsafe remote subscription URL target');
-        return null;
+        return fetchOptions?.returnError
+            ? { errorReason: '订阅地址不合法或被安全策略拦截', statusCode: 0 }
+            : null;
     }
-    try {
-        const headers = new Headers();
-        if (userAgent) {
-            headers.set('User-Agent', userAgent);
-        }
-        const response = await fetch(url, {
-            method: 'GET',
-            headers,
-            redirect: 'follow',
-            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-        });
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
-        const text = await response.text();
-        if (text.length > MAX_SUBSCRIPTION_CHARS) {
-            throw new Error('Subscription payload exceeds size limit');
-        }
-        const content = decodeContent(text);
-        const format = detectFormat(content);
-        const subscriptionUserinfo = response.headers?.get?.('subscription-userinfo') || undefined;
 
-        return { content, format, url, subscriptionUserinfo };
-    } catch (error) {
-        // Never log raw URL or error stack that could contain upstream subscription tokens.
-        console.warn(`Remote subscription fetch failed (${error?.name || 'Error'})`);
-        return null;
+    const rawUa = typeof userAgent === 'string' ? userAgent.trim() : '';
+    const isAutoRetry = rawUa.toLowerCase() === 'auto-retry';
+    const uaCandidates = isAutoRetry
+        ? ['clash.meta', 'mihomo/1.19.3', 'clash-verge/v2.2.3', 'ClashParty/1.7.0', 'v2rayNG/1.9.16']
+        : [rawUa || 'clash.meta'];
+
+    const redirectMode = fetchOptions?.redirect === 'manual' ? 'manual' : 'follow';
+    const customHeaders = fetchOptions?.headers && typeof fetchOptions.headers === 'object'
+        ? fetchOptions.headers
+        : null;
+
+    let lastStatus = 0;
+    let lastReason = '拉取失败或响应超时';
+
+    for (let attempt = 0; attempt < uaCandidates.length; attempt++) {
+        const candidateUa = uaCandidates[attempt];
+        try {
+            const headers = new Headers();
+            if (customHeaders) {
+                for (const [hk, hv] of Object.entries(customHeaders)) {
+                    if (hk && hv) headers.set(hk, String(hv));
+                }
+            }
+            if (candidateUa) {
+                headers.set('User-Agent', candidateUa);
+            }
+
+            let currentUrl = url;
+            let response;
+            if (redirectMode === 'follow') {
+                // Follow up to 3 hops manually when possible or verify final response.url for SSRF safety
+                response = await fetch(currentUrl, {
+                    method: 'GET',
+                    headers,
+                    redirect: 'follow',
+                    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+                });
+                if (response?.url && response.url !== currentUrl && !isSafeRemoteSubscriptionUrl(response.url)) {
+                    throw new Error('Blocked unsafe redirect target');
+                }
+            } else {
+                response = await fetch(currentUrl, {
+                    method: 'GET',
+                    headers,
+                    redirect: 'manual',
+                    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+                });
+            }
+
+            if (!response.ok) {
+                lastStatus = Number(response.status) || 0;
+                lastReason = `来源返回 HTTP ${response.status}`;
+                if (isAutoRetry && [401, 403, 406].includes(lastStatus) && attempt + 1 < uaCandidates.length) {
+                    continue;
+                }
+                throw new Error(lastReason);
+            }
+
+            const text = await response.text();
+            if (text.length > MAX_SUBSCRIPTION_CHARS) {
+                lastReason = '订阅响应超过大小限制';
+                throw new Error('Subscription payload exceeds size limit');
+            }
+
+            const trimmedRaw = text.trim();
+            const looksLikeHtmlBlock = /^<!doctype\s+html|^<html[\s>]/i.test(trimmedRaw);
+            if (isAutoRetry && (!trimmedRaw || looksLikeHtmlBlock) && attempt + 1 < uaCandidates.length) {
+                lastReason = looksLikeHtmlBlock ? '上游返回 HTML 拦截页而非订阅内容' : '上游返回空内容';
+                continue;
+            }
+
+            const content = decodeContent(text);
+            const format = detectFormat(content);
+            const subscriptionUserinfo = response.headers?.get?.('subscription-userinfo') || undefined;
+
+            return { content, format, url, subscriptionUserinfo, effectiveUa: candidateUa };
+        } catch (error) {
+            const isTimeout = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+            if (isTimeout) {
+                lastReason = '来源请求超时';
+            } else if (!lastStatus && !lastReason) {
+                lastReason = '拉取失败或连接异常';
+            }
+            if (!isAutoRetry || isTimeout || attempt + 1 >= uaCandidates.length) {
+                console.warn(`Remote subscription fetch failed (${error?.name || 'Error'})`);
+                return fetchOptions?.returnError
+                    ? { errorReason: lastReason, statusCode: lastStatus }
+                    : null;
+            }
+        }
     }
+
+    return fetchOptions?.returnError
+        ? { errorReason: lastReason, statusCode: lastStatus }
+        : null;
 }
 
 /**
  * Fetch subscription content from a URL and parse it
  * @param {string} url - The subscription URL to fetch
  * @param {string} userAgent - Optional User-Agent header
+ * @param {object} [fetchOptions] - Optional per-source fetch directives
  * @returns {Promise<object|string[]|null>} - Parsed subscription content
  */
-export async function fetchSubscription(url, userAgent) {
-    const fetched = await fetchSubscriptionWithFormat(url, userAgent);
-    if (!fetched) return null;
+export async function fetchSubscription(url, userAgent, fetchOptions) {
+    const fetched = await fetchSubscriptionWithFormat(url, userAgent, fetchOptions);
+    if (!fetched || fetched.errorReason) return null;
     try {
         return parseSubscriptionContent(fetched.content);
     } catch {

@@ -888,6 +888,215 @@ export const formLogicFn = (t) => {
             return `${(n / (1024 * 1024)).toFixed(2)} MB`;
         };
 
+        const RECOGNIZED_SOURCE_DIRECTIVE_KEYS = new Set([
+            'ua', 'user-agent', 'user_agent',
+            'name', 'alias', 'tag',
+            'prefix', 'suffix',
+            'include', 'filter',
+            'exclude', 'exclude-filter', 'exclude_filter',
+            'redirect', 'follow-redirect', 'follow_redirect',
+            'passthrough', 'mode',
+            'header', 'headers'
+        ]);
+
+        const createEmptySourcePolicyDraft = () => ({
+            name: '',
+            ua: '',
+            prefix: '',
+            suffix: '',
+            include: '',
+            exclude: '',
+            redirect: false,
+            passthrough: false
+        });
+
+        const unquoteDirectiveVal = (rawVal) => {
+            if (typeof rawVal !== 'string') return '';
+            const trimmed = rawVal.trim();
+            if (
+                (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+                (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+            ) {
+                return trimmed.slice(1, -1).replace(/\\(["'\\])/g, '$1');
+            }
+            return trimmed;
+        };
+
+        const formatDirectiveVal = (val) => {
+            const str = String(val ?? '');
+            if (/[\s"'#;,]/.test(str)) {
+                return `"${str.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+            }
+            return str;
+        };
+
+        const extractExistingHeadersTokenFromComment = (commentText) => {
+            if (!commentText) return '';
+            const re = /(?:^|[\s,;])@(?:headers?)=((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;]+))/gi;
+            let lastRaw = '';
+            let match;
+            while ((match = re.exec(commentText)) !== null) {
+                if (match[1]) lastRaw = match[1];
+            }
+            return lastRaw;
+        };
+
+        const hasRecognizedDirectiveInComment = (commentText) => {
+            if (!commentText || !commentText.includes('@')) return false;
+            const body = commentText
+                .replace(/^\s*(?:\/\*+|\/\/+|#+|;+)\s*/, '')
+                .replace(/\s*\*+\/\s*$/, '');
+            const re = /(?:^|[\s,;])@([A-Za-z][A-Za-z0-9_-]*)(?:=(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;]+))?/g;
+            let m;
+            while ((m = re.exec(body)) !== null) {
+                if (RECOGNIZED_SOURCE_DIRECTIVE_KEYS.has(String(m[1] || '').toLowerCase())) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        const stripRecognizedDirectivesLocal = (commentText) => {
+            if (!commentText) return '';
+            const prefixMatch = commentText.match(/^(\s*(?:\/\/+|#+|;+))\s*/);
+            const marker = prefixMatch ? prefixMatch[1].trim() : '#';
+            let body = commentText
+                .replace(/^\s*(?:\/\*+|\/\/+|#+|;+)\s*/, '')
+                .replace(/\s*\*+\/\s*$/, '');
+            body = body.replace(/(?:^|[\s,;])@([A-Za-z][A-Za-z0-9_-]*)(?:=(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;]+))?/g, (full, rawKey) => {
+                if (!RECOGNIZED_SOURCE_DIRECTIVE_KEYS.has(String(rawKey || '').toLowerCase())) {
+                    return full;
+                }
+                return ' ';
+            }).replace(/\s{2,}/g, ' ').trim();
+            return body ? `${marker} ${body}` : '';
+        };
+
+        const parseLocalDirectivesForLine = (rawText, targetLine) => {
+            const parsed = createEmptySourcePolicyDraft();
+            if (!rawText || typeof rawText !== 'string') return parsed;
+            const { lines } = scanLinesWithComments(rawText, { mode: 'mixed' });
+            const idx = Math.max(0, Math.min(lines.length - 1, (Number(targetLine) || 1) - 1));
+            if (!lines[idx]) return parsed;
+
+            const commentTexts = [];
+            const aboveComments = [];
+            for (let p = idx - 1; p >= 0; p--) {
+                const toks = lines[p]?.tokens || [];
+                const hasCode = toks.some(t => t.type === 'code' && t.text.trim());
+                const isBlank = toks.length === 0 || toks.every(t => !t.text.trim());
+                if (isBlank || hasCode) break;
+                const cTok = toks.find(t => t.type === 'comment');
+                if (cTok) aboveComments.unshift(cTok.text);
+            }
+            commentTexts.push(...aboveComments);
+            for (const tok of (lines[idx].tokens || [])) {
+                if (tok.type === 'comment') commentTexts.push(tok.text);
+            }
+
+            const re = /(?:^|[\s,;])@([A-Za-z][A-Za-z0-9_-]*)(?:=((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;]+)))?/g;
+            for (const cText of commentTexts) {
+                const body = cText.replace(/^\s*(?:\/\*+|\/\/+|#+|;+)\s*/, '').replace(/\s*\*+\/\s*$/, '');
+                let m;
+                re.lastIndex = 0;
+                while ((m = re.exec(body)) !== null) {
+                    const key = String(m[1] || '').toLowerCase();
+                    const hasVal = m[2] !== undefined;
+                    const val = hasVal ? unquoteDirectiveVal(m[2]) : '';
+                    if (key === 'ua' || key === 'user-agent' || key === 'user_agent') parsed.ua = val.trim();
+                    else if (key === 'name' || key === 'alias' || key === 'tag') parsed.name = val.trim();
+                    else if (key === 'prefix') parsed.prefix = val;
+                    else if (key === 'suffix') parsed.suffix = val;
+                    else if (key === 'include' || key === 'filter') parsed.include = val.trim();
+                    else if (key === 'exclude' || key === 'exclude-filter' || key === 'exclude_filter') parsed.exclude = val.trim();
+                    else if (key === 'redirect' || key === 'follow-redirect' || key === 'follow_redirect') {
+                        const norm = val.trim().toLowerCase();
+                        parsed.redirect = !hasVal || norm === 'follow' || norm === 'true' || norm === '1' || norm === 'yes';
+                    } else if (key === 'passthrough') {
+                        const norm = val.trim().toLowerCase();
+                        parsed.passthrough = !hasVal || norm === 'provider' || norm === 'direct' || norm === 'true' || norm === '1';
+                    } else if (key === 'mode' && (val.trim().toLowerCase() === 'passthrough' || val.trim().toLowerCase() === 'provider')) {
+                        parsed.passthrough = true;
+                    }
+                }
+            }
+            return parsed;
+        };
+
+        const upsertLineDirectivesLocal = (rawText, targetLine, draft, clearHeaders = false) => {
+            if (typeof rawText !== 'string') return '';
+            const rawLines = rawText.split('\n');
+            const idx = Math.max(0, Math.min(rawLines.length - 1, (Number(targetLine) || 1) - 1));
+            const { lines } = scanLinesWithComments(rawText, { mode: 'mixed' });
+
+            let preservedHeadersRaw = '';
+            const linesToDrop = new Set();
+            for (let p = idx - 1; p >= 0; p--) {
+                const toks = lines[p]?.tokens || [];
+                const hasCode = toks.some(t => t.type === 'code' && t.text.trim());
+                const isBlank = toks.length === 0 || toks.every(t => !t.text.trim());
+                if (isBlank || hasCode) break;
+                const cTok = toks.find(t => t.type === 'comment');
+                if (cTok && hasRecognizedDirectiveInComment(cTok.text)) {
+                    const hdr = extractExistingHeadersTokenFromComment(cTok.text);
+                    if (hdr) preservedHeadersRaw = hdr;
+                    const rest = stripRecognizedDirectivesLocal(cTok.text);
+                    if (rest) {
+                        rawLines[p] = lines[p].hasCr ? `${rest}\r` : rest;
+                    } else {
+                        linesToDrop.add(p);
+                    }
+                }
+            }
+
+            const targetMeta = lines[idx] || { tokens: [], hasCr: false };
+            for (const tok of targetMeta.tokens) {
+                if (tok.type === 'comment') {
+                    const hdr = extractExistingHeadersTokenFromComment(tok.text);
+                    if (hdr) preservedHeadersRaw = hdr;
+                }
+            }
+
+            const codePart = targetMeta.tokens
+                .filter(t => t.type === 'code')
+                .map(t => t.text)
+                .join('')
+                .replace(/[ \t]+$/, '');
+
+            const existingComments = targetMeta.tokens
+                .filter(t => t.type === 'comment')
+                .map(t => stripRecognizedDirectivesLocal(t.text))
+                .filter(Boolean);
+
+            const parts = [];
+            if (draft?.name && draft.name.trim()) parts.push(`@name=${formatDirectiveVal(draft.name.trim())}`);
+            if (draft?.ua && draft.ua.trim()) parts.push(`@ua=${formatDirectiveVal(draft.ua.trim())}`);
+            if (draft?.prefix) parts.push(`@prefix=${formatDirectiveVal(draft.prefix)}`);
+            if (draft?.suffix) parts.push(`@suffix=${formatDirectiveVal(draft.suffix)}`);
+            if (draft?.include && draft.include.trim()) parts.push(`@include=${formatDirectiveVal(draft.include.trim())}`);
+            if (draft?.exclude && draft.exclude.trim()) parts.push(`@exclude=${formatDirectiveVal(draft.exclude.trim())}`);
+            if (draft?.redirect) parts.push('@redirect=follow');
+            if (draft?.passthrough) parts.push('@passthrough=provider');
+            if (!clearHeaders && preservedHeadersRaw) parts.push(`@headers=${preservedHeadersRaw}`);
+
+            const commentPieces = [];
+            if (parts.length > 0) commentPieces.push(parts.join(' '));
+            for (const c of existingComments) {
+                commentPieces.push(c.replace(/^(?:\/\/+|#+|;+)\s*/, ''));
+            }
+
+            let rebuilt = codePart;
+            if (commentPieces.length > 0) {
+                const trimmedCode = codePart.trim();
+                const isNonHttpUri = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmedCode) && !/^https?:\/\//i.test(trimmedCode);
+                const marker = codePart ? (isNonHttpUri ? ' // ' : ' # ') : '# ';
+                rebuilt = `${codePart}${marker}${commentPieces.join(' · ')}`;
+            }
+
+            rawLines[idx] = targetMeta.hasCr ? `${rebuilt}\r` : rebuilt;
+            return rawLines.filter((_, i) => !linesToDrop.has(i)).join('\n');
+        };
+
         return {
             input: '',
             clashMode: 'custom',
@@ -895,6 +1104,7 @@ export const formLogicFn = (t) => {
             filterInfoNodes: true,
             excludeNodes: '',
             showExcludeEditor: false,
+            showGlobalFetchEditor: false,
             validationMessage: '',
             showAdvanced: false,
             activeTab: 'rules',
@@ -918,6 +1128,8 @@ export const formLogicFn = (t) => {
             configValidationState: '',
             configValidationMessage: '',
             customUA: '',
+            sourcePolicyDraft: createEmptySourcePolicyDraft(),
+            sourcePolicySaving: false,
             loading: false,
             previewLoading: false,
             previewData: null,
@@ -999,6 +1211,7 @@ export const formLogicFn = (t) => {
                 this.externalController = localStorage.getItem('externalController') || '';
                 this.externalUiDownloadUrl = localStorage.getItem('externalUiDownloadUrl') || '';
                 this.customUA = localStorage.getItem('userAgent') || '';
+                this.showGlobalFetchEditor = Boolean(this.customUA.trim());
                 this.configEditor = localStorage.getItem('configEditor') || '';
                 this.configType = localStorage.getItem('configType') || 'singbox';
                 if (typeof window !== 'undefined' && window.XukerEditor) {
@@ -1035,7 +1248,12 @@ export const formLogicFn = (t) => {
                     this.validationMessage = '';
                     this.markSnapshotDirty();
                     this.markLinksStale();
-                    this.markPreviewStale();
+                    const hasPassthroughSource = (this.previewData?.sources || []).some(
+                        s => s?.directives?.passthrough === 'provider'
+                    );
+                    if (hasPassthroughSource) {
+                        this.markPreviewStale();
+                    }
                 });
                 this.$watch('groupByCountry', val => { localStorage.setItem('groupByCountry', val); this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('includeAutoSelect', val => { localStorage.setItem('includeAutoSelect', val); this.markSnapshotDirty(); this.markLinksStale(); });
@@ -1519,7 +1737,81 @@ export const formLogicFn = (t) => {
 
             toggleInspectSource(src) {
                 if (!src || !src.index) return;
-                this.inspectedSourceIndex = this.inspectedSourceIndex === src.index ? 0 : src.index;
+                const nextIndex = this.inspectedSourceIndex === src.index ? 0 : src.index;
+                this.inspectedSourceIndex = nextIndex;
+                if (nextIndex !== 0) {
+                    this.loadSourcePolicyDraft(src);
+                }
+            },
+
+            openInspectSourceByIndex(sourceIdx) {
+                const idx = Number(sourceIdx) || 0;
+                if (!idx) return;
+                const target = (this.previewData?.sources || []).find(s => s.index === idx);
+                this.inspectedSourceIndex = idx;
+                if (target) {
+                    this.loadSourcePolicyDraft(target);
+                }
+            },
+
+            hasActiveSourceDirectives(src) {
+                if (!src || !src.directives || typeof src.directives !== 'object') return false;
+                return Object.keys(src.directives).length > 0;
+            },
+
+            loadSourcePolicyDraft(src) {
+                if (!src) {
+                    this.sourcePolicyDraft = createEmptySourcePolicyDraft();
+                    return;
+                }
+                const localParsed = parseLocalDirectivesForLine(this.input || '', src.startLine || 1);
+                const dir = (src.directives && typeof src.directives === 'object') ? src.directives : {};
+                this.sourcePolicyDraft = {
+                    name: typeof dir.name === 'string' ? dir.name : localParsed.name,
+                    ua: typeof dir.ua === 'string' ? dir.ua : localParsed.ua,
+                    prefix: typeof dir.prefix === 'string' ? dir.prefix : localParsed.prefix,
+                    suffix: typeof dir.suffix === 'string' ? dir.suffix : localParsed.suffix,
+                    include: typeof dir.include === 'string' ? dir.include : localParsed.include,
+                    exclude: typeof dir.exclude === 'string' ? dir.exclude : localParsed.exclude,
+                    redirect: dir.redirect === 'follow' || localParsed.redirect,
+                    passthrough: dir.passthrough === 'provider' || localParsed.passthrough
+                };
+            },
+
+            async applySourcePolicy(src, rerunCheck = true, clearHeaders = false) {
+                if (!src || !src.startLine) return;
+                const keepIdx = src.index;
+                this.sourcePolicySaving = true;
+                try {
+                    const updatedText = upsertLineDirectivesLocal(
+                        this.input || '',
+                        src.startLine,
+                        this.sourcePolicyDraft,
+                        clearHeaders
+                    );
+                    this._suppressPreviewClear = true;
+                    this.input = updatedText;
+                    if (rerunCheck) {
+                        await this.previewNodes(true);
+                        const refreshed = (this.previewData?.sources || []).find(s => s.index === keepIdx);
+                        if (refreshed) {
+                            this.inspectedSourceIndex = keepIdx;
+                            this.loadSourcePolicyDraft(refreshed);
+                        }
+                        this.notify(`已更新来源 #${keepIdx} 的单源独立策略并刷新体检`, 'success');
+                    } else {
+                        this.markPreviewStale();
+                        this.notify(`已将单源独立策略写回来源 #${keepIdx}`, 'success');
+                    }
+                } finally {
+                    this.sourcePolicySaving = false;
+                }
+            },
+
+            async resetSourcePolicy(src) {
+                if (!src || !src.startLine) return;
+                this.sourcePolicyDraft = createEmptySourcePolicyDraft();
+                await this.applySourcePolicy(src, true, true);
             },
 
             getSourceNodes(src) {
@@ -2203,6 +2495,7 @@ export const formLogicFn = (t) => {
                 this.filterInfoNodes = true;
                 this.excludeNodes = '';
                 this.showExcludeEditor = false;
+                this.showGlobalFetchEditor = false;
                 this.selectedPredefinedRule = 'balanced';
                 this.applyPredefinedRule();
                 this.groupByCountry = false;
@@ -2212,6 +2505,7 @@ export const formLogicFn = (t) => {
                 this.externalController = '';
                 this.externalUiDownloadUrl = '';
                 this.customUA = '';
+                this.sourcePolicyDraft = createEmptySourcePolicyDraft();
                 this.configType = 'singbox';
                 this.configEditor = '';
                 this.currentConfigId = '';
@@ -2321,6 +2615,7 @@ export const formLogicFn = (t) => {
                             body: JSON.stringify({
                                 config: input,
                                 mode,
+                                ua: this.customUA,
                                 dedupe: this.dedupeNodes,
                                 filterInfoNodes: this.filterInfoNodes,
                                 exclude: this.excludeNodes
@@ -2338,6 +2633,7 @@ export const formLogicFn = (t) => {
                         if (this.input !== input || this.clashMode !== mode) return;
                         this.validationMessage = `${result.nodeCount} 个有效节点。${result.warnings.join(' ')}`;
                         const params = new URLSearchParams({ config: input, clash_mode: mode });
+                        if (this.customUA && this.customUA.trim()) params.set('ua', this.customUA.trim());
                         if (!this.dedupeNodes) params.set('dedupe', 'false');
                         if (this.filterInfoNodes) params.set('filter_info_nodes', 'true');
                         if (this.excludeNodes && this.excludeNodes.trim()) params.set('exclude', this.excludeNodes.trim());
@@ -2358,7 +2654,9 @@ export const formLogicFn = (t) => {
                     const origin = window.location.origin;
                     const params = new URLSearchParams();
                     params.append('config', this.input);
-                    params.append('ua', this.customUA);
+                    if (this.customUA && this.customUA.trim()) {
+                        params.append('ua', this.customUA.trim());
+                    }
                     params.append('selectedRules', JSON.stringify(this.selectedRules));
                     params.append('customRules', JSON.stringify(customRules));
 
@@ -2624,9 +2922,8 @@ export const formLogicFn = (t) => {
                 }
 
                 const ua = params.get('ua');
-                if (ua) {
-                    this.customUA = ua;
-                }
+                this.customUA = ua || '';
+                this.showGlobalFetchEditor = Boolean(this.customUA.trim());
 
                 const configId = params.get('configId');
                 if (configId) {
@@ -2635,7 +2932,7 @@ export const formLogicFn = (t) => {
                 }
 
                 if (selectedRules || customRules || this.groupByCountry || this.expandProviders || this.enableClashUI ||
-                    externalController || externalUiDownloadUrl || ua || configId) {
+                    externalController || externalUiDownloadUrl || configId) {
                     this.showAdvanced = true;
                 }
             },
@@ -2700,6 +2997,7 @@ export const formLogicFn = (t) => {
                 this.externalController = typeof cfg.externalController === 'string' ? cfg.externalController : '';
                 this.externalUiDownloadUrl = typeof cfg.externalUiDownloadUrl === 'string' ? cfg.externalUiDownloadUrl : '';
                 this.customUA = typeof cfg.customUA === 'string' ? cfg.customUA : '';
+                this.showGlobalFetchEditor = Boolean(this.customUA.trim());
                 this.configType = ['singbox', 'clash', 'surge'].includes(cfg.configType) ? cfg.configType : 'singbox';
                 if (typeof window !== 'undefined' && window.XukerEditor) {
                     window.XukerEditor.setConfigType('configEditor', this.configType);
@@ -2742,7 +3040,6 @@ export const formLogicFn = (t) => {
                     || !this.includeAutoSelect
                     || this.expandProviders
                     || this.enableClashUI
-                    || Boolean(this.customUA)
                     || Boolean(this.configEditor)
                     || Boolean(this.currentConfigId)
                 );

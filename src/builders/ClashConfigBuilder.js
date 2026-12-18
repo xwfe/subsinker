@@ -71,15 +71,22 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
         return format === 'clash';
     }
 
+    supportsDirectProviderPassthrough() {
+        return true;
+    }
+
     /**
-     * Generate proxy-providers configuration from collected URLs
+     * Generate proxy-providers configuration from collected URLs, mapping any
+     * per-source directives (`@ua`, `@headers`, `@include`, `@exclude`, `@prefix`, `@suffix`)
+     * directly to native Mihomo / Clash Meta provider fields.
      * @returns {object} - proxy-providers object
      */
     generateProxyProviders() {
         const providers = {};
         const existingProviders = this.getExistingProviderNames();
         this.getAutoProviderDescriptors(existingProviders).forEach(({ name, url }) => {
-            providers[name] = {
+            const directives = this.providerDirectivesByUrl?.get(url) || null;
+            const entry = {
                 type: 'http',
                 url: url,
                 path: `./proxy_providers/${name}.yaml`,
@@ -92,6 +99,35 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
                     lazy: true
                 }
             };
+
+            if (directives) {
+                const headerObj = {};
+                if (directives.ua && directives.ua.toLowerCase() !== 'auto-retry') {
+                    headerObj['User-Agent'] = [directives.ua];
+                }
+                if (directives.headers && typeof directives.headers === 'object') {
+                    for (const [hk, hv] of Object.entries(directives.headers)) {
+                        if (hk && hv) headerObj[hk] = [String(hv)];
+                    }
+                }
+                if (Object.keys(headerObj).length > 0) {
+                    entry.header = headerObj;
+                }
+                if (directives.include) {
+                    entry.filter = directives.include;
+                }
+                if (directives.exclude) {
+                    entry['exclude-filter'] = directives.exclude;
+                }
+                if (directives.prefix || directives.suffix) {
+                    entry.override = {
+                        ...(directives.prefix ? { 'additional-prefix': directives.prefix } : {}),
+                        ...(directives.suffix ? { 'additional-suffix': directives.suffix } : {})
+                    };
+                }
+            }
+
+            providers[name] = entry;
         });
         return providers;
     }

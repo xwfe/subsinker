@@ -1,11 +1,19 @@
 import { splitMixedInput, parseLocalSegment } from '../parsers/mixedInputParser.js';
 import { ProxyParser } from '../parsers/ProxyParser.js';
-import { fetchSubscriptionWithFormat } from '../parsers/subscription/httpSubscriptionFetcher.js';
+import { fetchSubscriptionWithFormat, isSafeRemoteSubscriptionUrl } from '../parsers/subscription/httpSubscriptionFetcher.js';
 import { parseSubscriptionContent } from '../parsers/subscription/subscriptionContentParser.js';
 import { proxyToUri } from '../parsers/proxyToUri.js';
 import { decodeBase64, parseCountryFromNodeName } from '../utils.js';
 import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
 import { inspectInlineSources } from '../profiles/inlineClash.js';
+import {
+    DEFAULT_UPSTREAM_USER_AGENT,
+    applyPerSourceTransforms,
+    extractSourceDirectivesByLine,
+    hasPerSourceTransformDirectives,
+    resolveUpstreamUserAgent,
+    summarizeDirectivesSafe
+} from '../parsers/sourceDirectives.js';
 import {
     deduplicateProxies,
     filterProxiesByOptions,
@@ -75,7 +83,18 @@ function summarizeNodeSafe(proxy, originMeta = null) {
     return summary;
 }
 
-function finalizeSourceReport({ index, kind, startLine, endLine, status, reason, proxies, originMap }) {
+function finalizeSourceReport({
+    index,
+    kind,
+    startLine,
+    endLine,
+    status,
+    reason,
+    proxies,
+    originMap,
+    directives = null,
+    effectiveUa = ''
+}) {
     const validList = Array.isArray(proxies) ? proxies : [];
     const nodeCount = validList.length;
     const singleNodeFallback = kind !== 'remote' && kind !== 'configDoc' && nodeCount === 1 && startLine === endLine;
@@ -107,6 +126,8 @@ function finalizeSourceReport({ index, kind, startLine, endLine, status, reason,
         finalStatus = 'info_only';
         finalReason = '仅返回套餐到期/流量提示占位节点';
     }
+
+    const safeDirectives = summarizeDirectivesSafe(directives);
     return {
         index,
         kind,
@@ -119,39 +140,61 @@ function finalizeSourceReport({ index, kind, startLine, endLine, status, reason,
         nodes: summarizedNodes.slice(0, 120),
         reason: finalReason,
         startLine,
-        endLine
+        endLine,
+        ...(safeDirectives ? { directives: safeDirectives } : {}),
+        ...(effectiveUa ? { effectiveUa } : {})
     };
 }
 
 /**
  * Collect all proxies from mixed heterogeneous inputs, skip invalid records,
- * apply dynamic info-node / exclude filters and lossless endpoint deduplication,
- * and convert them to shareable URIs for Base64 subscription output (/xray).
+ * apply per-source directives, dynamic info-node / exclude filters, and lossless
+ * endpoint deduplication, and convert them to shareable URIs for `/xray`.
  */
 export async function buildMergedUriList(inputString, userAgent, logger, filterOptions = {}) {
-    const cleaned = stripCommentsPreservingLines(inputString || '');
+    const rawText = inputString || '';
+    const directiveIndex = extractSourceDirectivesByLine(rawText);
+    const cleaned = stripCommentsPreservingLines(rawText);
     const trimmed = cleaned.trim();
     if (!trimmed) return { uris: [], subscriptionUserinfo: undefined };
+
+    const rawLines = cleaned.split(/\r?\n/);
+    let firstLine = 1;
+    let lastLine = rawLines.length;
+    while (firstLine <= lastLine && !rawLines[firstLine - 1]?.trim()) firstLine++;
+    while (lastLine >= firstLine && !rawLines[lastLine - 1]?.trim()) lastLine--;
+    const docDirectives = directiveIndex.getForRange(firstLine, lastLine);
 
     const rawRecords = [];
     let subscriptionUserinfo;
 
-    const pushCandidate = (proxy, rawUri = null) => {
-        if (!isValidProxyNode(proxy)) return;
-        rawRecords.push({ proxy, rawUri });
-    };
-
-    const collectFromParsedProxies = (proxies) => {
-        for (const p of proxies || []) {
-            pushCandidate(p);
+    const pushCandidatesWithDirectives = (candidates, directives = null) => {
+        const valid = (candidates || []).filter(item => isValidProxyNode(item.proxy));
+        if (!valid.length) return;
+        if (!hasPerSourceTransformDirectives(directives)) {
+            rawRecords.push(...valid);
+            return;
+        }
+        const hasRename = Boolean(directives?.prefix || directives?.suffix);
+        const rawUriByProxy = new WeakMap();
+        const proxyList = valid.map((rec) => {
+            if (rec.rawUri && !hasRename) {
+                rawUriByProxy.set(rec.proxy, rec.rawUri);
+            }
+            return rec.proxy;
+        });
+        const { proxies: transformed } = applyPerSourceTransforms(proxyList, directives);
+        for (const p of transformed) {
+            rawRecords.push({ proxy: p, rawUri: rawUriByProxy.get(p) || null });
         }
     };
 
-    const recordRawUriSegment = async (rawLine) => {
-        const parsed = await ProxyParser.parse(rawLine);
-        if (parsed) {
-            pushCandidate(parsed, rawLine);
+    const parseRawUriCandidate = async (rawLine, sourceUa) => {
+        const parsed = await ProxyParser.parse(rawLine, sourceUa);
+        if (parsed && isValidProxyNode(parsed)) {
+            return { proxy: parsed, rawUri: rawLine };
         }
+        return null;
     };
 
     const finalizeUris = () => {
@@ -173,7 +216,10 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
 
     const direct = parseSubscriptionContent(cleaned);
     if (direct && typeof direct === 'object' && direct.type) {
-        collectFromParsedProxies(direct.proxies);
+        pushCandidatesWithDirectives(
+            (direct.proxies || []).map(proxy => ({ proxy, rawUri: null })),
+            docDirectives
+        );
         return finalizeUris();
     }
 
@@ -184,7 +230,10 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
             const decoded = decodeBase64(normalized + '='.repeat((4 - (normalized.length % 4)) % 4));
             const decodedDoc = parseSubscriptionContent(decoded);
             if (decodedDoc && typeof decodedDoc === 'object' && decodedDoc.type) {
-                collectFromParsedProxies(decodedDoc.proxies);
+                pushCandidatesWithDirectives(
+                    (decodedDoc.proxies || []).map(proxy => ({ proxy, rawUri: null })),
+                    docDirectives
+                );
                 return finalizeUris();
             }
         } catch {
@@ -192,32 +241,61 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
         }
     }
 
-    const processRemoteText = async (content) => {
+    const collectRemoteRecords = async (content, sourceUa) => {
+        const records = [];
         const doc = parseSubscriptionContent(content);
         if (doc && typeof doc === 'object' && doc.type) {
-            collectFromParsedProxies(doc.proxies);
-            return;
+            for (const p of doc.proxies || []) {
+                records.push({ proxy: p, rawUri: null });
+            }
+            return records;
         }
         for (const rSeg of splitMixedInput(content)) {
             if (rSeg.kind === 'uri') {
-                await recordRawUriSegment(rSeg.raw);
+                const rec = await parseRawUriCandidate(rSeg.raw, sourceUa);
+                if (rec) records.push(rec);
             } else if (rSeg.kind !== 'remote') {
-                const { proxies } = await parseLocalSegment(rSeg, userAgent);
-                collectFromParsedProxies(proxies);
+                const { proxies } = await parseLocalSegment(rSeg, sourceUa);
+                for (const p of proxies || []) {
+                    records.push({ proxy: p, rawUri: null });
+                }
             }
         }
+        return records;
     };
 
-    const segments = splitMixedInput(cleaned);
+    const buildFetchOpts = (directives) => {
+        const opts = {};
+        if (directives?.headers && Object.keys(directives.headers).length > 0) {
+            opts.headers = directives.headers;
+        }
+        if (directives?.redirect === 'manual') {
+            opts.redirect = 'manual';
+        }
+        return opts;
+    };
+
+    const segments = splitMixedInput(rawText);
     for (const seg of segments) {
+        const segDirectives = seg.directives || null;
+        const sourceUa = resolveUpstreamUserAgent({
+            sourceDirectives: segDirectives,
+            explicitUa: userAgent,
+            fallbackUa: DEFAULT_UPSTREAM_USER_AGENT
+        });
+
         if (seg.kind === 'remote') {
             try {
-                const fetched = await fetchSubscriptionWithFormat(seg.raw, userAgent);
-                if (!fetched) continue;
+                const fetchOpts = buildFetchOpts(segDirectives);
+                const fetched = Object.keys(fetchOpts).length > 0
+                    ? await fetchSubscriptionWithFormat(seg.raw, sourceUa, fetchOpts)
+                    : await fetchSubscriptionWithFormat(seg.raw, sourceUa);
+                if (!fetched || fetched.errorReason) continue;
                 if (fetched.subscriptionUserinfo && subscriptionUserinfo === undefined) {
                     subscriptionUserinfo = fetched.subscriptionUserinfo;
                 }
-                await processRemoteText(fetched.content);
+                const remoteRecs = await collectRemoteRecords(fetched.content, sourceUa);
+                pushCandidatesWithDirectives(remoteRecs, segDirectives);
             } catch {
                 logger?.warn?.('拉取远程订阅生成 /xray 失败');
             }
@@ -225,22 +303,30 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
         }
 
         if (seg.kind === 'uri') {
-            await recordRawUriSegment(seg.raw);
+            const rec = await parseRawUriCandidate(seg.raw, sourceUa);
+            if (rec) pushCandidatesWithDirectives([rec], segDirectives);
             continue;
         }
 
-        const { proxies, nestedRemoteUrls } = await parseLocalSegment(seg, userAgent);
-        collectFromParsedProxies(proxies);
+        const { proxies, nestedRemoteUrls } = await parseLocalSegment(seg, sourceUa);
+        pushCandidatesWithDirectives(
+            (proxies || []).map(proxy => ({ proxy, rawUri: null })),
+            segDirectives
+        );
 
         if (Array.isArray(nestedRemoteUrls)) {
             for (const nestedUrl of nestedRemoteUrls) {
                 try {
-                    const fetched = await fetchSubscriptionWithFormat(nestedUrl, userAgent);
-                    if (!fetched) continue;
+                    const fetchOpts = buildFetchOpts(segDirectives);
+                    const fetched = Object.keys(fetchOpts).length > 0
+                        ? await fetchSubscriptionWithFormat(nestedUrl, sourceUa, fetchOpts)
+                        : await fetchSubscriptionWithFormat(nestedUrl, sourceUa);
+                    if (!fetched || fetched.errorReason) continue;
                     if (fetched.subscriptionUserinfo && subscriptionUserinfo === undefined) {
                         subscriptionUserinfo = fetched.subscriptionUserinfo;
                     }
-                    await processRemoteText(fetched.content);
+                    const remoteRecs = await collectRemoteRecords(fetched.content, sourceUa);
+                    pushCandidatesWithDirectives(remoteRecs, segDirectives);
                 } catch {
                     logger?.warn?.('拉取嵌套远程订阅生成 /xray 失败');
                 }
@@ -253,6 +339,8 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
 
 /**
  * Inspect and preview merged nodes across heterogeneous inputs without leaking secrets.
+ * Upstream fetching uses the unified client UA policy (`clash.meta` default + per-source
+ * `@ua` overrides), decoupled from browser User-Agent and output packaging mode.
  */
 export async function buildNodePreview(inputString, {
     mode = 'custom',
@@ -278,11 +366,17 @@ export async function buildNodePreview(inputString, {
         };
     }
 
+    const globalUpstreamUa = resolveUpstreamUserAgent({
+        explicitUa: userAgent,
+        fallbackUa: DEFAULT_UPSTREAM_USER_AGENT
+    });
+
     if (mode === 'inline' || mode === 'smart') {
         const result = await inspectInlineSources(inputString, {
             dedupe: dedupe !== false,
             filterInfoNodes: Boolean(filterInfoNodes),
-            exclude
+            exclude,
+            userAgent: globalUpstreamUa
         });
         const rawProxies = result.proxies || [];
         const sources = (result.results || []).map(r => finalizeSourceReport({
@@ -293,7 +387,9 @@ export async function buildNodePreview(inputString, {
             status: r.status,
             reason: r.reason,
             proxies: r.proxies,
-            originMap: result.originMap
+            originMap: result.originMap,
+            directives: r.directives,
+            effectiveUa: r.effectiveUa
         }));
         const nodes = rawProxies.slice(0, 250).map(p => summarizeNodeSafe(p, result.originMap?.get(p)));
         const protocolCounts = {};
@@ -328,10 +424,42 @@ export async function buildNodePreview(inputString, {
     for (let i = 0; i < segments.length; i++) {
         const seg = segments[i];
         const index = i + 1;
+        const segDirectives = seg.directives || null;
+        const sourceUa = resolveUpstreamUserAgent({
+            sourceDirectives: segDirectives,
+            explicitUa: globalUpstreamUa,
+            fallbackUa: DEFAULT_UPSTREAM_USER_AGENT
+        });
+
         if (seg.kind === 'remote') {
-            const fetched = await fetchSubscriptionWithFormat(seg.raw, userAgent);
-            if (!fetched) {
-                const reason = '拉取失败或响应超时';
+            const fetchOpts = { returnError: true };
+            if (segDirectives?.headers && Object.keys(segDirectives.headers).length > 0) {
+                fetchOpts.headers = segDirectives.headers;
+            }
+            if (segDirectives?.redirect === 'manual') {
+                fetchOpts.redirect = 'manual';
+            }
+
+            const fetched = await fetchSubscriptionWithFormat(seg.raw, sourceUa, fetchOpts);
+            if (!fetched || fetched.errorReason) {
+                if (segDirectives?.passthrough === 'provider' && isSafeRemoteSubscriptionUrl(seg.raw)) {
+                    const passthroughReason = '已启用 Clash 客户端直连 Provider（将由本机客户端直接拉取，服务端无需预展开）';
+                    warnings.push(`来源 ${index}（远程订阅）：${passthroughReason}`);
+                    sources.push(finalizeSourceReport({
+                        index,
+                        kind: 'remote',
+                        startLine: seg.startLine,
+                        endLine: seg.endLine,
+                        status: 'passthrough',
+                        reason: passthroughReason,
+                        proxies: [],
+                        directives: segDirectives,
+                        effectiveUa: sourceUa
+                    }));
+                    continue;
+                }
+
+                const reason = fetched?.errorReason || '拉取失败或响应超时';
                 warnings.push(`来源 ${index}（远程订阅）：${reason}`);
                 sources.push(finalizeSourceReport({
                     index,
@@ -340,10 +468,13 @@ export async function buildNodePreview(inputString, {
                     endLine: seg.endLine,
                     status: 'failed',
                     reason,
-                    proxies: []
+                    proxies: [],
+                    directives: segDirectives,
+                    effectiveUa: sourceUa
                 }));
                 continue;
             }
+
             const segCandidates = [];
             const parsed = parseSubscriptionContent(fetched.content);
             if (parsed && typeof parsed === 'object' && Array.isArray(parsed.proxies)) {
@@ -351,14 +482,16 @@ export async function buildNodePreview(inputString, {
             } else {
                 for (const rSeg of splitMixedInput(fetched.content)) {
                     if (rSeg.kind === 'remote') continue;
-                    const localRes = await parseLocalSegment(rSeg, userAgent);
+                    const localRes = await parseLocalSegment(rSeg, sourceUa);
                     segCandidates.push(...localRes.proxies);
                 }
             }
-            const validSegProxies = segCandidates.filter(isValidProxyNode);
-            skippedInvalidTotal += segCandidates.length - validSegProxies.length;
+            const validRawProxies = segCandidates.filter(isValidProxyNode);
+            skippedInvalidTotal += segCandidates.length - validRawProxies.length;
+            const { proxies: validSegProxies } = applyPerSourceTransforms(validRawProxies, segDirectives);
+
             if (validSegProxies.length === 0) {
-                const reason = '未解析出有效节点';
+                const reason = validRawProxies.length > 0 ? '单源过滤后无剩余节点' : '未解析出有效节点';
                 warnings.push(`来源 ${index}（远程订阅）：${reason}`);
                 sources.push(finalizeSourceReport({
                     index,
@@ -367,7 +500,9 @@ export async function buildNodePreview(inputString, {
                     endLine: seg.endLine,
                     status: 'failed',
                     reason,
-                    proxies: []
+                    proxies: [],
+                    directives: segDirectives,
+                    effectiveUa: fetched.effectiveUa || sourceUa
                 }));
             } else {
                 for (const p of validSegProxies) {
@@ -387,17 +522,23 @@ export async function buildNodePreview(inputString, {
                     endLine: seg.endLine,
                     status: 'ok',
                     proxies: validSegProxies,
-                    originMap
+                    originMap,
+                    directives: segDirectives,
+                    effectiveUa: fetched.effectiveUa || sourceUa
                 }));
             }
             continue;
         }
 
-        const { proxies } = await parseLocalSegment(seg, userAgent);
-        const validLocalProxies = proxies.filter(isValidProxyNode);
-        skippedInvalidTotal += proxies.length - validLocalProxies.length;
+        const { proxies } = await parseLocalSegment(seg, sourceUa);
+        const validRawLocal = proxies.filter(isValidProxyNode);
+        skippedInvalidTotal += proxies.length - validRawLocal.length;
+        const { proxies: validLocalProxies } = applyPerSourceTransforms(validRawLocal, segDirectives);
+
         if (validLocalProxies.length === 0) {
-            const reason = proxies.length > 0 ? '节点字段缺失或端口无效' : '未能识别为支持的代理节点或订阅';
+            const reason = validRawLocal.length > 0
+                ? '单源过滤后无剩余节点'
+                : (proxies.length > 0 ? '节点字段缺失或端口无效' : '未能识别为支持的代理节点或订阅');
             if (proxies.length === 0) {
                 warnings.push(`第 ${index} 项输入${reason}`);
             }
@@ -408,7 +549,8 @@ export async function buildNodePreview(inputString, {
                 endLine: seg.endLine,
                 status: 'failed',
                 reason,
-                proxies: []
+                proxies: [],
+                directives: segDirectives
             }));
         } else {
             const singleNode = validLocalProxies.length === 1 && seg.startLine === seg.endLine && seg.kind !== 'configDoc';
@@ -429,7 +571,8 @@ export async function buildNodePreview(inputString, {
                 endLine: seg.endLine,
                 status: 'ok',
                 proxies: validLocalProxies,
-                originMap
+                originMap,
+                directives: segDirectives
             }));
         }
     }

@@ -5,6 +5,13 @@ import { parseInlineProxyObject, splitMixedInput } from '../parsers/mixedInputPa
 import { parseSubscriptionContent } from '../parsers/subscription/subscriptionContentParser.js';
 import { decodeBase64, parseCountryFromNodeName } from '../utils.js';
 import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
+import {
+    AUTO_RETRY_USER_AGENTS,
+    DEFAULT_UPSTREAM_USER_AGENT,
+    applyPerSourceTransforms,
+    extractSourceDirectivesByLine,
+    resolveUpstreamUserAgent
+} from '../parsers/sourceDirectives.js';
 import { ClashConfigBuilder } from '../builders/ClashConfigBuilder.js';
 import {
     buildProxyFingerprint,
@@ -67,40 +74,81 @@ function sourceUrl(value) {
     return url;
 }
 
-async function readSource(value) {
-    const url = sourceUrl(value);
-    let response;
-    try {
-        // Workers rejects redirect: 'error' before sending a request. Manual
-        // returns 3xx unchanged, which the status check below rejects.
-        const request = new Request(url.toString(), {
-            headers: { 'User-Agent': 'clash.meta' }, redirect: 'manual',
-            signal: AbortSignal.timeout(10000)
-        });
-        response = await fetch(request);
-    } catch (error) {
-        const timeout = ['AbortError', 'TimeoutError'].includes(error.name);
-        throw new ServiceError(timeout ? '来源请求超时' : '来源连接失败', 502);
-    }
-    if (!response.ok) throw new ServiceError(`来源返回 HTTP ${response.status}`, 502);
-    const reader = response.body.getReader();
-    const chunks = [];
-    let size = 0;
-    try {
-        while (true) {
-            const { done, value: chunk } = await reader.read();
-            if (done) break;
-            size += chunk.byteLength;
-            if (size > MAX_BYTES) throw new Error('订阅响应过大');
-            chunks.push(chunk);
+async function readSource(value, { userAgent = DEFAULT_UPSTREAM_USER_AGENT, directives = null } = {}) {
+    const initialUrl = sourceUrl(value);
+    const rawUa = resolveUpstreamUserAgent({ sourceDirectives: directives, explicitUa: userAgent, fallbackUa: DEFAULT_UPSTREAM_USER_AGENT });
+    const isAutoRetry = rawUa.toLowerCase() === 'auto-retry';
+    const uaCandidates = isAutoRetry ? AUTO_RETRY_USER_AGENTS : [rawUa];
+    const allowRedirectFollow = directives?.redirect === 'follow';
+    const customHeaders = directives?.headers && typeof directives.headers === 'object' ? directives.headers : null;
+
+    let lastError = null;
+
+    for (let attempt = 0; attempt < uaCandidates.length; attempt++) {
+        const candidateUa = uaCandidates[attempt];
+        let currentUrl = initialUrl;
+        let response;
+        try {
+            for (let hop = 0; hop <= (allowRedirectFollow ? 3 : 0); hop++) {
+                const reqHeaders = { ...(customHeaders || {}), 'User-Agent': candidateUa };
+                // Workers rejects redirect: 'error' before sending a request. Manual
+                // returns 3xx unchanged, so redirects are rejected by default or validated per hop.
+                const request = new Request(currentUrl.toString(), {
+                    headers: reqHeaders,
+                    redirect: 'manual',
+                    signal: AbortSignal.timeout(10000)
+                });
+                response = await fetch(request);
+                if (allowRedirectFollow && [301, 302, 303, 307, 308].includes(response.status)) {
+                    const loc = response.headers?.get?.('location');
+                    if (!loc || hop === 3) break;
+                    currentUrl = sourceUrl(new URL(loc, currentUrl).toString());
+                    continue;
+                }
+                break;
+            }
+        } catch (error) {
+            if (error instanceof ServiceError) {
+                throw error;
+            }
+            const timeout = ['AbortError', 'TimeoutError'].includes(error.name);
+            throw new ServiceError(timeout ? '来源请求超时' : '来源连接失败', 502);
         }
-    } finally {
-        await reader.cancel();
+
+        if (!response.ok) {
+            lastError = new ServiceError(`来源返回 HTTP ${response.status}`, 502);
+            if (isAutoRetry && [401, 403, 406].includes(response.status) && attempt + 1 < uaCandidates.length) {
+                continue;
+            }
+            throw lastError;
+        }
+
+        const reader = response.body.getReader();
+        const chunks = [];
+        let size = 0;
+        try {
+            while (true) {
+                const { done, value: chunk } = await reader.read();
+                if (done) break;
+                size += chunk.byteLength;
+                if (size > MAX_BYTES) throw new Error('订阅响应过大');
+                chunks.push(chunk);
+            }
+        } finally {
+            await reader.cancel();
+        }
+        const buffer = new Uint8Array(size);
+        let offset = 0;
+        for (const chunk of chunks) { buffer.set(chunk, offset); offset += chunk.byteLength; }
+        const decoded = new TextDecoder().decode(buffer);
+        if (isAutoRetry && /^<!doctype\s+html|^<html[\s>]/i.test(decoded.trim()) && attempt + 1 < uaCandidates.length) {
+            lastError = new ServiceError('上游返回 HTML 拦截页', 502);
+            continue;
+        }
+        return { text: decoded, effectiveUa: candidateUa };
     }
-    const buffer = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) { buffer.set(chunk, offset); offset += chunk.byteLength; }
-    return new TextDecoder().decode(buffer);
+
+    throw lastError || new ServiceError('来源连接失败', 502);
 }
 
 function normalizeClashProxyCandidate(candidate) {
@@ -348,6 +396,12 @@ function disambiguateCrossSourceNames(sourceBatches) {
 }
 
 function resolveInlineSourceSegments(rawInput) {
+    const directiveIndex = extractSourceDirectivesByLine(rawInput || '');
+    const attach = (seg) => {
+        const directives = seg.directives || directiveIndex.getForRange(seg.startLine, seg.endLine);
+        if (directives) seg.directives = directives;
+        return seg;
+    };
     const cleanedInput = stripCommentsPreservingLines(rawInput || '');
     const trimmed = cleanedInput.trim();
     if (!trimmed) return [];
@@ -360,13 +414,13 @@ function resolveInlineSourceSegments(rawInput) {
     if (/^[A-Za-z0-9+/_=\s-]+$/.test(trimmed) && !trimmed.includes('://')) {
         const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
         if (lines.length <= 1) {
-            return [{ raw: trimmed, kind: 'raw', startLine: firstLine, endLine: lastLine }];
+            return [attach({ raw: trimmed, kind: 'raw', startLine: firstLine, endLine: lastLine })];
         }
         const compact = lines.join('').replace(/-/g, '+').replace(/_/g, '/');
         try {
             const decoded = decodeBase64(compact + '='.repeat((4 - compact.length % 4) % 4));
             if (decoded.includes('://') || decoded.includes('proxies:')) {
-                return [{ raw: trimmed, kind: 'raw', startLine: firstLine, endLine: lastLine }];
+                return [attach({ raw: trimmed, kind: 'raw', startLine: firstLine, endLine: lastLine })];
             }
         } catch {
             // Treat multi-line separate Base64 entries individually below.
@@ -377,15 +431,15 @@ function resolveInlineSourceSegments(rawInput) {
         const yamlObj = yaml.load(trimmed);
         if (yamlObj && typeof yamlObj === 'object' && !Array.isArray(yamlObj)
             && (Array.isArray(yamlObj.proxies) || yamlObj['proxy-providers'])) {
-            return [{ raw: trimmed, kind: 'configDoc', startLine: firstLine, endLine: lastLine }];
+            return [attach({ raw: trimmed, kind: 'configDoc', startLine: firstLine, endLine: lastLine })];
         }
     } catch {
         // Mixed multi-source input is not a single YAML document.
     }
 
-    const segments = splitMixedInput(cleanedInput);
+    const segments = splitMixedInput(rawInput || '');
     if (segments.length === 1 && segments[0].kind === 'configDoc') {
-        return [{ raw: trimmed, kind: 'configDoc', startLine: segments[0].startLine, endLine: segments[0].endLine }];
+        return [attach({ raw: trimmed, kind: 'configDoc', startLine: segments[0].startLine, endLine: segments[0].endLine, directives: segments[0].directives })];
     }
 
     const deduplicated = [];
@@ -393,12 +447,13 @@ function resolveInlineSourceSegments(rawInput) {
     for (const seg of segments) {
         if (!seen.has(seg.raw)) {
             seen.add(seg.raw);
-            deduplicated.push({
+            deduplicated.push(attach({
                 raw: seg.raw,
                 kind: seg.kind,
                 startLine: seg.startLine,
-                endLine: seg.endLine
-            });
+                endLine: seg.endLine,
+                directives: seg.directives
+            }));
         }
     }
     return deduplicated;
@@ -408,7 +463,8 @@ async function runInlineCollection(input, {
     allowEmpty = false,
     dedupe = true,
     filterInfoNodes = false,
-    exclude = ''
+    exclude = '',
+    userAgent = DEFAULT_UPSTREAM_USER_AGENT
 } = {}) {
     if (typeof input !== 'string' || new TextEncoder().encode(input).byteLength > MAX_BYTES) {
         throw new InvalidConfigError('输入为空或超过 2 MiB。');
@@ -440,9 +496,26 @@ async function runInlineCollection(input, {
         results.push(...await Promise.all(sourceSegments.slice(start, start + 4).map(async (seg, offset) => {
             const index = start + offset + 1;
             const remote = /^https?:\/\//i.test(seg.raw);
+            const directives = seg.directives || null;
+            const configuredUa = remote ? resolveUpstreamUserAgent({ sourceDirectives: directives, explicitUa: userAgent, fallbackUa: DEFAULT_UPSTREAM_USER_AGENT }) : undefined;
             try {
-                const text = remote ? await readSource(seg.raw) : seg.raw;
-                const { proxies, strippedGroupDialers } = await normalizeSource(text);
+                let text = seg.raw;
+                let effectiveUa = configuredUa;
+                if (remote) {
+                    const fetched = await readSource(seg.raw, { userAgent, directives });
+                    text = fetched.text;
+                    effectiveUa = fetched.effectiveUa;
+                }
+                const { proxies: normalizedProxies, strippedGroupDialers } = await normalizeSource(text);
+                const { proxies } = applyPerSourceTransforms(normalizedProxies, directives, {
+                    getName: (p) => p?.name,
+                    setName: (p, next) => { if (p) p.name = next; },
+                    getDialer: (p) => p?.['dialer-proxy'],
+                    setDialer: (p, next) => { if (p && p['dialer-proxy'] !== undefined) p['dialer-proxy'] = next; }
+                });
+                if (!proxies.length) {
+                    throw new ServiceError('单源过滤后无剩余节点', 422);
+                }
                 for (const p of proxies) {
                     originMap.set(p, {
                         sourceIndex: index,
@@ -462,10 +535,15 @@ async function runInlineCollection(input, {
                     endLine: seg.endLine,
                     status: 'ok',
                     proxies,
+                    directives,
+                    effectiveUa,
                     warning
                 };
             } catch (error) {
-                const reason = error instanceof ServiceError ? error.message : '拉取或解析失败';
+                let reason = error instanceof ServiceError ? error.message : '拉取或解析失败';
+                if (remote && directives?.passthrough === 'provider') {
+                    reason = `${reason}（纯净节点池需服务端展开节点，若被 CF 拦截请切至「自定义」模式交由本机 Clash 直连）`;
+                }
                 return {
                     index,
                     kind: remote ? 'remote' : seg.kind,
@@ -473,6 +551,8 @@ async function runInlineCollection(input, {
                     endLine: seg.endLine,
                     status: 'failed',
                     reason,
+                    directives,
+                    effectiveUa: configuredUa,
                     warning: `来源 ${index}：${reason}`
                 };
             }

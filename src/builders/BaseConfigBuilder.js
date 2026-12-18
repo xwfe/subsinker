@@ -1,5 +1,12 @@
 import { createStableProviderName, deepCopy, decodeBase64 } from '../utils.js';
 import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
+import {
+    DEFAULT_UPSTREAM_USER_AGENT,
+    applyPerSourceTransforms,
+    extractSourceDirectivesByLine,
+    hasPerSourceTransformDirectives,
+    resolveUpstreamUserAgent
+} from '../parsers/sourceDirectives.js';
 import { createTranslator } from '../i18n/index.js';
 import { generateRules, getOutbounds, PREDEFINED_RULE_SETS } from '../config/index.js';
 import { deduplicateProxies, filterProxiesByOptions, isValidProxyNode } from './helpers/proxyHelpers.js';
@@ -12,6 +19,7 @@ export class BaseConfigBuilder {
         this.selectedRules = [];
         this.t = createTranslator(lang || 'zh-CN');
         this.userAgent = userAgent;
+        this.upstreamUserAgent = undefined;
         this.appliedOverrideKeys = new Set();
         this.groupByCountry = groupByCountry;
         this.includeAutoSelect = includeAutoSelect;
@@ -22,9 +30,28 @@ export class BaseConfigBuilder {
             exclude: ''
         };
         this.providerUrls = [];
+        this.providerDirectivesByUrl = new Map();
         this.providerNodeNames = [];
         this.autoProviderDescriptors = undefined;
         this.subscriptionUserinfo = undefined;
+    }
+
+    setUpstreamUserAgent(upstreamUa) {
+        this.upstreamUserAgent = upstreamUa;
+        return this;
+    }
+
+    getEffectiveUpstreamUserAgent(directives = null) {
+        const baseUa = this.upstreamUserAgent !== undefined ? this.upstreamUserAgent : this.userAgent;
+        return resolveUpstreamUserAgent({
+            sourceDirectives: directives,
+            explicitUa: baseUa,
+            fallbackUa: DEFAULT_UPSTREAM_USER_AGENT
+        });
+    }
+
+    supportsDirectProviderPassthrough() {
+        return false;
     }
 
     setFilterOptions({ dedupe = true, filterInfoNodes = false, exclude = '' } = {}) {
@@ -47,28 +74,65 @@ export class BaseConfigBuilder {
         return this.formatConfig();
     }
 
-    async parseRemoteSubscriptionUrl(trimmedUrl, parsedItems) {
-        const { fetchSubscriptionWithFormat } = await import('../parsers/subscription/httpSubscriptionFetcher.js');
+    registerProviderUrl(url, directives = null) {
+        const normalized = typeof url === 'string' ? url.trim() : '';
+        if (!normalized) return;
+        this.providerUrls.push(normalized);
+        if (directives) {
+            this.providerDirectivesByUrl.set(normalized, directives);
+        }
+    }
+
+    async parseRemoteSubscriptionUrl(trimmedUrl, parsedItems, directives = null) {
+        const { fetchSubscriptionWithFormat, isSafeRemoteSubscriptionUrl } = await import('../parsers/subscription/httpSubscriptionFetcher.js');
         const { parseSubscriptionContent } = await import('../parsers/subscription/subscriptionContentParser.js');
         const { splitMixedInput, parseLocalSegment } = await import('../parsers/mixedInputParser.js');
 
         try {
-            const fetchResult = await fetchSubscriptionWithFormat(trimmedUrl, this.userAgent);
-            if (!fetchResult) return;
+            const sourceUa = this.getEffectiveUpstreamUserAgent(directives);
+            const fetchOpts = {};
+            if (directives?.headers && Object.keys(directives.headers).length > 0) {
+                fetchOpts.headers = directives.headers;
+            }
+            if (directives?.redirect === 'manual') {
+                fetchOpts.redirect = 'manual';
+            }
+
+            const fetchResult = Object.keys(fetchOpts).length > 0
+                ? await fetchSubscriptionWithFormat(trimmedUrl, sourceUa, fetchOpts)
+                : await fetchSubscriptionWithFormat(trimmedUrl, sourceUa);
+
+            const wantsDirectProvider = directives?.passthrough === 'provider' && this.supportsDirectProviderPassthrough();
+
+            if (!fetchResult || fetchResult.errorReason) {
+                if (wantsDirectProvider && isSafeRemoteSubscriptionUrl(trimmedUrl)) {
+                    this.registerProviderUrl(trimmedUrl, directives);
+                }
+                return;
+            }
 
             const { content, format, url: originalUrl, subscriptionUserinfo } = fetchResult;
             if (subscriptionUserinfo && !this.subscriptionUserinfo) {
                 this.subscriptionUserinfo = subscriptionUserinfo;
             }
 
-            // When dynamic node filtering (info-node cleanup or exclusion blacklist) is active,
-            // expand remote Clash subscriptions inline so dead/expired nodes inside them are stripped.
-            if (!this.expandProviders && !this.hasActiveNodeFilter() && this.isCompatibleProviderFormat(format)) {
-                this.providerUrls.push(originalUrl);
+            if (wantsDirectProvider) {
+                this.registerProviderUrl(originalUrl || trimmedUrl, directives);
+                if (format === 'clash') {
+                    await this.collectProviderNodeNames(content);
+                }
+                return;
+            }
+
+            // When dynamic node filtering or per-source transform (@prefix/@suffix/@include/@exclude)
+            // is active, expand remote Clash subscriptions inline so transformations apply accurately.
+            if (!this.expandProviders && !this.hasActiveNodeFilter() && !hasPerSourceTransformDirectives(directives) && this.isCompatibleProviderFormat(format)) {
+                this.registerProviderUrl(originalUrl, directives);
                 await this.collectProviderNodeNames(content);
                 return;
             }
 
+            const sourceItems = [];
             const result = parseSubscriptionContent(content);
             if (result && typeof result === 'object' && (result.type === 'yamlConfig' || result.type === 'singboxConfig' || result.type === 'surgeConfig')) {
                 if (result.config) {
@@ -77,20 +141,22 @@ export class BaseConfigBuilder {
                 if (Array.isArray(result.proxies)) {
                     result.proxies.forEach(proxy => {
                         if (proxy && typeof proxy === 'object' && proxy.tag) {
-                            parsedItems.push(proxy);
+                            sourceItems.push(proxy);
                         }
                     });
                 }
-                return;
+            } else {
+                const remoteSegments = splitMixedInput(content);
+                for (const seg of remoteSegments) {
+                    if (seg.kind === 'remote') continue;
+                    const localRes = await parseLocalSegment(seg, sourceUa);
+                    if (localRes.config) this.applyConfigOverrides(localRes.config);
+                    sourceItems.push(...localRes.proxies);
+                }
             }
 
-            const remoteSegments = splitMixedInput(content);
-            for (const seg of remoteSegments) {
-                if (seg.kind === 'remote') continue;
-                const localRes = await parseLocalSegment(seg, this.userAgent);
-                if (localRes.config) this.applyConfigOverrides(localRes.config);
-                parsedItems.push(...localRes.proxies);
-            }
+            const { proxies: transformed } = applyPerSourceTransforms(sourceItems, directives);
+            parsedItems.push(...transformed);
         } catch (error) {
             console.error('处理远程订阅源时出错');
         }
@@ -104,11 +170,19 @@ export class BaseConfigBuilder {
 
     async parseCustomItems() {
         const input = this.inputString || '';
+        const directiveIndex = extractSourceDirectivesByLine(input);
         const strippedInput = stripCommentsPreservingLines(input);
         const parsedItems = [];
 
         const { parseSubscriptionContent } = await import('../parsers/subscription/subscriptionContentParser.js');
         const { splitMixedInput, parseLocalSegment } = await import('../parsers/mixedInputParser.js');
+
+        const rawLines = strippedInput.split(/\r?\n/);
+        let firstLine = 1;
+        let lastLine = rawLines.length;
+        while (firstLine <= lastLine && !rawLines[firstLine - 1]?.trim()) firstLine++;
+        while (lastLine >= firstLine && !rawLines[lastLine - 1]?.trim()) lastLine--;
+        const docDirectives = directiveIndex.getForRange(firstLine, lastLine);
 
         const directResult = parseSubscriptionContent(strippedInput);
         if (directResult && typeof directResult === 'object' && directResult.type) {
@@ -121,7 +195,8 @@ export class BaseConfigBuilder {
                         parsedItems.push(proxy);
                     }
                 }
-                const cleaned = this.sanitizeParsedProxies(parsedItems);
+                const { proxies: transformed } = applyPerSourceTransforms(parsedItems, docDirectives);
+                const cleaned = this.sanitizeParsedProxies(transformed);
                 if (cleaned.length > 0 || directResult.proxies.length === 0) return cleaned;
             }
         }
@@ -145,7 +220,8 @@ export class BaseConfigBuilder {
                                     parsedItems.push(proxy);
                                 }
                             }
-                            const cleaned = this.sanitizeParsedProxies(parsedItems);
+                            const { proxies: transformed } = applyPerSourceTransforms(parsedItems, docDirectives);
+                            const cleaned = this.sanitizeParsedProxies(transformed);
                             if (cleaned.length > 0 || decodedResult.proxies.length === 0) return cleaned;
                         }
                     }
@@ -155,21 +231,24 @@ export class BaseConfigBuilder {
 
         const segments = splitMixedInput(input);
         for (const segment of segments) {
+            const segDirectives = segment.directives || null;
             if (segment.kind === 'remote') {
-                await this.parseRemoteSubscriptionUrl(segment.raw, parsedItems);
+                await this.parseRemoteSubscriptionUrl(segment.raw, parsedItems, segDirectives);
                 continue;
             }
 
-            const { proxies, config, nestedRemoteUrls } = await parseLocalSegment(segment, this.userAgent);
+            const sourceUa = this.getEffectiveUpstreamUserAgent(segDirectives);
+            const { proxies, config, nestedRemoteUrls } = await parseLocalSegment(segment, sourceUa);
             if (config) {
                 this.applyConfigOverrides(config);
             }
             if (Array.isArray(proxies) && proxies.length > 0) {
-                parsedItems.push(...proxies);
+                const { proxies: transformed } = applyPerSourceTransforms(proxies, segDirectives);
+                parsedItems.push(...transformed);
             }
             if (Array.isArray(nestedRemoteUrls) && nestedRemoteUrls.length > 0) {
                 for (const remoteUrl of nestedRemoteUrls) {
-                    await this.parseRemoteSubscriptionUrl(remoteUrl, parsedItems);
+                    await this.parseRemoteSubscriptionUrl(remoteUrl, parsedItems, segDirectives);
                 }
             }
         }

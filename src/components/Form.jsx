@@ -590,18 +590,21 @@ export const Form = (props) => {
               </p>
             </div>
 
-            {/* Per-Source Health & Click-to-Inspect Breakdown (Nodes + Details / Raw Source Code) */}
+            {/* Per-Source Health & Click-to-Inspect Breakdown (Nodes + Per-Source Policy + Raw Source Code) */}
             <div x-show="(previewData?.sources?.length || 0) > 0" class="space-y-2">
-              <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                <span>输入源健康诊断（点击任意输入源行即可展开查看该源的节点情况、诊断详情与原始源码）</span>
-                <button
-                  type="button"
-                  x-show="inspectedSourceIndex > 0"
-                  x-on:click="inspectedSourceIndex = 0"
-                  class="text-primary-600 dark:text-primary-400 hover:underline font-medium"
-                >
-                  收起已展开源
-                </button>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>输入源健康诊断（点击任意输入源行即可查看节点情况、单独设置该源 UA/前缀/过滤策略与原始源码）</span>
+                <div class="flex items-center gap-3">
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400" x-text="'默认拉取头: ' + ((customUA && customUA.trim()) || 'clash.meta')"></span>
+                  <button
+                    type="button"
+                    x-show="inspectedSourceIndex > 0"
+                    x-on:click="inspectedSourceIndex = 0"
+                    class="text-primary-600 dark:text-primary-400 hover:underline font-medium"
+                  >
+                    收起已展开源
+                  </button>
+                </div>
               </div>
 
               <div class="space-y-2">
@@ -611,6 +614,7 @@ export const Form = (props) => {
                     x-bind:class="{
                       'border-red-200/90 dark:border-red-900/70 bg-red-50/40 dark:bg-red-950/20': src.status === 'failed',
                       'border-amber-200/90 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20': src.status === 'info_only',
+                      'border-cyan-200/90 dark:border-cyan-800/70 bg-cyan-50/40 dark:bg-cyan-950/20': src.status === 'passthrough',
                       'border-primary-300 dark:border-primary-700 bg-primary-50/30 dark:bg-primary-950/20': src.status === 'ok' && inspectedSourceIndex === src.index,
                       'border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40': src.status === 'ok' && inspectedSourceIndex !== src.index
                     }"
@@ -623,20 +627,46 @@ export const Form = (props) => {
                       {...{ 'x-on:keydown.enter.prevent': 'toggleInspectSource(src)' }}
                       class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs cursor-pointer hover:bg-slate-100/60 dark:hover:bg-slate-800/40 transition-colors select-none"
                     >
-                      <div class="flex flex-wrap items-center gap-2 text-left min-w-0 flex-1">
+                      <div class="flex flex-wrap items-center gap-1.5 text-left min-w-0 flex-1">
                         <i
                           class="fas fa-chevron-right text-[10px] text-slate-400 transition-transform duration-150"
                           x-bind:class="inspectedSourceIndex === src.index ? 'rotate-90 text-primary-500' : ''"
                         ></i>
                         <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 tabular-nums" x-text="'#' + src.index"></span>
                         <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400" x-text="src.kindLabel"></span>
-                        <span class="font-mono text-slate-800 dark:text-slate-200 truncate max-w-[220px] sm:max-w-xs" x-text="getSourceSnippet(src)"></span>
+                        <span
+                          x-show="src.directives && src.directives.name"
+                          class="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50"
+                          x-text="src.directives && src.directives.name"
+                        ></span>
+                        <span class="font-mono text-slate-800 dark:text-slate-200 truncate max-w-[200px] sm:max-w-xs" x-text="getSourceSnippet(src)"></span>
                         <span
                           {...{ 'x-on:click.stop': 'jumpToSourceLine(src)' }}
                           class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/90 text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/60 transition-colors"
                           title="点击在编辑器中定位并高亮该输入源行"
                           x-text="src.startLine === src.endLine ? ('L' + src.startLine) : ('L' + src.startLine + '-L' + src.endLine)"
                         ></span>
+                        <span
+                          x-show="src.directives && src.directives.ua"
+                          class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/50"
+                          x-text="src.directives && ('UA: ' + src.directives.ua)"
+                        ></span>
+                        <span
+                          x-show="src.directives && (src.directives.prefix || src.directives.suffix)"
+                          class="px-1.5 py-0.5 rounded text-[10px] bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/60 dark:border-violet-800/50"
+                        >命名修饰</span>
+                        <span
+                          x-show="src.directives && (src.directives.include || src.directives.exclude)"
+                          class="px-1.5 py-0.5 rounded text-[10px] bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/60 dark:border-teal-800/50"
+                        >单源过滤</span>
+                        <span
+                          x-show="src.directives && src.directives.redirect === 'follow'"
+                          class="px-1.5 py-0.5 rounded text-[10px] bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/60 dark:border-amber-800/50"
+                        >允许302</span>
+                        <span
+                          x-show="src.directives && src.directives.passthrough === 'provider'"
+                          class="px-1.5 py-0.5 rounded text-[10px] bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200/60 dark:border-cyan-800/50"
+                        >本机直连</span>
                       </div>
 
                       <div class="flex items-center gap-2 shrink-0">
@@ -645,6 +675,10 @@ export const Form = (props) => {
                           class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/50 tabular-nums"
                           x-text="src.nodeCount + ' 节点' + (src.infoNodeCount > 0 ? ' (含 ' + src.infoNodeCount + ' 提示)' : '')"
                         ></span>
+                        <span
+                          x-show="src.status === 'passthrough'"
+                          class="px-2 py-0.5 rounded-md text-[11px] bg-cyan-100/80 dark:bg-cyan-950/70 text-cyan-800 dark:text-cyan-300 border border-cyan-200/70 dark:border-cyan-800/60"
+                        >本机直连 Provider</span>
                         <span
                           x-show="src.status === 'info_only'"
                           class="px-2 py-0.5 rounded-md text-[11px] bg-amber-100/80 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300"
@@ -655,12 +689,12 @@ export const Form = (props) => {
                           class="px-2 py-0.5 rounded-md text-[11px] bg-red-100/80 dark:bg-red-950/70 text-red-700 dark:text-red-300"
                           x-text="src.reason || '失效'"
                         ></span>
-                        <span class="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:inline" x-text="inspectedSourceIndex === src.index ? '收起详情' : '节点与源码'"></span>
+                        <span class="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:inline" x-text="inspectedSourceIndex === src.index ? '收起详情' : '策略与源码'"></span>
                         <button
                           type="button"
                           {...{ 'x-on:click.stop': 'removeSingleSource(src)' }}
                           class="px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors"
-                          x-bind:class="src.status === 'ok'
+                          x-bind:class="(src.status === 'ok' || src.status === 'passthrough')
                             ? 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-red-600 dark:hover:text-red-400 hover:border-red-200'
                             : 'bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-300 border-red-200 dark:border-red-800/70 hover:bg-red-100'"
                         >
@@ -761,7 +795,147 @@ export const Form = (props) => {
                         </div>
                       </div>
 
-                      {/* Section 2: Source Details & Raw Input Source Code */}
+                      {/* Section 2: Per-Source Independent Policy Editor (Scoped strictly to this source) */}
+                      <div class="pt-2.5 border-t border-slate-200/70 dark:border-slate-800/80 space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-semibold text-slate-800 dark:text-slate-200">单源独立策略</span>
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50">
+                              仅作用于此源，不影响其他输入源
+                            </span>
+                            <span
+                              x-show="src.kind === 'remote' && src.effectiveUa"
+                              class="font-mono text-[10px] text-slate-500 dark:text-slate-400"
+                              x-text="'当前生效 UA: ' + src.effectiveUa"
+                            ></span>
+                          </div>
+                          <span class="text-[11px] text-slate-400 dark:text-slate-500">
+                            写回注释指令 <code class="font-mono"># @ua=...</code> 随固定短链无状态保存
+                          </span>
+                        </div>
+
+                        {/* Remote-only UA preset chips & input */}
+                        <div x-show="src.kind === 'remote'" class="space-y-1.5">
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="text-[11px] text-slate-500 dark:text-slate-400 mr-1">单源拉取头 (@ua):</span>
+                            {[
+                              { label: '跟随全局', val: '' },
+                              { label: 'clash.meta', val: 'clash.meta' },
+                              { label: 'mihomo/1.19.3', val: 'mihomo/1.19.3' },
+                              { label: 'ClashParty/1.7.0', val: 'ClashParty/1.7.0' },
+                              { label: 'clash-verge/v2.2.3', val: 'clash-verge/v2.2.3' },
+                              { label: '智能轮换', val: 'auto-retry' },
+                              { label: 'v2rayN/7.9', val: 'v2rayN/7.9' }
+                            ].map((preset) => (
+                              <button
+                                type="button"
+                                key={preset.label}
+                                x-on:click={`sourcePolicyDraft.ua = '${preset.val}'`}
+                                x-bind:class={`(sourcePolicyDraft.ua || '') === '${preset.val}'
+                                  ? 'bg-primary-600 text-white border-primary-600'
+                                  : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-primary-400'`}
+                                class="px-2 py-0.5 rounded text-[11px] font-mono border transition-colors"
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                          <input
+                            type="text"
+                            x-model="sourcePolicyDraft.ua"
+                            placeholder="留空则跟随全局默认拉取头；可填专属客户端 UA 或 auto-retry"
+                            class="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                          />
+                        </div>
+
+                        {/* Naming & Per-Source Regex Filter Grid */}
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div>
+                            <label class="block text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">源备注别名 (@name)</label>
+                            <input
+                              type="text"
+                              x-model="sourcePolicyDraft.name"
+                              placeholder="如：主力专线机场"
+                              class="w-full px-2.5 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                            />
+                          </div>
+                          <div>
+                            <label class="block text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">节点前缀 (@prefix)</label>
+                            <input
+                              type="text"
+                              x-model="sourcePolicyDraft.prefix"
+                              placeholder="如：[专线] "
+                              class="w-full px-2.5 py-1 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                            />
+                          </div>
+                          <div>
+                            <label class="block text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">节点后缀 (@suffix)</label>
+                            <input
+                              type="text"
+                              x-model="sourcePolicyDraft.suffix"
+                              placeholder="如： · 主力"
+                              class="w-full px-2.5 py-1 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label class="block text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">仅保留匹配节点 (@include 正则)</label>
+                            <input
+                              type="text"
+                              x-model="sourcePolicyDraft.include"
+                              placeholder="如：香港|日本|新加坡|IEPL"
+                              class="w-full px-2.5 py-1 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                            />
+                          </div>
+                          <div>
+                            <label class="block text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">单源排除节点 (@exclude 正则)</label>
+                            <input
+                              type="text"
+                              x-model="sourcePolicyDraft.exclude"
+                              placeholder="如：倍率|测试|游戏"
+                              class="w-full px-2.5 py-1 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Remote Edge-Case Switches: Safe 302 Redirect & Local Clash Provider Passthrough */}
+                        <div x-show="src.kind === 'remote'" class="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-0.5 text-xs">
+                          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="部分机场短链会 302 跳转到真实 CDN 订阅地址；开启后每跳均经过公网 HTTPS 安全校验">
+                            <input type="checkbox" x-model="sourcePolicyDraft.redirect" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
+                            <span>允许安全 HTTPS 302 跳转 (<code class="font-mono text-[11px]">@redirect=follow</code>)</span>
+                          </label>
+
+                          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="当机场开启 Cloudflare Bot Fight / 封禁 Worker 机房 IP 导致改 UA 仍 403 时，在「自定义」Clash 配置中生成带独立请求头的 proxy-providers 交由本机 Clash Party 直连拉取">
+                            <input type="checkbox" x-model="sourcePolicyDraft.passthrough" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
+                            <span>CF 封禁机房 IP 时交由本机 Clash 直连 (<code class="font-mono text-[11px]">@passthrough=provider</code>)</span>
+                          </label>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            x-show="hasActiveSourceDirectives(src)"
+                            x-on:click="resetSourcePolicy(src)"
+                            x-bind:disabled="sourcePolicySaving || previewLoading"
+                            class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 transition-colors disabled:opacity-50"
+                          >
+                            恢复此源默认
+                          </button>
+                          <button
+                            type="button"
+                            x-on:click="applySourcePolicy(src, true)"
+                            x-bind:disabled="sourcePolicySaving || previewLoading"
+                            class="px-3 py-1 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                          >
+                            <i class="fas text-[10px]" x-bind:class="sourcePolicySaving ? 'fa-spinner fa-spin' : 'fa-check'"></i>
+                            <span x-text="sourcePolicySaving ? '正在写回并重检…' : '应用到此源并重新体检'"></span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Section 3: Source Details & Raw Input Source Code */}
                       <div class="pt-2 border-t border-slate-200/70 dark:border-slate-800/80 space-y-1.5">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                           <div class="flex items-center gap-2">
@@ -907,7 +1081,7 @@ export const Form = (props) => {
                             <button
                               type="button"
                               x-show="node.sourceIndex"
-                              x-on:click="inspectedSourceIndex = node.sourceIndex"
+                              x-on:click="openInspectSourceByIndex(node.sourceIndex)"
                               class="px-1.5 py-0.5 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
                             >
                               查看源
@@ -923,12 +1097,12 @@ export const Form = (props) => {
           </div>
         </section>
 
-        {/* Zone 2: Optional Filtering & Custom Routing Settings */}
+        {/* Zone 2: Global Fetch & Node Cleaning + Output-Mode-Specific Routing */}
         <section
           id="optional-settings-card"
           class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-hidden"
         >
-          {/* Card Header + Quick Node Cleaning Toggles */}
+          {/* Card Header + Mode-Independent Global Fetch UA & Quick Node Cleaning Toggles */}
           <div class="p-4 sm:p-5 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
@@ -936,24 +1110,39 @@ export const Form = (props) => {
                   <i class="fas fa-sliders-h text-[11px]"></i>
                 </span>
                 <h2 class="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                  {isEn ? 'Filtering & Routing Customization' : '过滤与分流定制'}
+                  {isEn ? 'Global Fetch & Node Cleaning' : '全局拉取与节点清洗'}
                 </h2>
                 <span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/50">
-                  {isEn ? 'Optional · Applied Automatically When Enabled' : '可选 · 启用后生成订阅自动套用'}
+                  {isEn ? 'Shared by Health Check & All Modes' : '体检与所有输出模式共用'}
                 </span>
               </div>
 
-              <button
-                type="button"
-                x-on:click="showExcludeEditor = !showExcludeEditor"
-                class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border"
-                x-bind:class="getExcludeLineCount() > 0
-                  ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/70'
-                  : 'bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100'"
-              >
-                <i class="fas fa-ban text-[10px]"></i>
-                <span x-text="getExcludeLineCount() > 0 ? ('动态屏蔽节点 (' + getExcludeLineCount() + ')') : '排除失效节点规则'"></span>
-              </button>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  id="global-fetch-ua-toggle-btn"
+                  type="button"
+                  x-on:click="showGlobalFetchEditor = !showGlobalFetchEditor"
+                  class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border"
+                  x-bind:class="customUA && customUA.trim()
+                    ? 'bg-primary-50 dark:bg-primary-950/50 text-primary-700 dark:text-primary-300 border-primary-200/80 dark:border-primary-800/70'
+                    : 'bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100'"
+                >
+                  <i class="fas fa-globe text-[10px]"></i>
+                  <span x-text="customUA && customUA.trim() ? ('全局默认拉取头: ' + customUA.trim()) : '全局默认拉取头: clash.meta'"></span>
+                </button>
+
+                <button
+                  type="button"
+                  x-on:click="showExcludeEditor = !showExcludeEditor"
+                  class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border"
+                  x-bind:class="getExcludeLineCount() > 0
+                    ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/70'
+                    : 'bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100'"
+                >
+                  <i class="fas fa-ban text-[10px]"></i>
+                  <span x-text="getExcludeLineCount() > 0 ? ('动态屏蔽节点 (' + getExcludeLineCount() + ')') : '排除失效节点规则'"></span>
+                </button>
+              </div>
             </div>
 
             <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
@@ -966,6 +1155,56 @@ export const Form = (props) => {
                 <input type="checkbox" x-model="dedupeNodes" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
                 <span class="font-medium">无损合并同参数重复节点</span>
               </label>
+            </div>
+
+            {/* Mode-Independent Global Upstream Fetch UA Panel */}
+            <div
+              id="global-fetch-ua-panel"
+              x-cloak
+              x-show="showGlobalFetchEditor"
+              class="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-2"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>全局默认上游订阅拉取头（在「节点体检」「自定义」「纯净节点池」中统一生效，绝不透传浏览器 UA；若仅个别机场有特殊限制，请在上方「节点体检」点击该源单独设置 <code class="font-mono">@ua</code>，避免影响其他源）</span>
+                <button
+                  type="button"
+                  x-show="customUA && customUA.trim()"
+                  x-on:click="customUA = ''"
+                  class="text-primary-600 dark:text-primary-400 hover:underline shrink-0"
+                >
+                  恢复默认 (clash.meta)
+                </button>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5">
+                {[
+                  { label: 'clash.meta (默认)', val: '' },
+                  { label: 'mihomo/1.19.3', val: 'mihomo/1.19.3' },
+                  { label: 'ClashParty/1.7.0', val: 'ClashParty/1.7.0' },
+                  { label: 'clash-verge/v2.2.3', val: 'clash-verge/v2.2.3' },
+                  { label: '403 智能轮换 (auto-retry)', val: 'auto-retry' },
+                  { label: 'v2rayN/7.9', val: 'v2rayN/7.9' }
+                ].map((preset) => (
+                  <button
+                    type="button"
+                    key={preset.label}
+                    x-on:click={`customUA = '${preset.val}'`}
+                    x-bind:class={`(customUA || '').trim() === '${preset.val}'
+                      ? 'bg-primary-600 text-white border-primary-600'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-primary-400'`}
+                    class="px-2 py-0.5 rounded-md text-[11px] font-mono border transition-colors"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              <input
+                type="text"
+                x-model="customUA"
+                class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
+                placeholder="留空默认使用 clash.meta；也可填 ClashParty/1.7.0 或 auto-retry"
+              />
             </div>
 
             <div x-cloak x-show="showExcludeEditor" class="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
@@ -1014,7 +1253,7 @@ export const Form = (props) => {
             </div>
           </div>
 
-          {/* Collapsible Custom-Mode Routing, Custom Rules & Base Config Drawer */}
+          {/* Collapsible Output-Only Custom-Mode Routing, Custom Rules & Base Config Drawer */}
           <div x-show="clashMode === 'custom'" class="border-t border-slate-200/70 dark:border-slate-800/80">
             <button
               type="button"
@@ -1023,8 +1262,10 @@ export const Form = (props) => {
             >
               <div class="flex flex-wrap items-center gap-2">
                 <i class="fas fa-route text-xs text-slate-400"></i>
-                <span class="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200">{t('advancedOptions')}</span>
-                <span class="text-[11px] text-slate-400 dark:text-slate-500 hidden md:inline">（分流规则集、自定义规则、地区分组与底包模板）</span>
+                <span class="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200">
+                  {isEn ? 'Multi-Client Routing & Base Template' : '四端分流规则与底包定制'}
+                </span>
+                <span class="text-[11px] text-slate-400 dark:text-slate-500 hidden md:inline">（仅「自定义」四端输出封装适用，不影响节点体检与上游拉取）</span>
                 <div class="flex items-center gap-1.5 ml-1">
                   <span class="px-2 py-0.5 rounded-md text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-mono tabular-nums" x-text="selectedRules.length + ' 项规则'"></span>
                   <span x-cloak x-show="groupByCountry" class="px-2 py-0.5 rounded-md text-[11px] bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-400">按地区分组</span>
@@ -1161,16 +1402,6 @@ export const Form = (props) => {
                       <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">{t('externalUiDownloadUrl')}</label>
                       <input type="text" x-model="externalUiDownloadUrl" class="w-full px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono" placeholder={t('externalUiDownloadUrlPlaceholder')} />
                     </div>
-                  </div>
-
-                  <div class="pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">{t('UASettings')}</label>
-                    <input
-                      type="text"
-                      x-model="customUA"
-                      class="w-full px-3 py-1.5 text-sm font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
-                      placeholder="curl/7.74.0"
-                    />
                   </div>
                 </div>
 

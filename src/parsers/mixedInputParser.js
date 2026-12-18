@@ -5,6 +5,7 @@ import { convertSurgeProxyToObject } from './convertSurgeProxyToObject.js';
 import { parseSubscriptionContent } from './subscription/subscriptionContentParser.js';
 import { decodeBase64, tryDecodeSubscriptionLines } from '../utils.js';
 import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
+import { extractSourceDirectivesByLine } from './sourceDirectives.js';
 
 const URI_LINE_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
 const REMOTE_URL_RE = /^https?:\/\//i;
@@ -18,10 +19,12 @@ const SINGBOX_OUTBOUND_TYPES = new Set([
 /**
  * Split heterogeneous user input into discrete source segments while keeping
  * whole-document configs intact when no extra lines are mixed in.
- * Preserves 1-based raw editor line numbers across single-line and multi-line comments.
+ * Preserves 1-based raw editor line numbers across single-line and multi-line comments,
+ * and attaches any per-source `@key=value` directives scoped to each segment.
  */
 export function splitMixedInput(input) {
     if (!input || typeof input !== 'string') return [];
+    const directiveIndex = extractSourceDirectivesByLine(input);
     const cleanedInput = stripCommentsPreservingLines(input);
     const trimmed = cleanedInput.trim();
     if (!trimmed) return [];
@@ -35,13 +38,27 @@ export function splitMixedInput(input) {
         let lastLine = rawLines.length;
         while (firstLine <= lastLine && !rawLines[firstLine - 1].trim()) firstLine++;
         while (lastLine >= firstLine && !rawLines[lastLine - 1].trim()) lastLine--;
-        return [{ kind: 'configDoc', raw: trimmed, parsed: direct, startLine: firstLine, endLine: lastLine }];
+        const directives = directiveIndex.getForRange(firstLine, lastLine);
+        return [{
+            kind: 'configDoc',
+            raw: trimmed,
+            parsed: direct,
+            startLine: firstLine,
+            endLine: lastLine,
+            ...(directives ? { directives } : {})
+        }];
     }
 
     const segments = [];
     let yamlBuffer = [];
     let yamlStartLine = 0;
     let yamlEndLine = 0;
+
+    const attachDirectives = (seg) => {
+        const directives = directiveIndex.getForRange(seg.startLine, seg.endLine);
+        if (directives) seg.directives = directives;
+        return seg;
+    };
 
     const flushYamlBuffer = () => {
         if (yamlBuffer.length === 0) return;
@@ -54,7 +71,7 @@ export function splitMixedInput(input) {
         const normalizedYaml = /^\s*proxies\s*:/i.test(rawBlock)
             ? rawBlock
             : `proxies:\n${rawBlock.split('\n').map(line => `  ${line}`).join('\n')}`;
-        segments.push({ kind: 'yamlBlock', raw: normalizedYaml, startLine, endLine });
+        segments.push(attachDirectives({ kind: 'yamlBlock', raw: normalizedYaml, startLine, endLine }));
     };
 
     for (let idx = 0; idx < rawLines.length; idx++) {
@@ -65,29 +82,29 @@ export function splitMixedInput(input) {
 
         if (URI_LINE_RE.test(line)) {
             flushYamlBuffer();
-            segments.push({
+            segments.push(attachDirectives({
                 kind: REMOTE_URL_RE.test(line) ? 'remote' : 'uri',
                 raw: line,
                 startLine: lineNo,
                 endLine: lineNo
-            });
+            }));
             continue;
         }
 
         if (SURGE_PROXY_LINE_RE.test(line)) {
             flushYamlBuffer();
-            segments.push({ kind: 'surgeLine', raw: line, startLine: lineNo, endLine: lineNo });
+            segments.push(attachDirectives({ kind: 'surgeLine', raw: line, startLine: lineNo, endLine: lineNo }));
             continue;
         }
 
         if (/^(-\s*)?\{.*\}\s*,?\s*$/.test(line)) {
             flushYamlBuffer();
-            segments.push({
+            segments.push(attachDirectives({
                 kind: 'inlineObject',
                 raw: line.replace(/,\s*$/, ''),
                 startLine: lineNo,
                 endLine: lineNo
-            });
+            }));
             continue;
         }
 
@@ -105,7 +122,7 @@ export function splitMixedInput(input) {
         }
 
         flushYamlBuffer();
-        segments.push({ kind: 'raw', raw: line, startLine: lineNo, endLine: lineNo });
+        segments.push(attachDirectives({ kind: 'raw', raw: line, startLine: lineNo, endLine: lineNo }));
     }
 
     flushYamlBuffer();

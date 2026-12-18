@@ -22,8 +22,11 @@ import { withPrivateAccess } from './privateAccess.js';
 import { buildClashProfile } from '../profiles/inlineClash.js';
 import { PREDEFINED_RULE_SETS, SING_BOX_CONFIG, SING_BOX_CONFIG_V1_11, generateSubconverterConfig } from '../config/index.js';
 import { CODEMIRROR_BUNDLE_ETAG, CODEMIRROR_BUNDLE_JS } from '../generated/codemirrorBundle.js';
+import { DEFAULT_UPSTREAM_USER_AGENT } from '../parsers/sourceDirectives.js';
 
-const DEFAULT_USER_AGENT = 'curl/7.74.0';
+function resolveExplicitUpstreamUa(rawUa) {
+    return typeof rawUa === 'string' && rawUa.trim() ? rawUa.trim() : DEFAULT_UPSTREAM_USER_AGENT;
+}
 
 export function createApp(bindings = {}) {
     const runtime = normalizeRuntime(bindings);
@@ -73,7 +76,8 @@ export function createApp(bindings = {}) {
 
             const selectedRules = parseSelectedRules(c.req.query('selectedRules'));
             const customRules = parseJsonArray(c.req.query('customRules'));
-            const ua = c.req.query('ua') || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
+            const requestUserAgent = getRequestHeader(c.req, 'User-Agent') || '';
+            const upstreamUa = resolveExplicitUpstreamUa(c.req.query('ua'));
             const groupByCountry = parseBooleanFlag(c.req.query('group_by_country'));
             const includeAutoSelect = c.req.query('include_auto_select') !== 'false';
             const enableClashUI = parseBooleanFlag(c.req.query('enable_clash_ui'));
@@ -83,7 +87,6 @@ export function createApp(bindings = {}) {
             const lang = c.get('lang');
 
             const requestedSingboxVersion = c.req.query('singbox_version') || c.req.query('sb_version') || c.req.query('sb_ver');
-            const requestUserAgent = getRequestHeader(c.req, 'User-Agent');
             const singboxConfigVersion = resolveSingboxConfigVersion(requestedSingboxVersion, requestUserAgent);
 
             let baseConfig = singboxConfigVersion === '1.11' ? SING_BOX_CONFIG_V1_11 : SING_BOX_CONFIG;
@@ -101,7 +104,7 @@ export function createApp(bindings = {}) {
                 customRules,
                 baseConfig,
                 lang,
-                ua,
+                requestUserAgent || upstreamUa,
                 groupByCountry,
                 enableClashUI,
                 externalController,
@@ -109,6 +112,7 @@ export function createApp(bindings = {}) {
                 singboxConfigVersion,
                 includeAutoSelect
             );
+            builder.setUpstreamUserAgent(upstreamUa);
             builder.setFilterOptions(extractQueryFilterOptions(c.req));
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
@@ -123,8 +127,9 @@ export function createApp(bindings = {}) {
 
     app.post('/clash/validate', async (c) => {
         try {
-            const { config, mode, dedupe = true, filterInfoNodes = false, exclude = '' } = await c.req.json();
+            const { config, mode, ua, dedupe = true, filterInfoNodes = false, exclude = '' } = await c.req.json();
             const result = await buildClashProfile(config, mode, {
+                userAgent: resolveExplicitUpstreamUa(ua),
                 dedupe: dedupe !== false,
                 filterInfoNodes: Boolean(filterInfoNodes),
                 exclude: typeof exclude === 'string' ? exclude.trim() : ''
@@ -146,7 +151,7 @@ export function createApp(bindings = {}) {
     app.post('/api/preview', async (c) => {
         try {
             const { config, mode = 'custom', ua, dedupe = true, filterInfoNodes = false, exclude = '' } = await c.req.json();
-            const resolvedUa = ua || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
+            const resolvedUa = resolveExplicitUpstreamUa(ua);
             const preview = await buildNodePreview(config, {
                 mode,
                 userAgent: resolvedUa,
@@ -221,9 +226,13 @@ export function createApp(bindings = {}) {
                 return c.text('Missing config parameter', 400);
             }
             const filterOptions = extractQueryFilterOptions(c.req);
+            const upstreamUa = resolveExplicitUpstreamUa(c.req.query('ua'));
             const clashMode = c.req.query('clash_mode') || 'custom';
             if (clashMode !== 'custom' && clashMode !== 'standard') {
-                const result = await buildClashProfile(config, clashMode, filterOptions);
+                const result = await buildClashProfile(config, clashMode, {
+                    ...filterOptions,
+                    userAgent: upstreamUa
+                });
                 return c.text(result.yaml, 200, {
                     'Content-Type': 'text/yaml; charset=utf-8',
                     'X-Xuker-Mode': result.mode,
@@ -234,7 +243,7 @@ export function createApp(bindings = {}) {
 
             const selectedRules = parseSelectedRules(c.req.query('selectedRules'));
             const customRules = parseJsonArray(c.req.query('customRules'));
-            const ua = c.req.query('ua') || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
+            const clientUa = getRequestHeader(c.req, 'User-Agent') || '';
             const groupByCountry = parseBooleanFlag(c.req.query('group_by_country'));
             const includeAutoSelect = c.req.query('include_auto_select') !== 'false';
             const expandProviders = parseBooleanFlag(c.req.query('expand_providers'));
@@ -256,7 +265,7 @@ export function createApp(bindings = {}) {
                 customRules,
                 baseConfig,
                 lang,
-                ua,
+                clientUa,
                 groupByCountry,
                 enableClashUI,
                 externalController,
@@ -264,6 +273,7 @@ export function createApp(bindings = {}) {
                 includeAutoSelect,
                 expandProviders
             );
+            builder.setUpstreamUserAgent(upstreamUa);
             builder.setFilterOptions(filterOptions);
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
@@ -286,7 +296,8 @@ export function createApp(bindings = {}) {
 
             const selectedRules = parseSelectedRules(c.req.query('selectedRules'));
             const customRules = parseJsonArray(c.req.query('customRules'));
-            const ua = c.req.query('ua') || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
+            const clientUa = getRequestHeader(c.req, 'User-Agent') || '';
+            const upstreamUa = resolveExplicitUpstreamUa(c.req.query('ua'));
             const groupByCountry = parseBooleanFlag(c.req.query('group_by_country'));
             const includeAutoSelect = c.req.query('include_auto_select') !== 'false';
             const configId = c.req.query('configId');
@@ -304,10 +315,11 @@ export function createApp(bindings = {}) {
                 customRules,
                 baseConfig,
                 lang,
-                ua,
+                clientUa || upstreamUa,
                 groupByCountry,
                 includeAutoSelect
             );
+            builder.setUpstreamUserAgent(upstreamUa);
             builder.setFilterOptions(extractQueryFilterOptions(c.req));
             builder.setSubscriptionUrl(c.req.url);
             await builder.build();
@@ -371,9 +383,9 @@ export function createApp(bindings = {}) {
             return c.text('Missing config parameter', 400);
         }
 
-        const userAgent = c.req.query('ua') || getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT;
+        const upstreamUa = resolveExplicitUpstreamUa(c.req.query('ua'));
         const filterOptions = extractQueryFilterOptions(c.req);
-        const { uris, subscriptionUserinfo } = await buildMergedUriList(inputString, userAgent, runtime.logger, filterOptions);
+        const { uris, subscriptionUserinfo } = await buildMergedUriList(inputString, upstreamUa, runtime.logger, filterOptions);
 
         const finalString = uris.join('\n');
         if (!finalString) {
@@ -413,6 +425,7 @@ export function createApp(bindings = {}) {
                 const dedupeParam = sp.get('dedupe');
                 // A failed refresh must not replace a working saved subscription.
                 await buildClashProfile(sp.get('config'), clashMode, {
+                    userAgent: resolveExplicitUpstreamUa(sp.get('ua')),
                     dedupe: dedupeParam === null ? true : !(dedupeParam === 'false' || dedupeParam === '0'),
                     filterInfoNodes: sp.get('filter_info_nodes') === 'true',
                     exclude: (sp.get('exclude') || '').trim()
@@ -449,7 +462,10 @@ export function createApp(bindings = {}) {
                 // Dispatch only the stored read-only conversion through the inner app.
                 // Client credentials and query overrides never cross this boundary.
                 const headers = new Headers();
-                headers.set('User-Agent', getRequestHeader(c.req, 'User-Agent') || DEFAULT_USER_AGENT);
+                const clientUa = getRequestHeader(c.req, 'User-Agent');
+                if (clientUa) {
+                    headers.set('User-Agent', clientUa);
+                }
                 return app.fetch(new Request(`${url.origin}/${prefix}${originalParam}`, { headers }), c.env);
             }
             return c.redirect(`${url.origin}/${prefix}${originalParam}`);
