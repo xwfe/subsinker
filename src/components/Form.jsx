@@ -26,6 +26,86 @@ export const Form = (props) => {
   const resolvedAppName = appName || APP_NAME;
   const resolvedSubtitle = subtitle || APP_SUBTITLE[lang] || APP_SUBTITLE['zh-CN'];
 
+  // Reusable per-node multi-format source viewer (NOTE: zero x-cloak so it works safely inside x-for templates!)
+  const renderNodeSourceViewer = (showExpr, containerClass) => (
+    <div x-show={showExpr} class={`space-y-2 text-xs ${containerClass}`}>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+          <i class="fas fa-file-code text-primary-500 text-xs"></i>
+          <span class="font-semibold text-slate-800 dark:text-slate-100 truncate max-w-[240px]" x-text="(inspectedNodeDetail && inspectedNodeDetail.name) || (inspectedNodeSummary && inspectedNodeSummary.name) || '节点源码'"></span>
+          <span
+            class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50"
+            x-text="((inspectedNodeDetail && inspectedNodeDetail.protocol) || (inspectedNodeSummary && inspectedNodeSummary.protocol) || '') + (((inspectedNodeDetail && inspectedNodeDetail.security) && inspectedNodeDetail.security !== 'NONE') ? (' · ' + inspectedNodeDetail.security) : '')"
+          ></span>
+          <span
+            x-show="(inspectedNodeDetail && inspectedNodeDetail.sourceIndex) || (inspectedNodeSummary && inspectedNodeSummary.sourceIndex)"
+            class="text-[11px] font-mono text-slate-400"
+            x-text="'来源 #' + ((inspectedNodeDetail && inspectedNodeDetail.sourceIndex) || (inspectedNodeSummary && inspectedNodeSummary.sourceIndex)) + ((inspectedNodeDetail && inspectedNodeDetail.startLine) ? (' · L' + inspectedNodeDetail.startLine) : '')"
+          ></span>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            x-show="inspectedNodeDetail && inspectedNodeDetail.startLine"
+            x-on:click="jumpToSourceLine(inspectedNodeDetail)"
+            class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+          >
+            定位来源行
+          </button>
+          <button
+            type="button"
+            x-show="!inspectedNodeLoading && !inspectedNodeError && Boolean(getActiveNodeSourceText())"
+            x-on:click="copyActiveNodeSource()"
+            class="px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-primary-600 hover:bg-primary-500 text-white transition-colors flex items-center gap-1"
+          >
+            <i class="fas fa-copy text-[10px]"></i>
+            <span>复制节点源码</span>
+          </button>
+          <button
+            type="button"
+            x-on:click="closeInspectedNode()"
+            class="px-2 py-0.5 rounded-md text-[11px] text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors"
+          >
+            收起
+          </button>
+        </div>
+      </div>
+
+      <div x-show="inspectedNodeLoading" class="py-3 text-center text-slate-500 dark:text-slate-400 font-mono text-[11px]">
+        <i class="fas fa-spinner fa-spin mr-1.5 text-primary-500"></i>
+        <span>正在解析该节点完整源码…</span>
+      </div>
+
+      <div
+        x-show="!inspectedNodeLoading && inspectedNodeError"
+        class="px-3 py-2 rounded-lg bg-red-50/80 dark:bg-red-950/40 border border-red-200/70 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs"
+        x-text="inspectedNodeError"
+      ></div>
+
+      <div x-show="!inspectedNodeLoading && !inspectedNodeError && inspectedNodeDetail" class="space-y-2">
+        <div class="flex flex-wrap items-center gap-1">
+          <template x-for="tab in getAvailableNodeFormatTabs()" x-bind:key="tab.id">
+            <button
+              type="button"
+              x-on:click="inspectedNodeFormat = tab.id"
+              class="px-2 py-0.5 rounded-md text-[11px] font-mono border transition-colors"
+              x-bind:class="inspectedNodeFormat === tab.id
+                ? 'bg-slate-800 text-white border-slate-800 dark:bg-slate-200 dark:text-slate-900 dark:border-slate-200 font-semibold'
+                : 'bg-white dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-primary-400'"
+              x-text="tab.label"
+            ></button>
+          </template>
+        </div>
+
+        <pre
+          class="max-h-56 overflow-auto thin-scroll rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#05080f] p-2.5 font-mono text-[11px] leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-all select-text"
+          x-text="getActiveNodeSourceText()"
+        ></pre>
+      </div>
+    </div>
+  );
+
   const translations = {
     processing: t('processing'),
     convert: t('convert'),
@@ -714,6 +794,7 @@ export const Form = (props) => {
                           <div class="flex flex-wrap items-center gap-1.5">
                             <span class="font-semibold text-slate-800 dark:text-slate-200">节点情况</span>
                             <span class="text-[11px] font-mono text-slate-500 dark:text-slate-400" x-text="'共解析 ' + (src.nodeCount || 0) + ' 个节点' + (src.infoNodeCount > 0 ? ('，其中提示占位 ' + src.infoNodeCount + ' 个') : '')"></span>
+                            <span x-show="getSourceNodes(src).length > 0" class="text-[11px] text-slate-400 dark:text-slate-500">· 点击任意节点可查看源码</span>
                           </div>
                           <div class="flex flex-wrap items-center gap-1">
                             <template x-for="entry in toCountEntries(src.protocolCounts)" x-bind:key="entry.label">
@@ -748,10 +829,21 @@ export const Form = (props) => {
                             </thead>
                             <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono">
                               <template x-for="(sNode, sIdx) in getSourceNodes(src)" x-bind:key="sIdx">
-                                <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                                <tr
+                                  x-on:click="toggleInspectNode(sNode, 'source', sIdx)"
+                                  title="点击查看该节点源码"
+                                  class="cursor-pointer transition-colors"
+                                  x-bind:class="isInspectedNode(sNode, 'source', sIdx)
+                                    ? 'bg-primary-50/80 dark:bg-primary-950/35'
+                                    : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'"
+                                >
                                   <td class="py-1.5 px-2.5 text-slate-400 tabular-nums" x-text="sIdx + 1"></td>
                                   <td class="py-1.5 px-2.5 font-sans font-medium text-slate-800 dark:text-slate-200 max-w-[220px]">
                                     <div class="flex items-center gap-1.5">
+                                      <i
+                                        class="fas fa-code text-[10px] shrink-0 transition-colors"
+                                        x-bind:class="isInspectedNode(sNode, 'source', sIdx) ? 'text-primary-600 dark:text-primary-400' : 'text-slate-300 dark:text-slate-600'"
+                                      ></i>
                                       <span class="truncate" x-text="sNode.name"></span>
                                       <span x-show="sNode.isInfoHint" class="shrink-0 px-1.5 py-0.2 rounded text-[10px] bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300">提示占位</span>
                                       <span
@@ -771,28 +863,44 @@ export const Form = (props) => {
                                   </td>
                                   <td class="py-1.5 px-2.5 text-slate-600 dark:text-slate-400" x-text="sNode.region"></td>
                                   <td class="py-1.5 px-2.5 text-right font-sans">
-                                    <button
-                                      type="button"
-                                      x-show="sNode.removableSingle"
-                                      x-on:click="removeSingleNode(sNode)"
-                                      class="px-2 py-0.5 rounded text-[11px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
-                                    >
-                                      移除该行
-                                    </button>
-                                    <button
-                                      type="button"
-                                      x-show="!sNode.removableSingle"
-                                      x-on:click="excludeSingleNode(sNode)"
-                                      class="px-2 py-0.5 rounded text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50"
-                                    >
-                                      屏蔽节点
-                                    </button>
+                                    <div class="inline-flex items-center justify-end gap-1">
+                                      <button
+                                        type="button"
+                                        {...{ 'x-on:click.stop': "toggleInspectNode(sNode, 'source', sIdx)" }}
+                                        class="px-2 py-0.5 rounded text-[11px] transition-colors"
+                                        x-bind:class="isInspectedNode(sNode, 'source', sIdx)
+                                          ? 'bg-primary-600 text-white font-medium'
+                                          : 'text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/50'"
+                                        x-text="isInspectedNode(sNode, 'source', sIdx) ? '收起源码' : '源码'"
+                                      ></button>
+                                      <button
+                                        type="button"
+                                        x-show="sNode.removableSingle"
+                                        {...{ 'x-on:click.stop': 'removeSingleNode(sNode)' }}
+                                        class="px-2 py-0.5 rounded text-[11px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
+                                      >
+                                        移除该行
+                                      </button>
+                                      <button
+                                        type="button"
+                                        x-show="!sNode.removableSingle"
+                                        {...{ 'x-on:click.stop': 'excludeSingleNode(sNode)' }}
+                                        class="px-2 py-0.5 rounded text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                                      >
+                                        屏蔽节点
+                                      </button>
+                                    </div>
                                   </td>
                                 </tr>
                               </template>
                             </tbody>
                           </table>
                         </div>
+
+                        {renderNodeSourceViewer(
+                          "inspectedNodeContext === 'source' && inspectedNodeSourceIndex === src.index && Boolean(inspectedNodeKey)",
+                          'rounded-xl border border-primary-200/80 dark:border-primary-800/70 p-3 bg-slate-50/80 dark:bg-[#070b12]'
+                        )}
                       </div>
 
                       {/* Section 2: Per-Source Independent Policy Editor (Scoped strictly to this source) */}
@@ -1033,10 +1141,21 @@ export const Form = (props) => {
                   </thead>
                   <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono">
                     <template x-for="(node, nIdx) in getFilteredPreviewNodes()" x-bind:key="nIdx">
-                      <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                      <tr
+                        x-on:click="toggleInspectNode(node, 'global', nIdx)"
+                        title="点击查看该节点源码"
+                        class="cursor-pointer transition-colors"
+                        x-bind:class="isInspectedNode(node, 'global', nIdx)
+                          ? 'bg-primary-50/80 dark:bg-primary-950/35'
+                          : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'"
+                      >
                         <td class="py-1.5 px-3 text-slate-400 tabular-nums" x-text="nIdx + 1"></td>
                         <td class="py-1.5 px-3 font-sans font-medium text-slate-800 dark:text-slate-200 max-w-[220px]">
                           <div class="flex items-center gap-1.5">
+                            <i
+                              class="fas fa-code text-[10px] shrink-0 transition-colors"
+                              x-bind:class="isInspectedNode(node, 'global', nIdx) ? 'text-primary-600 dark:text-primary-400' : 'text-slate-300 dark:text-slate-600'"
+                            ></i>
                             <span class="truncate" x-text="node.name"></span>
                             <span x-show="node.isInfoHint" class="shrink-0 px-1.5 py-0.5 rounded text-[10px] bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300">提示占位</span>
                             <span
@@ -1061,18 +1180,28 @@ export const Form = (props) => {
                         <td class="py-1.5 px-3 text-slate-600 dark:text-slate-400" x-text="node.region"></td>
                         <td class="py-1.5 px-3 text-slate-500 dark:text-slate-400 text-[11px]" x-text="node.sourceIndex ? ('#' + node.sourceIndex) : '-'"></td>
                         <td class="py-1.5 px-3 text-right font-sans">
-                          <button
-                            type="button"
-                            x-show="node.removableSingle"
-                            x-on:click="removeSingleNode(node)"
-                            class="px-2 py-0.5 rounded text-[11px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
-                          >
-                            移除该行
-                          </button>
-                          <div x-show="!node.removableSingle" class="inline-flex items-center gap-1">
+                          <div class="inline-flex items-center justify-end gap-1">
                             <button
                               type="button"
-                              x-on:click="excludeSingleNode(node)"
+                              {...{ 'x-on:click.stop': "toggleInspectNode(node, 'global', nIdx)" }}
+                              class="px-2 py-0.5 rounded text-[11px] transition-colors"
+                              x-bind:class="isInspectedNode(node, 'global', nIdx)
+                                ? 'bg-primary-600 text-white font-medium'
+                                : 'text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/50'"
+                              x-text="isInspectedNode(node, 'global', nIdx) ? '收起源码' : '源码'"
+                            ></button>
+                            <button
+                              type="button"
+                              x-show="node.removableSingle"
+                              {...{ 'x-on:click.stop': 'removeSingleNode(node)' }}
+                              class="px-2 py-0.5 rounded text-[11px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
+                            >
+                              移除该行
+                            </button>
+                            <button
+                              type="button"
+                              x-show="!node.removableSingle"
+                              {...{ 'x-on:click.stop': 'excludeSingleNode(node)' }}
                               class="px-2 py-0.5 rounded text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
                               title="将该远程订阅内的节点加入动态屏蔽名单"
                             >
@@ -1080,8 +1209,8 @@ export const Form = (props) => {
                             </button>
                             <button
                               type="button"
-                              x-show="node.sourceIndex"
-                              x-on:click="openInspectSourceByIndex(node.sourceIndex)"
+                              x-show="!node.removableSingle && node.sourceIndex"
+                              {...{ 'x-on:click.stop': 'openInspectSourceByIndex(node.sourceIndex)' }}
                               class="px-1.5 py-0.5 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
                             >
                               查看源
@@ -1093,6 +1222,10 @@ export const Form = (props) => {
                   </tbody>
                 </table>
               </div>
+              {renderNodeSourceViewer(
+                "inspectedNodeContext === 'global' && Boolean(inspectedNodeKey)",
+                'border-t border-slate-200/80 dark:border-slate-800 p-3 bg-slate-50/70 dark:bg-[#080d17]'
+              )}
             </div>
           </div>
         </section>

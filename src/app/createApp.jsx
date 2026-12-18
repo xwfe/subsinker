@@ -16,7 +16,7 @@ import { ShortLinkService } from '../services/shortLinkService.js';
 import { ConfigStorageService } from '../services/configStorageService.js';
 import { SnapshotHistoryService } from '../services/snapshotHistoryService.js';
 import { ServiceError, MissingDependencyError } from '../services/errors.js';
-import { buildMergedUriList, buildNodePreview } from '../services/nodePreviewService.js';
+import { buildMergedUriList, buildNodePreview, resolveNodeSourceDetail } from '../services/nodePreviewService.js';
 import { normalizeRuntime } from '../runtime/runtimeConfig.js';
 import { withPrivateAccess } from './privateAccess.js';
 import { buildClashProfile } from '../profiles/inlineClash.js';
@@ -160,6 +160,24 @@ export function createApp(bindings = {}) {
                 exclude: typeof exclude === 'string' ? exclude.trim() : ''
             });
             return c.json(preview);
+        } catch (error) {
+            if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
+            return handleError(c, error, runtime.logger);
+        }
+    });
+
+    app.post('/api/preview/node-source', async (c) => {
+        try {
+            const { config, mode = 'custom', ua, sourceIndex = 0, nodeName = '', nodeOrdinal = -1 } = await c.req.json();
+            const resolvedUa = resolveExplicitUpstreamUa(ua);
+            const detail = await resolveNodeSourceDetail(config, {
+                mode,
+                userAgent: resolvedUa,
+                sourceIndex,
+                nodeName,
+                nodeOrdinal
+            });
+            return c.json(detail);
         } catch (error) {
             if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
             return handleError(c, error, runtime.logger);

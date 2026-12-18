@@ -1138,6 +1138,15 @@ export const formLogicFn = (t) => {
             nodeSearchQuery: '',
             selectedSourceFilter: 0,
             inspectedSourceIndex: 0,
+            inspectedNodeKey: '',
+            inspectedNodeContext: '',
+            inspectedNodeSourceIndex: 0,
+            inspectedNodeSummary: null,
+            inspectedNodeLoading: false,
+            inspectedNodeError: '',
+            inspectedNodeDetail: null,
+            inspectedNodeFormat: 'raw',
+            nodeSourceCache: {},
             _suppressPreviewClear: false,
             generatedLinks: null,
             shortenedLinks: null,
@@ -1227,6 +1236,7 @@ export const formLogicFn = (t) => {
 
                 this.$watch('input', val => {
                     this.validationMessage = '';
+                    this.nodeSourceCache = {};
                     localStorage.setItem('inputTextarea', val);
                     if (this._restoringSnapshot) {
                         this.nodeDelayMap = {};
@@ -1246,6 +1256,7 @@ export const formLogicFn = (t) => {
                 this.$watch('clashMode', val => {
                     localStorage.setItem('clashMode', val);
                     this.validationMessage = '';
+                    this.nodeSourceCache = {};
                     this.markSnapshotDirty();
                     this.markLinksStale();
                     const hasPassthroughSource = (this.previewData?.sources || []).some(
@@ -1261,7 +1272,7 @@ export const formLogicFn = (t) => {
                 this.$watch('enableClashUI', val => { localStorage.setItem('enableClashUI', val); this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('externalController', val => { localStorage.setItem('externalController', val); this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('externalUiDownloadUrl', val => { localStorage.setItem('externalUiDownloadUrl', val); this.markSnapshotDirty(); this.markLinksStale(); });
-                this.$watch('customUA', val => { localStorage.setItem('userAgent', val); this.markSnapshotDirty(); this.markLinksStale(); this.markPreviewStale(); });
+                this.$watch('customUA', val => { this.nodeSourceCache = {}; localStorage.setItem('userAgent', val); this.markSnapshotDirty(); this.markLinksStale(); this.markPreviewStale(); });
                 this.$watch('configEditor', val => {
                     localStorage.setItem('configEditor', val);
                     this.resetConfigValidation();
@@ -1693,12 +1704,16 @@ export const formLogicFn = (t) => {
                     }
                     this.previewData = await response.json();
                     this.previewStale = false;
+                    this.nodeSourceCache = {};
                     this.outputTab = 'preview';
                     if (!preserveTableState) {
                         this.nodeSearchQuery = '';
                         this.selectedSourceFilter = 0;
                         this.inspectedSourceIndex = 0;
+                        this.closeInspectedNode();
                         this.scrollToOutput('node-preview-panel');
+                    } else if (this.inspectedNodeKey) {
+                        this.closeInspectedNode();
                     }
                     // Simple node previews are recorded strictly on this device (localStorage), never synced to backend KV.
                     this.recordLocalPreviewSnapshot(this.previewData);
@@ -1721,6 +1736,8 @@ export const formLogicFn = (t) => {
                 this.nodeSearchQuery = '';
                 this.selectedSourceFilter = 0;
                 this.inspectedSourceIndex = 0;
+                this.nodeSourceCache = {};
+                this.closeInspectedNode();
                 this.previewClashConfigOpen = false;
             },
 
@@ -1735,12 +1752,148 @@ export const formLogicFn = (t) => {
                 return Object.entries(countsObj).map(([label, count]) => ({ label, count }));
             },
 
+            getNodeInspectKey(node, context = 'global', fallbackOrdinal = -1) {
+                if (!node) return '';
+                const sIdx = Number(node.sourceIndex) || 0;
+                const nOrd = typeof node.sourceNodeIndex === 'number' ? node.sourceNodeIndex : fallbackOrdinal;
+                return `${context}:${sIdx}:${nOrd}:${node.name || ''}`;
+            },
+
+            isInspectedNode(node, context = 'global', fallbackOrdinal = -1) {
+                if (!this.inspectedNodeKey || !node) return false;
+                return this.inspectedNodeKey === this.getNodeInspectKey(node, context, fallbackOrdinal);
+            },
+
+            closeInspectedNode() {
+                this.inspectedNodeKey = '';
+                this.inspectedNodeContext = '';
+                this.inspectedNodeSourceIndex = 0;
+                this.inspectedNodeSummary = null;
+                this.inspectedNodeDetail = null;
+                this.inspectedNodeError = '';
+                this.inspectedNodeLoading = false;
+            },
+
+            async toggleInspectNode(node, context = 'global', fallbackOrdinal = -1) {
+                if (!node) return;
+                const key = this.getNodeInspectKey(node, context, fallbackOrdinal);
+                if (this.inspectedNodeKey === key) {
+                    this.closeInspectedNode();
+                    return;
+                }
+
+                const sIdx = Number(node.sourceIndex) || 0;
+                const nOrd = typeof node.sourceNodeIndex === 'number' ? node.sourceNodeIndex : fallbackOrdinal;
+                const cacheKey = `${sIdx}:${nOrd}:${node.name || ''}`;
+
+                this.inspectedNodeKey = key;
+                this.inspectedNodeContext = context;
+                this.inspectedNodeSourceIndex = sIdx;
+                this.inspectedNodeSummary = node;
+                this.inspectedNodeError = '';
+
+                const chooseBestTab = (detail) => {
+                    const fmts = detail?.formats || {};
+                    const current = this.inspectedNodeFormat || 'raw';
+                    if (fmts[current]) return current;
+                    for (const candidate of ['raw', 'clash', 'singbox', 'uri', 'surge']) {
+                        if (fmts[candidate]) return candidate;
+                    }
+                    return 'raw';
+                };
+
+                if (this.nodeSourceCache && this.nodeSourceCache[cacheKey]) {
+                    const cached = this.nodeSourceCache[cacheKey];
+                    this.inspectedNodeDetail = cached;
+                    this.inspectedNodeFormat = chooseBestTab(cached);
+                    this.inspectedNodeLoading = false;
+                    return;
+                }
+
+                this.inspectedNodeLoading = true;
+                this.inspectedNodeDetail = null;
+                try {
+                    const response = await fetch('/api/preview/node-source', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            config: this.input,
+                            mode: this.clashMode,
+                            ua: this.customUA,
+                            sourceIndex: sIdx,
+                            nodeName: node.name || '',
+                            nodeOrdinal: nOrd
+                        })
+                    });
+                    if (response.status === 401) {
+                        this.notify('登录会话已过期，正在返回登录页…', 'error');
+                        if (typeof window !== 'undefined' && window.location?.reload) {
+                            setTimeout(() => window.location.reload(), 600);
+                        }
+                        return;
+                    }
+                    if (!response.ok) {
+                        throw new Error(await response.text());
+                    }
+                    const detail = await response.json();
+                    if (this.inspectedNodeKey !== key) return;
+                    if (!this.nodeSourceCache) this.nodeSourceCache = {};
+                    this.nodeSourceCache[cacheKey] = detail;
+                    this.inspectedNodeDetail = detail;
+                    this.inspectedNodeFormat = chooseBestTab(detail);
+                } catch (error) {
+                    if (this.inspectedNodeKey !== key) return;
+                    this.inspectedNodeError = error?.message || '读取节点源码失败';
+                } finally {
+                    if (this.inspectedNodeKey === key) {
+                        this.inspectedNodeLoading = false;
+                    }
+                }
+            },
+
+            getAvailableNodeFormatTabs() {
+                const fmts = this.inspectedNodeDetail?.formats || {};
+                const tabs = [];
+                if (fmts.raw) {
+                    tabs.push({ id: 'raw', label: this.inspectedNodeDetail?.rawFormatLabel || '原始源码' });
+                }
+                if (fmts.clash) {
+                    tabs.push({ id: 'clash', label: 'Clash YAML' });
+                }
+                if (fmts.singbox) {
+                    tabs.push({ id: 'singbox', label: 'Sing-Box JSON' });
+                }
+                if (fmts.uri) {
+                    tabs.push({ id: 'uri', label: '分享链接 URI' });
+                }
+                if (fmts.surge) {
+                    tabs.push({ id: 'surge', label: 'Surge' });
+                }
+                return tabs;
+            },
+
+            getActiveNodeSourceText() {
+                const fmts = this.inspectedNodeDetail?.formats || {};
+                return fmts[this.inspectedNodeFormat] || fmts.raw || fmts.clash || fmts.uri || fmts.singbox || '';
+            },
+
+            copyActiveNodeSource() {
+                const text = this.getActiveNodeSourceText();
+                if (!text || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
+                const nodeTitle = this.inspectedNodeDetail?.name || this.inspectedNodeSummary?.name || '节点';
+                navigator.clipboard.writeText(text).then(() => {
+                    this.notify(`已复制节点「${nodeTitle}」的源码`, 'success');
+                }).catch(() => {});
+            },
+
             toggleInspectSource(src) {
                 if (!src || !src.index) return;
                 const nextIndex = this.inspectedSourceIndex === src.index ? 0 : src.index;
                 this.inspectedSourceIndex = nextIndex;
                 if (nextIndex !== 0) {
                     this.loadSourcePolicyDraft(src);
+                } else if (this.inspectedNodeContext === 'source' && this.inspectedNodeSourceIndex === src.index) {
+                    this.closeInspectedNode();
                 }
             },
 
@@ -2521,6 +2674,8 @@ export const formLogicFn = (t) => {
                 this.nodeSearchQuery = '';
                 this.selectedSourceFilter = 0;
                 this.inspectedSourceIndex = 0;
+                this.nodeSourceCache = {};
+                this.closeInspectedNode();
                 this.nodeDelayMap = {};
                 this.validationMessage = '';
                 this.activeSnapshot = null;

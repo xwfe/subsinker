@@ -381,6 +381,11 @@ describe('Three-layer decoupled fetch architecture & per-source directives', () 
         expect(html).toContain('四端分流规则与底包定制');
         expect(html).not.toContain('placeholder="curl/7.74.0"');
 
+        // Per-node click-to-view source code UI in both per-source table and global node list
+        expect(html).toContain('toggleInspectNode(sNode,');
+        expect(html).toContain('toggleInspectNode(node,');
+        expect(html).toContain('copyActiveNodeSource()');
+
         // Guard against Alpine v3 template hazards: zero x-cloak inside <template x-for>
         const templateBlocks = html.split('<template x-for=').slice(1);
         expect(templateBlocks.length).toBeGreaterThan(0);
@@ -393,6 +398,106 @@ describe('Three-layer decoupled fetch architecture & per-source directives', () 
         const serializedLogic = formLogicFn.toString();
         expect(serializedLogic).toContain('upsertLineDirectivesLocal');
         expect(serializedLogic).toContain('applySourcePolicy');
+        expect(serializedLogic).toContain('toggleInspectNode');
         expect(serializedLogic).not.toContain('__name(');
+    });
+
+    it('resolves multi-format node source on POST /api/preview/node-source, enforces private auth, and avoids re-fetching sibling remote URLs', async () => {
+        const fetchedHosts = [];
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+            const req = decodeFetchInput(input, init);
+            const host = new URL(req.url).hostname;
+            fetchedHosts.push(host);
+            if (host === 'm1.tohno-0.top') {
+                return new Response(SAMPLE_CLASH_SUB_A, { status: 200 });
+            }
+            if (host === 'sub-beta.tohno-0.top') {
+                return new Response(SAMPLE_CLASH_SUB_B, { status: 200 });
+            }
+            return new Response('Not Found', { status: 404 });
+        });
+
+        const urlA = buildUrl('https', 'm1.tohno-0.top', '/oosaka/3a07636af2c3e5d605af0abc8b02c6d8');
+        const urlB = buildUrl('https', 'sub-beta.tohno-0.top', '/api/v1/sub');
+        const manualVless = buildUrl('vless', '11111111-2222-3333-4444-555555555555@jp.tohno-node.net:443', '?security=tls&sni=jp.tohno-node.net#🇯🇵 手工直连 01');
+        const config = [
+            `${urlA} # @prefix="[专线] " @exclude="测试"`,
+            urlB,
+            manualVless
+        ].join('\n');
+
+        // 1. Private mode enforces 401 on unauthenticated POST /api/preview/node-source
+        const password = 'test-admin-secret-password';
+        const privateApp = createApp({
+            config: { privateMode: true, adminPassword: password }
+        });
+        const unauthRes = await privateApp.request(appUrl('/api/preview/node-source'), {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Origin: buildUrl('https', 'c.xdw.cc.cd', '')
+            },
+            body: JSON.stringify({ config, sourceIndex: 1, nodeName: '[专线] 🇯🇵 大阪 IEPL 01', nodeOrdinal: 0 })
+        });
+        expect(unauthRes.status).toBe(401);
+        expect(fetchedHosts).toHaveLength(0);
+
+        // 2. Authenticated call inspects Source #1 directly WITHOUT fetching Source #2 (`sub-beta.tohno-0.top`)
+        const authedRes = await privateApp.request(appUrl('/api/preview/node-source'), {
+            method: 'POST',
+            headers: {
+                Authorization: `Basic ${btoa(`admin:${password}`)}`,
+                'Content-Type': 'application/json',
+                Origin: buildUrl('https', 'c.xdw.cc.cd', '')
+            },
+            body: JSON.stringify({
+                config,
+                mode: 'custom',
+                sourceIndex: 1,
+                nodeName: '[专线] 🇯🇵 大阪 IEPL 01',
+                nodeOrdinal: 0
+            })
+        });
+        expect(authedRes.status).toBe(200);
+        expect(fetchedHosts).toEqual(['m1.tohno-0.top']);
+
+        const detail = await authedRes.json();
+        expect(detail.name).toBe('[专线] 🇯🇵 大阪 IEPL 01');
+        expect(detail.protocol).toBe('Trojan');
+        expect(detail.sourceIndex).toBe(1);
+        expect(detail.formats.raw).toContain('secret-password-a');
+        expect(detail.formats.raw).toContain('jp1.tohno-node.net');
+        const parsedClashList = yaml.load(detail.formats.clash);
+        expect(parsedClashList[0].name).toBe('[专线] 🇯🇵 大阪 IEPL 01');
+        expect(detail.formats.singbox).toContain('"type": "trojan"');
+        expect(detail.formats.uri).toContain('trojan://');
+        expect(detail.formats.surge).toContain('[专线] 🇯🇵 大阪 IEPL 01 = trojan, jp1.tohno-node.net, 443');
+
+        // 3. Inspecting local manual VLESS URI (Source #3) triggers zero network fetches
+        fetchedHosts.length = 0;
+        const localRes = await privateApp.request(appUrl('/api/preview/node-source'), {
+            method: 'POST',
+            headers: {
+                Authorization: `Basic ${btoa(`admin:${password}`)}`,
+                'Content-Type': 'application/json',
+                Origin: buildUrl('https', 'c.xdw.cc.cd', '')
+            },
+            body: JSON.stringify({
+                config,
+                mode: 'custom',
+                sourceIndex: 3,
+                nodeName: '🇯🇵 手工直连 01',
+                nodeOrdinal: 0
+            })
+        });
+        expect(localRes.status).toBe(200);
+        expect(fetchedHosts).toHaveLength(0);
+        const localDetail = await localRes.json();
+        expect(localDetail.startLine).toBe(3);
+        expect(localDetail.formats.raw).toBe(manualVless);
+        expect(localDetail.formats.clash).toContain('type: vless');
+        expect(localDetail.formats.singbox).toContain('"uuid": "11111111-2222-3333-4444-555555555555"');
+        // VLESS is unsupported in Surge -> surge format omitted cleanly rather than returning `# ... Unsupported`
+        expect(localDetail.formats.surge).toBe('');
     });
 });

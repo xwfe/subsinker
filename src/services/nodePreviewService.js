@@ -1,3 +1,4 @@
+import yaml from 'js-yaml';
 import { splitMixedInput, parseLocalSegment } from '../parsers/mixedInputParser.js';
 import { ProxyParser } from '../parsers/ProxyParser.js';
 import { fetchSubscriptionWithFormat, isSafeRemoteSubscriptionUrl } from '../parsers/subscription/httpSubscriptionFetcher.js';
@@ -6,6 +7,10 @@ import { proxyToUri } from '../parsers/proxyToUri.js';
 import { decodeBase64, parseCountryFromNodeName } from '../utils.js';
 import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
 import { inspectInlineSources } from '../profiles/inlineClash.js';
+import { ClashConfigBuilder } from '../builders/ClashConfigBuilder.js';
+import { SingboxConfigBuilder } from '../builders/SingboxConfigBuilder.js';
+import { SurgeConfigBuilder } from '../builders/SurgeConfigBuilder.js';
+import { ServiceError } from './errors.js';
 import {
     DEFAULT_UPSTREAM_USER_AGENT,
     applyPerSourceTransforms,
@@ -79,6 +84,9 @@ function summarizeNodeSafe(proxy, originMeta = null) {
         summary.startLine = originMeta.startLine;
         summary.endLine = originMeta.endLine;
         summary.removableSingle = Boolean(originMeta.singleNode);
+        if (typeof originMeta.sourceNodeIndex === 'number') {
+            summary.sourceNodeIndex = originMeta.sourceNodeIndex;
+        }
     }
     return summary;
 }
@@ -102,13 +110,18 @@ function finalizeSourceReport({
     const regionCounts = {};
     let infoNodeCount = 0;
 
-    const summarizedNodes = validList.map((p) => {
-        const meta = (originMap && originMap.get(p)) || {
+    const summarizedNodes = validList.map((p, idxInSource) => {
+        const existingMeta = originMap && originMap.get(p);
+        if (existingMeta && existingMeta.sourceNodeIndex === undefined) {
+            existingMeta.sourceNodeIndex = idxInSource;
+        }
+        const meta = existingMeta || {
             sourceIndex: index,
             sourceKind: kind,
             startLine,
             endLine,
-            singleNode: singleNodeFallback
+            singleNode: singleNodeFallback,
+            sourceNodeIndex: idxInSource
         };
         const item = summarizeNodeSafe(p, meta);
         if (item.isInfoHint) infoNodeCount += 1;
@@ -631,4 +644,380 @@ export async function buildNodePreview(inputString, {
         warnings,
         mode: mode === 'standard' ? 'standard' : 'custom'
     };
+}
+
+function pruneUndefinedDeep(val) {
+    if (Array.isArray(val)) {
+        return val
+            .filter(item => item !== undefined)
+            .map(item => pruneUndefinedDeep(item));
+    }
+    if (val && typeof val === 'object') {
+        const out = {};
+        for (const [k, v] of Object.entries(val)) {
+            if (v !== undefined) {
+                out[k] = pruneUndefinedDeep(v);
+            }
+        }
+        return out;
+    }
+    return val;
+}
+
+function tryExtractRawEntriesMap(rawContent, isLocalEditor = false) {
+    const byName = new Map();
+    const ordered = [];
+    const text = String(rawContent || '').trim();
+    if (!text) return { label: isLocalEditor ? '编辑器原始源码' : '上游原始源码', byName, ordered };
+
+    const stripped = stripCommentsPreservingLines(text).trim();
+
+    // 1. Try JSON / JSONC (Sing-Box outbounds or single inline JSON proxy)
+    if (stripped.startsWith('{') || stripped.startsWith('[')) {
+        try {
+            const jsonDoc = JSON.parse(stripped);
+            if (jsonDoc && typeof jsonDoc === 'object' && Array.isArray(jsonDoc.outbounds)) {
+                for (const ob of jsonDoc.outbounds) {
+                    if (!ob || typeof ob !== 'object' || !ob.type) continue;
+                    if (['direct', 'block', 'dns', 'selector', 'urltest'].includes(String(ob.type).toLowerCase())) continue;
+                    const itemName = String(ob.tag || ob.name || '').trim();
+                    const entry = {
+                        rawText: JSON.stringify(pruneUndefinedDeep(ob), null, 2),
+                        clashObj: null
+                    };
+                    ordered.push(entry);
+                    if (itemName && !byName.has(itemName)) byName.set(itemName, entry);
+                }
+                if (ordered.length > 0) {
+                    return { label: isLocalEditor ? '编辑器原始 JSON' : '上游原始 JSON', byName, ordered };
+                }
+            }
+        } catch {
+            // Fall through to YAML / line scan
+        }
+    }
+
+    // 2. Try YAML (Clash `proxies:` doc or YAML proxy list `- name: ...`)
+    try {
+        const yamlDoc = yaml.load(stripped);
+        const rawList = Array.isArray(yamlDoc)
+            ? yamlDoc
+            : (yamlDoc && typeof yamlDoc === 'object' && Array.isArray(yamlDoc.proxies) ? yamlDoc.proxies : null);
+        if (Array.isArray(rawList) && rawList.length > 0) {
+            for (const item of rawList) {
+                if (!item || typeof item !== 'object' || !item.type) continue;
+                const cleanObj = pruneUndefinedDeep(item);
+                const itemName = String(cleanObj.name || cleanObj.tag || '').trim();
+                const entry = {
+                    rawText: yaml.dump([cleanObj], { lineWidth: -1, noRefs: true }).trim(),
+                    clashObj: cleanObj.name ? cleanObj : null
+                };
+                ordered.push(entry);
+                if (itemName && !byName.has(itemName)) byName.set(itemName, entry);
+            }
+            if (ordered.length > 0) {
+                return { label: isLocalEditor ? '编辑器原始 YAML' : '上游原始 YAML', byName, ordered };
+            }
+        }
+    } catch {
+        // Fall through to Base64 / line-level URI & Surge extraction
+    }
+
+    // 3. Try Base64 decode if single compact base64 block without `://`
+    let candidateLinesText = text;
+    let decodedFromBase64 = false;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//im.test(stripped) && !stripped.includes('=')) {
+        try {
+            const compact = stripped.replace(/\s+/g, '');
+            if (compact.length >= 16 && /^[A-Za-z0-9+/=_-]+$/.test(compact)) {
+                const normalizedB64 = compact.replace(/-/g, '+').replace(/_/g, '/');
+                const padded = normalizedB64 + '='.repeat((4 - (normalizedB64.length % 4)) % 4);
+                const decoded = decodeBase64(padded);
+                if (decoded && (decoded.includes('://') || decoded.includes('='))) {
+                    candidateLinesText = decoded;
+                    decodedFromBase64 = true;
+                }
+            }
+        } catch {
+            // Keep original text
+        }
+    }
+
+    const subSegs = splitMixedInput(candidateLinesText);
+    for (const s of subSegs) {
+        if (s.kind === 'remote') continue;
+        const snippet = String(s.raw || '').trim();
+        if (!snippet) continue;
+        const entry = { rawText: snippet, clashObj: null };
+        ordered.push(entry);
+        if (s.kind === 'uri') {
+            const hashIdx = snippet.indexOf('#');
+            if (hashIdx > 0 && hashIdx < snippet.length - 1) {
+                try {
+                    const decodedTag = decodeURIComponent(snippet.slice(hashIdx + 1).trim());
+                    if (decodedTag && !byName.has(decodedTag)) byName.set(decodedTag, entry);
+                } catch {
+                    const rawTag = snippet.slice(hashIdx + 1).trim();
+                    if (rawTag && !byName.has(rawTag)) byName.set(rawTag, entry);
+                }
+            }
+        } else if (s.kind === 'surgeLine') {
+            const eqIdx = snippet.indexOf('=');
+            if (eqIdx > 0) {
+                const surgeTag = snippet.slice(0, eqIdx).trim();
+                if (surgeTag && !byName.has(surgeTag)) byName.set(surgeTag, entry);
+            }
+        }
+    }
+
+    const label = decodedFromBase64
+        ? 'Base64 解码原始节点'
+        : (isLocalEditor ? '编辑器原始源码' : '上游原始节点');
+    return { label, byName, ordered };
+}
+
+/**
+ * Inspect and format the multi-format source code of a single clicked node in `节点体检`.
+ * Targets `sourceIndex` directly first so sibling remote subscriptions are not re-fetched.
+ */
+export async function resolveNodeSourceDetail(inputString, {
+    mode = 'custom',
+    userAgent,
+    sourceIndex = 0,
+    nodeName = '',
+    nodeOrdinal = -1
+} = {}) {
+    const trimmed = (inputString || '').trim();
+    const activeTrimmed = stripCommentsPreservingLines(inputString || '').trim();
+    if (!trimmed || !activeTrimmed) {
+        throw new ServiceError('输入内容为空，无法读取节点源码', 400);
+    }
+
+    const targetName = String(nodeName || '').trim();
+    const targetSourceIdx = Number(sourceIndex) || 0;
+    const targetOrdinal = Number.isInteger(Number(nodeOrdinal)) ? Number(nodeOrdinal) : -1;
+
+    const globalUpstreamUa = resolveUpstreamUserAgent({
+        explicitUa: userAgent,
+        fallbackUa: DEFAULT_UPSTREAM_USER_AGENT
+    });
+
+    const segments = splitMixedInput(inputString);
+    if (segments.length === 0) {
+        throw new ServiceError('未识别到有效输入源', 404);
+    }
+
+    const rawInputLines = String(inputString).split(/\r?\n/);
+    const candidateIndices = [];
+    if (targetSourceIdx >= 1 && targetSourceIdx <= segments.length) {
+        candidateIndices.push(targetSourceIdx - 1);
+    }
+    for (let i = 0; i < segments.length; i++) {
+        if (i !== targetSourceIdx - 1) candidateIndices.push(i);
+    }
+
+    const clashConverter = new ClashConfigBuilder('', [], [], {}, 'zh-CN');
+    const singboxConverter = new SingboxConfigBuilder('', [], [], {}, 'zh-CN');
+    const surgeConverter = new SurgeConfigBuilder('', [], [], {}, 'zh-CN');
+
+    const buildDetailPayload = ({ proxy, rawEntry, rawLabel, seg, segIdx1 }) => {
+        const finalName = String(proxy.tag || proxy.name || targetName || '未命名节点').trim();
+        const summary = summarizeNodeSafe(proxy);
+        const normalizedForBuilders = proxy.tag ? { ...proxy, tag: finalName } : { ...proxy, name: finalName, tag: finalName };
+
+        let clashYaml = '';
+        try {
+            let clashObj = null;
+            if (rawEntry?.clashObj) {
+                clashObj = { ...pruneUndefinedDeep(rawEntry.clashObj), name: finalName };
+            } else if (!proxy.tag && proxy.name && proxy.type) {
+                clashObj = { ...pruneUndefinedDeep(proxy), name: finalName };
+            } else {
+                const converted = clashConverter.convertProxy(normalizedForBuilders);
+                if (converted) clashObj = pruneUndefinedDeep(converted);
+            }
+            if (clashObj) {
+                clashYaml = yaml.dump([clashObj], { lineWidth: -1, noRefs: true }).trim();
+            }
+        } catch {
+            clashYaml = '';
+        }
+
+        let singboxJson = '';
+        try {
+            if (proxy.tag || proxy.server_port !== undefined) {
+                const sbObj = singboxConverter.convertProxy(normalizedForBuilders);
+                if (sbObj) {
+                    singboxJson = JSON.stringify(pruneUndefinedDeep(sbObj), null, 2);
+                }
+            }
+        } catch {
+            singboxJson = '';
+        }
+
+        let shareUri = '';
+        try {
+            if (proxy.tag || proxy.server_port !== undefined) {
+                shareUri = proxyToUri(normalizedForBuilders) || '';
+            }
+        } catch {
+            shareUri = '';
+        }
+
+        let surgeLine = '';
+        try {
+            if (proxy.tag || proxy.server_port !== undefined) {
+                const rawSurge = surgeConverter.convertProxy(normalizedForBuilders);
+                if (typeof rawSurge === 'string' && rawSurge.trim() && !rawSurge.trim().startsWith('#')) {
+                    surgeLine = rawSurge.trim();
+                }
+            }
+        } catch {
+            surgeLine = '';
+        }
+
+        const fallbackEditorSlice = seg.kind !== 'remote'
+            ? rawInputLines.slice(Math.max(0, (seg.startLine || 1) - 1), Math.max(seg.startLine || 1, seg.endLine || 1)).join('\n').trim()
+            : '';
+
+        const rawText = (rawEntry?.rawText && rawEntry.rawText.trim())
+            || fallbackEditorSlice
+            || clashYaml
+            || shareUri
+            || singboxJson;
+
+        return {
+            name: finalName,
+            protocol: summary.protocol,
+            region: summary.region,
+            transport: summary.transport,
+            security: summary.security,
+            sourceIndex: segIdx1,
+            sourceKind: seg.kind,
+            sourceKindLabel: SOURCE_KIND_LABELS[seg.kind] || '输入源',
+            startLine: seg.startLine,
+            endLine: seg.endLine,
+            rawFormatLabel: rawLabel || (seg.kind === 'remote' ? '上游原始节点' : '编辑器原始源码'),
+            formats: {
+                raw: rawText,
+                clash: clashYaml,
+                singbox: singboxJson,
+                uri: shareUri,
+                surge: surgeLine
+            }
+        };
+    };
+
+    for (const segZeroIdx of candidateIndices) {
+        const seg = segments[segZeroIdx];
+        const segIdx1 = segZeroIdx + 1;
+        const segDirectives = seg.directives || null;
+        const sourceUa = resolveUpstreamUserAgent({
+            sourceDirectives: segDirectives,
+            explicitUa: globalUpstreamUa,
+            fallbackUa: DEFAULT_UPSTREAM_USER_AGENT
+        });
+
+        let rawSourceContent = '';
+        let segCandidates = [];
+
+        if (seg.kind === 'remote') {
+            if (!isSafeRemoteSubscriptionUrl(seg.raw)) continue;
+            const fetchOpts = { returnError: true };
+            if (segDirectives?.headers && Object.keys(segDirectives.headers).length > 0) {
+                fetchOpts.headers = segDirectives.headers;
+            }
+            if (segDirectives?.redirect === 'manual') {
+                fetchOpts.redirect = 'manual';
+            }
+            const fetched = await fetchSubscriptionWithFormat(seg.raw, sourceUa, fetchOpts);
+            if (!fetched || fetched.errorReason || !fetched.content) continue;
+            rawSourceContent = fetched.content;
+
+            const parsed = parseSubscriptionContent(rawSourceContent);
+            if (parsed && typeof parsed === 'object' && Array.isArray(parsed.proxies)) {
+                segCandidates.push(...parsed.proxies);
+            } else {
+                for (const rSeg of splitMixedInput(rawSourceContent)) {
+                    if (rSeg.kind === 'remote') continue;
+                    const localRes = await parseLocalSegment(rSeg, sourceUa);
+                    segCandidates.push(...localRes.proxies);
+                }
+            }
+        } else {
+            rawSourceContent = rawInputLines
+                .slice(Math.max(0, (seg.startLine || 1) - 1), Math.max(seg.startLine || 1, seg.endLine || 1))
+                .join('\n');
+            const { proxies } = await parseLocalSegment(seg, sourceUa);
+            segCandidates.push(...proxies);
+        }
+
+        const rawMapInfo = tryExtractRawEntriesMap(rawSourceContent, seg.kind !== 'remote');
+        const validRaw = segCandidates.filter(isValidProxyNode);
+
+        // Attach pre-rename raw entry reference before per-source @prefix/@suffix mutates clones
+        const rawRefSymbol = Symbol('rawEntryRef');
+        const taggedValidRaw = validRaw.map((p, idx) => {
+            const origName = String(p.tag || p.name || '').trim();
+            const rawEntry = (origName && rawMapInfo.byName.get(origName)) || rawMapInfo.ordered[idx] || null;
+            return { ...p, [rawRefSymbol]: rawEntry };
+        });
+
+        const { proxies: transformedProxies } = applyPerSourceTransforms(taggedValidRaw, segDirectives);
+
+        let matched = null;
+        if (targetOrdinal >= 0 && targetOrdinal < transformedProxies.length) {
+            const candidateAtOrd = transformedProxies[targetOrdinal];
+            const candName = String(candidateAtOrd.tag || candidateAtOrd.name || '').trim();
+            if (!targetName || candName === targetName) {
+                matched = candidateAtOrd;
+            }
+        }
+        if (!matched && targetName) {
+            matched = transformedProxies.find(p => String(p.tag || p.name || '').trim() === targetName) || null;
+        }
+        if (!matched && !targetName && targetOrdinal >= 0 && transformedProxies[targetOrdinal]) {
+            matched = transformedProxies[targetOrdinal];
+        }
+
+        if (matched) {
+            return buildDetailPayload({
+                proxy: matched,
+                rawEntry: matched[rawRefSymbol] || null,
+                rawLabel: rawMapInfo.label,
+                seg,
+                segIdx1
+            });
+        }
+    }
+
+    // Fallback for Mihomo-native inline proxies (e.g. mieru/ssh in inline mode)
+    if (mode === 'inline' || mode === 'smart') {
+        const inlineRes = await inspectInlineSources(inputString, {
+            dedupe: false,
+            filterInfoNodes: false,
+            userAgent: globalUpstreamUa
+        });
+        const targetGroup = (inlineRes.results || []).find(r => !targetSourceIdx || r.index === targetSourceIdx);
+        const pool = targetGroup ? (targetGroup.proxies || []) : (inlineRes.proxies || []);
+        const foundInline = (targetOrdinal >= 0 && pool[targetOrdinal] && (!targetName || pool[targetOrdinal].name === targetName))
+            ? pool[targetOrdinal]
+            : pool.find(p => p.name === targetName);
+        if (foundInline) {
+            const segIdx1 = targetGroup?.index || targetSourceIdx || 1;
+            const seg = segments[segIdx1 - 1] || { kind: 'raw', startLine: 1, endLine: 1 };
+            return buildDetailPayload({
+                proxy: foundInline,
+                rawEntry: {
+                    rawText: yaml.dump([pruneUndefinedDeep(foundInline)], { lineWidth: -1, noRefs: true }).trim(),
+                    clashObj: foundInline
+                },
+                rawLabel: seg.kind === 'remote' ? '上游原始 YAML' : '编辑器原始 YAML',
+                seg,
+                segIdx1
+            });
+        }
+    }
+
+    throw new ServiceError(`未找到节点「${targetName || `#${targetOrdinal + 1}`}」的源码（可能输入已变更，请重新点击节点体检）`, 404);
 }
