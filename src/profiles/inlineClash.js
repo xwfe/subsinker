@@ -24,6 +24,7 @@ import {
     isValidProxyNode
 } from '../builders/helpers/proxyHelpers.js';
 import { InvalidConfigError, ServiceError } from '../services/errors.js';
+import { aggregateSubscriptionUserinfos } from '../utils/subscriptionUserinfo.js';
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_SOURCES = 24;
@@ -166,7 +167,8 @@ async function readSource(value, { userAgent = DEFAULT_UPSTREAM_USER_AGENT, dire
             lastError = new ServiceError('上游返回 HTML 拦截页', 502);
             continue;
         }
-        const okResult = { text: decoded, effectiveUa: candidateUa };
+        const subscriptionUserinfo = response.headers?.get?.('subscription-userinfo') || undefined;
+        const okResult = { text: decoded, effectiveUa: candidateUa, subscriptionUserinfo };
         if ((allowMockCache || !isMockFetch) && decoded.length <= 1536 * 1024) {
             if (inlineSourceCache.size >= INLINE_CACHE_MAX) {
                 const oldest = inlineSourceCache.keys().next().value;
@@ -537,10 +539,12 @@ async function runInlineCollection(input, {
             try {
                 let text = seg.raw;
                 let effectiveUa = configuredUa;
+                let subscriptionUserinfo;
                 if (remote) {
                     const fetched = await readSource(seg.raw, { userAgent, directives });
                     text = fetched.text;
                     effectiveUa = fetched.effectiveUa;
+                    subscriptionUserinfo = fetched.subscriptionUserinfo;
                 }
                 const { proxies: normalizedProxies, strippedGroupDialers } = await normalizeSource(text);
                 const { proxies } = applyPerSourceTransforms(normalizedProxies, directives, {
@@ -552,13 +556,15 @@ async function runInlineCollection(input, {
                 if (!proxies.length) {
                     throw new ServiceError('单源过滤后无剩余节点', 422);
                 }
+                const attachedCrossDialer = typeof directives?.dialer === 'string' ? directives.dialer.trim() : '';
                 for (const p of proxies) {
                     originMap.set(p, {
                         sourceIndex: index,
                         sourceKind: remote ? 'remote' : seg.kind,
                         startLine: seg.startLine,
                         endLine: seg.endLine,
-                        singleNode: !remote && proxies.length === 1
+                        singleNode: !remote && proxies.length === 1,
+                        crossDialer: attachedCrossDialer && p['dialer-proxy'] === attachedCrossDialer ? attachedCrossDialer : ''
                     });
                 }
                 const warning = strippedGroupDialers > 0
@@ -573,6 +579,7 @@ async function runInlineCollection(input, {
                     proxies,
                     directives,
                     effectiveUa,
+                    subscriptionUserinfo,
                     warning
                 };
             } catch (error) {
@@ -613,8 +620,25 @@ async function runInlineCollection(input, {
     }
 
     const { batches, dedupedCount } = deduplicateInlineBatches(filteredBatches, { enabled: dedupe !== false });
-    const proxies = disambiguateCrossSourceNames(batches);
+    let proxies = disambiguateCrossSourceNames(batches);
     const warnings = results.flatMap(result => result.warning ? [result.warning] : []);
+
+    // Guard cross-source `@dialer=...` nodes: if the upstream front relay source went offline or was
+    // filtered out, skip affected `@dialer`-chained nodes rather than leaking direct traffic or crashing.
+    const mergedNameSet = new Set(proxies.map(p => p.name));
+    let skippedMissingCrossRelay = 0;
+    proxies = proxies.filter((p) => {
+        const meta = originMap.get(p);
+        if (meta?.crossDialer && p['dialer-proxy'] === meta.crossDialer && !mergedNameSet.has(meta.crossDialer)) {
+            skippedMissingCrossRelay += 1;
+            return false;
+        }
+        return true;
+    });
+    if (skippedMissingCrossRelay > 0) {
+        warnings.push(`已跳过 ${skippedMissingCrossRelay} 个前置中转节点未就绪的跨源链式节点（防止直连泄露）。`);
+    }
+
     if (filteredInfoCount > 0) {
         warnings.push(`已动态过滤 ${filteredInfoCount} 个套餐到期/流量提示占位节点。`);
     }
@@ -628,13 +652,16 @@ async function runInlineCollection(input, {
         throw new ServiceError('没有可用节点，未生成替代配置。请检查订阅或节点来源。', 422);
     }
     if (proxies.length > MAX_NODES) throw new InvalidConfigError('合并后的节点数量超过 4000。');
-    return { proxies, warnings, dedupedCount, filteredInfoCount, excludedCount, results, originMap };
+    const aggregatedUserinfo = aggregateSubscriptionUserinfos(
+        results.map(r => r.subscriptionUserinfo).filter(Boolean)
+    )?.header;
+    return { proxies, warnings, dedupedCount, filteredInfoCount, excludedCount, subscriptionUserinfo: aggregatedUserinfo, results, originMap };
 }
 
 export async function collectInlineProxies(input, options = {}) {
-    const { proxies, warnings, dedupedCount, filteredInfoCount, excludedCount } =
+    const { proxies, warnings, dedupedCount, filteredInfoCount, excludedCount, subscriptionUserinfo } =
         await runInlineCollection(input, { allowEmpty: false, ...options });
-    return { proxies, warnings, dedupedCount, filteredInfoCount, excludedCount };
+    return { proxies, warnings, dedupedCount, filteredInfoCount, excludedCount, subscriptionUserinfo };
 }
 
 export async function inspectInlineSources(input, options = {}) {
@@ -645,7 +672,7 @@ export async function buildClashProfile(input, mode = 'inline', options = {}) {
     if (!['inline', 'smart'].includes(mode)) {
         throw new InvalidConfigError('未知的 Clash 生成模式。');
     }
-    const { proxies, warnings, dedupedCount, filteredInfoCount, excludedCount } =
+    const { proxies, warnings, dedupedCount, filteredInfoCount, excludedCount, subscriptionUserinfo } =
         await collectInlineProxies(input, options);
     const proxyNames = proxies.map(p => p.name);
     const config = {
@@ -670,6 +697,7 @@ export async function buildClashProfile(input, mode = 'inline', options = {}) {
         filteredInfoCount,
         excludedCount,
         yaml: comment + notices + yaml.dump(config, { noRefs: true, lineWidth: -1 }),
+        ...(subscriptionUserinfo ? { subscriptionUserinfo } : {}),
         mode: 'inline',
         nodeCount: proxies.length
     };

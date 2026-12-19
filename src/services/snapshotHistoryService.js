@@ -29,6 +29,8 @@ function sanitizeConfigSnapshot(rawConfig = {}) {
         dedupeNodes: rawConfig.dedupeNodes !== false,
         filterInfoNodes: Boolean(rawConfig.filterInfoNodes),
         excludeNodes: typeof rawConfig.excludeNodes === 'string' ? rawConfig.excludeNodes : '',
+        rulesetMirror: typeof rawConfig.rulesetMirror === 'string' && rawConfig.rulesetMirror ? rawConfig.rulesetMirror : 'gh-proxy',
+        clientOnlyShortLink: Boolean(rawConfig.clientOnlyShortLink),
         selectedRules: Array.isArray(rawConfig.selectedRules) ? rawConfig.selectedRules.map(String) : [],
         selectedPredefinedRule: typeof rawConfig.selectedPredefinedRule === 'string' ? rawConfig.selectedPredefinedRule : 'balanced',
         customRules: Array.isArray(rawConfig.customRules) ? rawConfig.customRules : [],
@@ -55,11 +57,13 @@ function buildEffectiveLinkDescriptor(input, config, linkTargets) {
         clashMode: config.clashMode,
         dedupeNodes: config.dedupeNodes,
         filterInfoNodes: config.filterInfoNodes,
-        excludeNodes: String(config.excludeNodes || '').replace(/\r\n/g, '\n').trim()
+        excludeNodes: String(config.excludeNodes || '').replace(/\r\n/g, '\n').trim(),
+        ...(config.clientOnlyShortLink ? { clientOnlyShortLink: true } : {})
     };
     if (config.clashMode !== 'inline') {
         return JSON.stringify({
             ...base,
+            ...(config.rulesetMirror && config.rulesetMirror !== 'gh-proxy' ? { rulesetMirror: config.rulesetMirror } : {}),
             selectedRules: [...(config.selectedRules || [])].sort(),
             selectedPredefinedRule: config.selectedPredefinedRule,
             customRules: config.customRules || [],

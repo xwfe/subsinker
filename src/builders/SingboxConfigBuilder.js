@@ -101,6 +101,13 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
         // `udp` is Clash-only. Top-level `network` in sing-box is a TCP/UDP allowlist
         // (NetworkList in option/types.go); a stray "tcp" silently disables UDP for
         // every group that selects this node — including DNS hijack and fakeip.
+        if (sanitized['dialer-proxy'] && !sanitized.detour) {
+            sanitized.detour = sanitized['dialer-proxy'];
+        }
+        delete sanitized['dialer-proxy'];
+        if (sanitized.detour && sanitized.detour === sanitized.tag) {
+            delete sanitized.detour;
+        }
         delete sanitized.udp;
         delete sanitized.network;
 
@@ -520,7 +527,7 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
 
     formatConfig() {
         const rules = generateRules(this.selectedRules, this.customRules);
-        const { site_rule_sets, ip_rule_sets } = generateRuleSets(this.selectedRules, this.customRules);
+        const { site_rule_sets, ip_rule_sets } = generateRuleSets(this.selectedRules, this.customRules, this.rulesetMirror);
 
         // Upstream configs can define route options without supplying any rules.
         this.config.route ??= {};
@@ -545,7 +552,32 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
             delete outbound.providers;
         });
 
-        // Validate outbounds: fill empty urltest groups with all proxies
+        // Drop chained proxy outbounds whose detour target was filtered out or unsupported in sing-box
+        let prunedChain = true;
+        while (prunedChain) {
+            prunedChain = false;
+            const validDetourTargets = new Set(
+                (this.config.outbounds || []).map(o => o?.tag).filter(Boolean)
+            );
+            const droppedChainedTags = new Set();
+            this.config.outbounds = (this.config.outbounds || []).filter(o => {
+                if (o?.server !== undefined && o?.detour && !validDetourTargets.has(o.detour)) {
+                    droppedChainedTags.add(o.tag);
+                    prunedChain = true;
+                    return false;
+                }
+                return true;
+            });
+            if (droppedChainedTags.size > 0) {
+                this.config.outbounds.forEach(o => {
+                    if (Array.isArray(o?.outbounds)) {
+                        o.outbounds = o.outbounds.filter(t => !droppedChainedTags.has(t));
+                    }
+                });
+            }
+        }
+
+        // Validate outbounds: fill empty urltest groups with all proxies and prune empty groups
         this.validateOutbounds();
         this.sanitizeLegacySpecialOutbounds();
 

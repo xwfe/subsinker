@@ -1,6 +1,6 @@
 import { BaseConfigBuilder } from './BaseConfigBuilder.js';
 import { groupProxiesByCountry } from '../utils.js';
-import { SURGE_CONFIG, SURGE_SITE_RULE_SET_BASEURL, SURGE_IP_RULE_SET_BASEURL, generateRules, getOutbounds, PREDEFINED_RULE_SETS, DIRECT_DEFAULT_RULES } from '../config/index.js';
+import { SURGE_CONFIG, resolveRuleSetBaseUrls, generateRules, getOutbounds, PREDEFINED_RULE_SETS, DIRECT_DEFAULT_RULES } from '../config/index.js';
 import { addProxyWithDedup } from './helpers/proxyHelpers.js';
 import { buildSelectorMembers, buildNodeSelectMembers, buildCustomRuleMembers, uniqueNames } from './helpers/groupBuilder.js';
 
@@ -165,7 +165,15 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
                 }
                 break;
             default:
+                this.skippedUnsupportedProtocols = this.skippedUnsupportedProtocols || [];
+                this.skippedUnsupportedProtocols.push(`${proxy.tag} (${proxy.type})`);
                 surgeProxy = `# ${proxy.tag} - Unsupported proxy type: ${proxy.type}`;
+        }
+        if (typeof surgeProxy === 'string' && !surgeProxy.trimStart().startsWith('#')) {
+            const dialer = String(proxy?.['dialer-proxy'] || proxy?.detour || '').trim();
+            if (dialer && dialer !== proxy.tag) {
+                surgeProxy += `, underlying-proxy=${dialer}`;
+            }
         }
         return surgeProxy;
     }
@@ -409,6 +417,66 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
         this.manualGroupName = manualGroupName;
     }
 
+    pruneUnavailableChainedProxies() {
+        if (!Array.isArray(this.config.proxies) || this.config.proxies.length === 0) return;
+
+        const staticGroupNames = new Set(['DIRECT', 'REJECT']);
+        const outbounds = this.getOutboundsList() || [];
+        outbounds.forEach((outbound) => {
+            const name = this.t(`outboundNames.${outbound}`);
+            if (name) staticGroupNames.add(String(name).trim());
+        });
+        ['Node Select', 'Auto Select', 'Fall Back', 'Manual Switch'].forEach((key) => {
+            const name = this.t(`outboundNames.${key}`);
+            if (name) staticGroupNames.add(String(name).trim());
+        });
+        if (this.groupByCountry) {
+            const countryGroups = groupProxiesByCountry(this.getValidProxies(), {
+                getName: (proxy) => this.getProxyName(proxy)
+            });
+            Object.values(countryGroups).forEach(({ emoji, name }) => {
+                if (name) staticGroupNames.add(`${emoji} ${name}`.trim());
+            });
+        }
+        if (Array.isArray(this.customRules)) {
+            this.customRules.forEach((rule) => {
+                if (rule?.name) staticGroupNames.add(String(rule.name).trim());
+            });
+        }
+        for (const group of (this.config['proxy-groups'] || [])) {
+            const gName = this.getGroupName(group);
+            if (gName) staticGroupNames.add(gName.trim());
+        }
+        for (const group of (this.pendingUserProxyGroups || [])) {
+            if (group?.name) staticGroupNames.add(String(group.name).trim());
+        }
+
+        let changed = true;
+        while (changed) {
+            changed = false;
+            const validNames = new Set(staticGroupNames);
+            for (const pName of this.getProxyList()) {
+                if (pName) validNames.add(pName.trim());
+            }
+            this.config.proxies = this.config.proxies.map((line) => {
+                if (typeof line !== 'string' || line.trimStart().startsWith('#')) return line;
+                const m = line.match(/,\s*underlying-proxy=([^,\r\n]+)/);
+                const target = m ? m[1].trim() : '';
+                if (target && !validNames.has(target)) {
+                    changed = true;
+                    const pName = this.getProxyName(line);
+                    return `# ${pName}: Surge 未启用前置代理「${target}」，已安全跳过该链式节点`;
+                }
+                return line;
+            });
+        }
+    }
+
+    addSelectors() {
+        this.pruneUnavailableChainedProxies();
+        super.addSelectors();
+    }
+
     formatConfig() {
         const rules = generateRules(this.selectedRules, this.customRules);
         let finalConfig = [];
@@ -434,6 +502,9 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
 
         finalConfig.push('\n[Proxy]');
         finalConfig.push('DIRECT = direct');
+        if (Array.isArray(this.skippedUnsupportedProtocols) && this.skippedUnsupportedProtocols.length > 0) {
+            finalConfig.push(`# Xuker 客户端兼容保护：已自动跳过 ${this.skippedUnsupportedProtocols.length} 个 Surge 不支持的协议节点`);
+        }
         if (this.config.proxies) {
             finalConfig.push(...this.config.proxies);
         }
@@ -488,15 +559,16 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
             });
         });
 
+        const { surgeSite: surgeSiteBaseUrl, surgeIp: surgeIpBaseUrl } = resolveRuleSetBaseUrls(this.rulesetMirror);
         rules.filter(rule => rule.site_rules[0] !== '').map(rule => {
             rule.site_rules.forEach(site => {
-                finalConfig.push(`RULE-SET,${SURGE_SITE_RULE_SET_BASEURL}${site}.conf,${this.t('outboundNames.' + rule.outbound)}`);
+                finalConfig.push(`RULE-SET,${surgeSiteBaseUrl}${site}.conf,${this.t('outboundNames.' + rule.outbound)}`);
             });
         });
 
         rules.filter(rule => rule.ip_rules[0] !== '').map(rule => {
             rule.ip_rules.forEach(ip => {
-                finalConfig.push(`RULE-SET,${SURGE_IP_RULE_SET_BASEURL}${ip}.txt,${this.t('outboundNames.' + rule.outbound)},no-resolve`);
+                finalConfig.push(`RULE-SET,${surgeIpBaseUrl}${ip}.txt,${this.t('outboundNames.' + rule.outbound)},no-resolve`);
             });
         });
 

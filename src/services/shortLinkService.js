@@ -43,7 +43,7 @@ export class ShortLinkService {
         return this.kv;
     }
 
-    async createShortLink(queryString, providedCode) {
+    async createShortLink(queryString, providedCode, options = {}) {
         const kv = this.ensureKv();
         const ttl = this.options.shortLinkTtlSeconds;
         const putOptions = ttl ? { expirationTtl: ttl } : undefined;
@@ -51,6 +51,11 @@ export class ShortLinkService {
         const reverseKey = canonical
             ? `${SHORTLINK_HASH_INDEX_PREFIX}${await computeQueryHash(canonical)}`
             : '';
+
+        const revokeCode = typeof options?.revokeCode === 'string' ? options.revokeCode.trim() : '';
+        if (revokeCode && revokeCode !== providedCode) {
+            await this.revokeShortCode(revokeCode);
+        }
 
         if (providedCode) {
             const existingPayload = await kv.get(providedCode);
@@ -82,8 +87,8 @@ export class ShortLinkService {
             return providedCode;
         }
 
-        // Reuse existing random short code when the exact same subscription link was already generated.
-        if (reverseKey) {
+        // Reuse existing random short code unless an explicit credential rotation was requested.
+        if (reverseKey && !options?.forceRotate) {
             const existingCode = await kv.get(reverseKey);
             if (existingCode && /^[A-Za-z0-9_-]{24,128}$/.test(existingCode)) {
                 const storedQuery = await kv.get(existingCode);
@@ -106,6 +111,25 @@ export class ShortLinkService {
             await kv.put(reverseKey, shortCode, putOptions);
         }
         return shortCode;
+    }
+
+    async revokeShortCode(code) {
+        const kv = this.ensureKv();
+        const trimmed = typeof code === 'string' ? code.trim() : '';
+        if (!trimmed || typeof kv.delete !== 'function') return false;
+        const existingPayload = await kv.get(trimmed);
+        if (existingPayload) {
+            const oldCanonical = canonicalizeQueryString(existingPayload);
+            if (oldCanonical) {
+                const oldReverseKey = `${SHORTLINK_HASH_INDEX_PREFIX}${await computeQueryHash(oldCanonical)}`;
+                const indexed = await kv.get(oldReverseKey);
+                if (indexed === trimmed) {
+                    await kv.delete(oldReverseKey);
+                }
+            }
+        }
+        await kv.delete(trimmed);
+        return Boolean(existingPayload);
     }
 
     async resolveShortCode(code) {

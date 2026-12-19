@@ -119,10 +119,11 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
                 if (directives.exclude) {
                     entry['exclude-filter'] = directives.exclude;
                 }
-                if (directives.prefix || directives.suffix) {
+                if (directives.prefix || directives.suffix || directives.dialer) {
                     entry.override = {
                         ...(directives.prefix ? { 'additional-prefix': directives.prefix } : {}),
-                        ...(directives.suffix ? { 'additional-suffix': directives.suffix } : {})
+                        ...(directives.suffix ? { 'additional-suffix': directives.suffix } : {}),
+                        ...(directives.dialer ? { 'dialer-proxy': directives.dialer } : {})
                     };
                 }
             }
@@ -165,6 +166,16 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
     }
 
     convertProxy(proxy) {
+        const converted = this.convertProxyCore(proxy);
+        if (!converted || typeof converted !== 'object') return converted;
+        const dialer = String(proxy?.['dialer-proxy'] || proxy?.detour || converted['dialer-proxy'] || '').trim();
+        if (dialer && dialer !== converted.name) {
+            converted['dialer-proxy'] = dialer;
+        }
+        return converted;
+    }
+
+    convertProxyCore(proxy) {
         switch (proxy.type) {
             case 'shadowsocks':
                 return {
@@ -799,7 +810,7 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
     formatConfig() {
         const rules = this.generateRules();
         const useMrs = supportsMrsFormat(this.userAgent);
-        const { site_rule_providers, ip_rule_providers } = generateClashRuleSets(this.selectedRules, this.customRules, useMrs);
+        const { site_rule_providers, ip_rule_providers } = generateClashRuleSets(this.selectedRules, this.customRules, useMrs, this.rulesetMirror);
         this.config['rule-providers'] = {
             ...site_rule_providers,
             ...ip_rule_providers

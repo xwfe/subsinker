@@ -532,7 +532,7 @@ export function withPrivateAccess(app, config) {
         if (!config.adminPassword) return c.text('管理员密码尚未配置。', 503);
 
         const readOnly = ['GET', 'HEAD'].includes(c.req.method);
-        const subscription = /^\/[bcxs]\/[A-Za-z0-9_-]{24,128}$/.test(c.req.path);
+        const subscription = /^\/[abcxs]\/[A-Za-z0-9_-]{24,128}$/.test(c.req.path);
         if (readOnly && (subscription || c.req.path === '/favicon.ico' || c.req.path === '/assets/xuker-editor.js')) return next();
 
         const reqUrl = new URL(c.req.url);

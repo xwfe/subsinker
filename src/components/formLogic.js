@@ -885,7 +885,52 @@ export const formLogicFn = (t) => {
             const n = Number(bytes) || 0;
             if (n < 1024) return `${n} B`;
             if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-            return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+            if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+            if (n < 1024 * 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+            return `${(n / (1024 * 1024 * 1024 * 1024)).toFixed(2)} TB`;
+        };
+
+        const aggregateTrafficSummaryLocal = (sourcesList) => {
+            const infos = (Array.isArray(sourcesList) ? sourcesList : []).map(s => s?.userinfo).filter(Boolean);
+            if (!infos.length) return null;
+            let totalUpload = 0;
+            let totalDownload = 0;
+            let totalQuota = 0;
+            let quotaSourceCount = 0;
+            let unlimitedSourceCount = 0;
+            const expires = [];
+            for (const info of infos) {
+                totalUpload += Number(info.upload) || 0;
+                totalDownload += Number(info.download) || 0;
+                if ((Number(info.total) || 0) > 0) {
+                    totalQuota += Number(info.total);
+                    quotaSourceCount += 1;
+                } else if (info.hasUnlimitedTotal) {
+                    unlimitedSourceCount += 1;
+                }
+                if (info.expire && Number(info.expire) > 946684800) {
+                    expires.push(Math.floor(Number(info.expire)));
+                }
+            }
+            let chosenExpire = null;
+            if (expires.length > 0) {
+                const nowSec = Math.floor(Date.now() / 1000);
+                const upcoming = expires.filter(ts => ts >= nowSec).sort((a, b) => a - b);
+                chosenExpire = upcoming.length > 0 ? upcoming[0] : expires.sort((a, b) => a - b)[0];
+            }
+            const used = totalUpload + totalDownload;
+            return {
+                sourceCount: infos.length,
+                quotaSourceCount,
+                unlimitedSourceCount,
+                upload: totalUpload,
+                download: totalDownload,
+                used,
+                total: totalQuota,
+                remaining: totalQuota > 0 ? Math.max(0, totalQuota - used) : null,
+                usageRatio: totalQuota > 0 ? Math.min(1, Math.max(0, used / totalQuota)) : null,
+                expire: chosenExpire
+            };
         };
 
         const RECOGNIZED_SOURCE_DIRECTIVE_KEYS = new Set([
@@ -894,6 +939,8 @@ export const formLogicFn = (t) => {
             'prefix', 'suffix',
             'include', 'filter',
             'exclude', 'exclude-filter', 'exclude_filter',
+            'dialer', 'dialer-proxy', 'dialer_proxy', 'relay', 'detour',
+            'dialer-copy', 'dialer_copy', 'relay-copy', 'relay_copy',
             'redirect', 'follow-redirect', 'follow_redirect',
             'passthrough', 'mode',
             'header', 'headers'
@@ -906,6 +953,8 @@ export const formLogicFn = (t) => {
             suffix: '',
             include: '',
             exclude: '',
+            dialer: '',
+            dialerCopy: false,
             redirect: false,
             passthrough: false
         });
@@ -1009,6 +1058,11 @@ export const formLogicFn = (t) => {
                     else if (key === 'suffix') parsed.suffix = val;
                     else if (key === 'include' || key === 'filter') parsed.include = val.trim();
                     else if (key === 'exclude' || key === 'exclude-filter' || key === 'exclude_filter') parsed.exclude = val.trim();
+                    else if (key === 'dialer' || key === 'dialer-proxy' || key === 'dialer_proxy' || key === 'relay' || key === 'detour') parsed.dialer = val.trim();
+                    else if (key === 'dialer-copy' || key === 'dialer_copy' || key === 'relay-copy' || key === 'relay_copy') {
+                        const norm = val.trim().toLowerCase();
+                        parsed.dialerCopy = !hasVal || norm === 'true' || norm === '1' || norm === 'yes' || norm === 'copy';
+                    }
                     else if (key === 'redirect' || key === 'follow-redirect' || key === 'follow_redirect') {
                         const norm = val.trim().toLowerCase();
                         parsed.redirect = !hasVal || norm === 'follow' || norm === 'true' || norm === '1' || norm === 'yes';
@@ -1075,6 +1129,10 @@ export const formLogicFn = (t) => {
             if (draft?.suffix) parts.push(`@suffix=${formatDirectiveVal(draft.suffix)}`);
             if (draft?.include && draft.include.trim()) parts.push(`@include=${formatDirectiveVal(draft.include.trim())}`);
             if (draft?.exclude && draft.exclude.trim()) parts.push(`@exclude=${formatDirectiveVal(draft.exclude.trim())}`);
+            if (draft?.dialer && draft.dialer.trim()) {
+                parts.push(`@dialer=${formatDirectiveVal(draft.dialer.trim())}`);
+                if (draft?.dialerCopy) parts.push('@dialer-copy');
+            }
             if (draft?.redirect) parts.push('@redirect=follow');
             if (draft?.passthrough) parts.push('@passthrough=provider');
             if (!clearHeaders && preservedHeadersRaw) parts.push(`@headers=${preservedHeadersRaw}`);
@@ -1302,34 +1360,80 @@ export const formLogicFn = (t) => {
                 const srcRegionCounts = {};
                 let infoNodeCount = 0;
 
-                const transformedNodes = working.map((nd, idxInSrc) => {
+                const targetDialer = src.canRecomputeTransformsLocally ? String(dir.dialer || '').trim() : '';
+                const wantDialerCopy = Boolean(src.canRecomputeTransformsLocally && targetDialer && dir.dialerCopy);
+
+                const buildTransformedNodeItem = (nd, finalName, idxInSrc, explicitDialer = '') => {
+                    const effectiveDialer = explicitDialer || (src.canRecomputeTransformsLocally ? '' : (nd.dialerProxy || nd.nodePayload?.dialerProxy || ''));
+                    let nextSurge = nd.nodePayload?.surgeLine ? renameSurgeLineLocal(nd.nodePayload.surgeLine, finalName) : '';
+                    if (nextSurge && !nextSurge.trimStart().startsWith('#')) {
+                        nextSurge = nextSurge.replace(/,\s*underlying-proxy=[^,\r\n]+/g, '');
+                        if (effectiveDialer && effectiveDialer !== finalName) {
+                            nextSurge += `, underlying-proxy=${effectiveDialer}`;
+                        }
+                    }
+                    let nextClash = nd.nodePayload?.clashObj ? { ...nd.nodePayload.clashObj, name: finalName } : null;
+                    if (nextClash) {
+                        if (effectiveDialer && effectiveDialer !== finalName) nextClash['dialer-proxy'] = effectiveDialer;
+                        else if (src.canRecomputeTransformsLocally && !nd.nodePayload?.origDialer) delete nextClash['dialer-proxy'];
+                    }
+                    let nextSingbox = nd.nodePayload?.singboxObj ? { ...nd.nodePayload.singboxObj, tag: finalName } : null;
+                    if (nextSingbox) {
+                        if (effectiveDialer && effectiveDialer !== finalName) nextSingbox.detour = effectiveDialer;
+                        else if (src.canRecomputeTransformsLocally && !nd.nodePayload?.origDialer) delete nextSingbox.detour;
+                    }
+                    const origDialer = String(nd.nodePayload?.origDialer || '');
+                    let nextFp = nd.nodePayload?.fingerprint || '';
+                    if (nextFp) {
+                        const baseFp = origDialer && nextFp.endsWith(`|${origDialer}`)
+                            ? nextFp.slice(0, -(origDialer.length + 1))
+                            : (nextFp.endsWith('|') ? nextFp.slice(0, -1) : nextFp);
+                        nextFp = `${baseFp}|${effectiveDialer || ''}`;
+                    }
+                    const nextPayload = nd.nodePayload
+                        ? {
+                            ...nd.nodePayload,
+                            fingerprint: nextFp,
+                            dialerProxy: effectiveDialer || nd.nodePayload.dialerProxy || '',
+                            shareUri: nd.nodePayload.shareUri ? renameShareUriFragmentLocal(nd.nodePayload.shareUri, finalName) : '',
+                            surgeLine: nextSurge,
+                            clashObj: nextClash,
+                            singboxObj: nextSingbox
+                        }
+                        : null;
+                    const item = {
+                        ...nd,
+                        name: finalName,
+                        ...(effectiveDialer ? { dialerProxy: effectiveDialer } : { dialerProxy: undefined }),
+                        sourceIndex: src.index,
+                        sourceNodeIndex: idxInSrc,
+                        nodePayload: nextPayload
+                    };
+                    if (!effectiveDialer) delete item.dialerProxy;
+                    if (item.isInfoHint) infoNodeCount += 1;
+                    srcProtocolCounts[item.protocol] = (srcProtocolCounts[item.protocol] || 0) + 1;
+                    srcRegionCounts[item.region] = (srcRegionCounts[item.region] || 0) + 1;
+                    return item;
+                };
+
+                const transformedNodes = [];
+                for (const nd of working) {
                     const rawBase = src.canRecomputeTransformsLocally ? (nd.baseName || nd.name) : nd.name;
                     let finalName = rawBase;
                     if (src.canRecomputeTransformsLocally) {
                         if (prefix && !finalName.startsWith(prefix)) finalName = `${prefix}${finalName}`;
                         if (suffix && !finalName.endsWith(suffix)) finalName = `${finalName}${suffix}`;
                     }
-                    const nextPayload = nd.nodePayload
-                        ? {
-                            ...nd.nodePayload,
-                            shareUri: nd.nodePayload.shareUri ? renameShareUriFragmentLocal(nd.nodePayload.shareUri, finalName) : '',
-                            surgeLine: nd.nodePayload.surgeLine ? renameSurgeLineLocal(nd.nodePayload.surgeLine, finalName) : '',
-                            clashObj: nd.nodePayload.clashObj ? { ...nd.nodePayload.clashObj, name: finalName } : null,
-                            singboxObj: nd.nodePayload.singboxObj ? { ...nd.nodePayload.singboxObj, tag: finalName } : null
+                    if (wantDialerCopy) {
+                        transformedNodes.push(buildTransformedNodeItem(nd, finalName, transformedNodes.length, ''));
+                        if (finalName !== targetDialer) {
+                            transformedNodes.push(buildTransformedNodeItem(nd, `${finalName} [链式]`, transformedNodes.length, targetDialer));
                         }
-                        : null;
-                    const item = {
-                        ...nd,
-                        name: finalName,
-                        sourceIndex: src.index,
-                        sourceNodeIndex: idxInSrc,
-                        nodePayload: nextPayload
-                    };
-                    if (item.isInfoHint) infoNodeCount += 1;
-                    srcProtocolCounts[item.protocol] = (srcProtocolCounts[item.protocol] || 0) + 1;
-                    srcRegionCounts[item.region] = (srcRegionCounts[item.region] || 0) + 1;
-                    return item;
-                });
+                    } else {
+                        const inPlaceDialer = (targetDialer && finalName !== targetDialer) ? targetDialer : '';
+                        transformedNodes.push(buildTransformedNodeItem(nd, finalName, transformedNodes.length, inPlaceDialer));
+                    }
+                }
 
                 let finalStatus = 'ok';
                 let finalReason = '';
@@ -1428,6 +1532,7 @@ export const formLogicFn = (t) => {
                 regionCounts[nd.region] = (regionCounts[nd.region] || 0) + 1;
             }
 
+            const trafficSummary = aggregateTrafficSummaryLocal(nextSources);
             return {
                 nodeCount: allNodes.length,
                 dedupedCount,
@@ -1438,6 +1543,7 @@ export const formLogicFn = (t) => {
                 sources: nextSources,
                 nodes: allNodes.slice(0, 400),
                 warnings,
+                ...(trafficSummary ? { trafficSummary } : {}),
                 mode: base.mode || 'custom'
             };
         };
@@ -1448,6 +1554,9 @@ export const formLogicFn = (t) => {
             dedupeNodes: true,
             filterInfoNodes: true,
             excludeNodes: '',
+            rulesetMirror: 'gh-proxy',
+            clientOnlyShortLink: false,
+            rotatingShortCode: false,
             showExcludeEditor: false,
             showGlobalFetchEditor: false,
             validationMessage: '',
@@ -1577,6 +1686,8 @@ export const formLogicFn = (t) => {
                     window.XukerEditor.setConfigType('configEditor', this.configType);
                 }
                 this.customShortCode = localStorage.getItem('customShortCode') || '';
+                this.rulesetMirror = localStorage.getItem('xukerRulesetMirror') || 'gh-proxy';
+                this.clientOnlyShortLink = localStorage.getItem('xukerClientOnlyShortLink') === 'true';
                 this.localClashApiUrl = localStorage.getItem('xukerLocalClashApi') || 'http://127.0.0.1:9090';
                 this.localClashSecret = localStorage.getItem('xukerLocalClashSecret') || '';
                 const initialUrlParams = new URLSearchParams(window.location.search);
@@ -1637,6 +1748,8 @@ export const formLogicFn = (t) => {
                     }
                 });
                 this.$watch('customShortCode', val => { localStorage.setItem('customShortCode', val); this.markSnapshotDirty(); });
+                this.$watch('rulesetMirror', val => { localStorage.setItem('xukerRulesetMirror', val || 'gh-proxy'); this.markSnapshotDirty(); this.markLinksStale(); });
+                this.$watch('clientOnlyShortLink', val => { localStorage.setItem('xukerClientOnlyShortLink', Boolean(val)); this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('selectedRules', () => { this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('selectedPredefinedRule', () => { this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('dedupeNodes', val => {
@@ -2315,9 +2428,69 @@ export const formLogicFn = (t) => {
                     suffix: typeof dir.suffix === 'string' ? dir.suffix : localParsed.suffix,
                     include: typeof dir.include === 'string' ? dir.include : localParsed.include,
                     exclude: typeof dir.exclude === 'string' ? dir.exclude : localParsed.exclude,
+                    dialer: typeof dir.dialer === 'string' ? dir.dialer : localParsed.dialer,
+                    dialerCopy: Boolean(dir.dialerCopy || localParsed.dialerCopy),
                     redirect: dir.redirect === 'follow' || localParsed.redirect,
                     passthrough: dir.passthrough === 'provider' || localParsed.passthrough
                 };
+            },
+
+            getDialerCandidatesForSource(excludeSourceIdx = 0) {
+                const out = [];
+                const seen = new Set();
+                const pushUnique = (val) => {
+                    const trimmed = String(val || '').trim();
+                    if (!trimmed || seen.has(trimmed)) return;
+                    seen.add(trimmed);
+                    out.push(trimmed);
+                };
+                if (this.clashMode === 'custom' || this.clashMode === 'standard') {
+                    pushUnique('🚀 节点选择');
+                    pushUnique('⚡ 自动选择');
+                }
+                for (const nd of (this.previewData?.nodes || [])) {
+                    if (nd && !nd.isInfoHint && nd.sourceIndex !== excludeSourceIdx) {
+                        pushUnique(nd.name);
+                        if (out.length >= 64) break;
+                    }
+                }
+                return out;
+            },
+
+            formatTrafficSummaryText(info) {
+                if (!info || typeof info !== 'object') return '';
+                const usedStr = formatByteSize(info.used || 0);
+                if ((Number(info.total) || 0) > 0) {
+                    const totalStr = formatByteSize(info.total);
+                    const pct = Math.round(Math.min(100, Math.max(0, ((Number(info.used) || 0) / Number(info.total)) * 100)));
+                    return `${usedStr} / ${totalStr} (${pct}%)`;
+                }
+                if (info.hasTraffic || (Number(info.used) || 0) > 0) {
+                    return `已用 ${usedStr}`;
+                }
+                return '';
+            },
+
+            formatExpireBadgeText(info) {
+                const exp = Number(info?.expire) || 0;
+                if (exp <= 946684800) return '';
+                const nowSec = Math.floor(Date.now() / 1000);
+                const diffDays = Math.ceil((exp - nowSec) / 86400);
+                const dateStr = formatDateKey(exp * 1000);
+                if (diffDays < 0) return `已过期 (${dateStr})`;
+                if (diffDays === 0) return '今日到期';
+                if (diffDays <= 14) return `${diffDays} 天后到期`;
+                return `${dateStr} 到期`;
+            },
+
+            getTrafficAlertLevel(info) {
+                if (!info || typeof info !== 'object') return 'ok';
+                const exp = Number(info.expire) || 0;
+                const nowSec = Math.floor(Date.now() / 1000);
+                const ratio = typeof info.usageRatio === 'number' ? info.usageRatio : 0;
+                if ((exp > 946684800 && exp < nowSec) || ratio >= 0.95) return 'danger';
+                if ((exp > 946684800 && (exp - nowSec) <= 7 * 86400) || ratio >= 0.85) return 'warn';
+                return 'ok';
             },
 
             async applySourcePolicy(src, rerunCheck = true, clearHeaders = false) {
@@ -2347,7 +2520,7 @@ export const formLogicFn = (t) => {
                     this._suppressPreviewClear = true;
                     this.input = updatedText;
 
-                    // When ONLY naming/filtering directives (@name, @prefix, @suffix, @include, @exclude) changed,
+                    // When ONLY naming/filtering/chaining directives (@name, @prefix, @suffix, @include, @exclude, @dialer) changed,
                     // recompute instantly in browser RAM with ZERO Cloudflare Worker requests!
                     if (!fetchParamsChanged && this._cachedPreviewBase && !this.previewStale) {
                         const targetCachedSrc = (this._cachedPreviewBase.sources || []).find(s => s.index === keepIdx);
@@ -2359,6 +2532,10 @@ export const formLogicFn = (t) => {
                             if (nextDraft.suffix) updatedDirectives.suffix = nextDraft.suffix;
                             if (nextDraft.include && nextDraft.include.trim()) updatedDirectives.include = nextDraft.include.trim();
                             if (nextDraft.exclude && nextDraft.exclude.trim()) updatedDirectives.exclude = nextDraft.exclude.trim();
+                            if (nextDraft.dialer && nextDraft.dialer.trim()) {
+                                updatedDirectives.dialer = nextDraft.dialer.trim();
+                                if (nextDraft.dialerCopy) updatedDirectives.dialerCopy = true;
+                            }
                             if (nextDraft.redirect) updatedDirectives.redirect = 'follow';
                             if (nextDraft.passthrough) updatedDirectives.passthrough = 'provider';
                             if (!clearHeaders && Array.isArray(prevDir.headerKeys) && prevDir.headerKeys.length > 0) {
@@ -3218,6 +3395,8 @@ export const formLogicFn = (t) => {
                     (this.customUA && this.customUA.trim()) ||
                     (this.configEditor && this.configEditor.trim()) ||
                     this.currentConfigId ||
+                    (this.rulesetMirror && this.rulesetMirror !== 'gh-proxy') ||
+                    this.clientOnlyShortLink ||
                     (this.customShortCode && this.customShortCode.trim()) ||
                     this.getCurrentCustomRules().length > 0
                 );
@@ -3236,6 +3415,8 @@ export const formLogicFn = (t) => {
                 this.dedupeNodes = true;
                 this.filterInfoNodes = true;
                 this.excludeNodes = '';
+                this.rulesetMirror = 'gh-proxy';
+                this.clientOnlyShortLink = false;
                 this.showExcludeEditor = false;
                 this.showGlobalFetchEditor = false;
                 this.selectedPredefinedRule = 'balanced';
@@ -3289,6 +3470,8 @@ export const formLogicFn = (t) => {
                         'xukerDedupeNodes',
                         'xukerFilterInfoNodes',
                         'xukerExcludeNodes',
+                        'xukerRulesetMirror',
+                        'xukerClientOnlyShortLink',
                         'advancedToggle',
                         'groupByCountry',
                         'includeAutoSelect',
@@ -3391,7 +3574,10 @@ export const formLogicFn = (t) => {
                         if (!this.dedupeNodes) params.set('dedupe', 'false');
                         if (this.filterInfoNodes) params.set('filter_info_nodes', 'true');
                         if (this.excludeNodes && this.excludeNodes.trim()) params.set('exclude', this.excludeNodes.trim());
-                        this.generatedLinks = { clash: `${window.location.origin}/clash?${params}` };
+                        if (this.clientOnlyShortLink) params.set('client_only', 'true');
+                        this.generatedLinks = {
+                            clash: `${window.location.origin}/clash?${params}`
+                        };
                         this.outputTab = 'links';
                         this.linksStale = false;
                         this.recordConversionSnapshot({
@@ -3420,6 +3606,8 @@ export const formLogicFn = (t) => {
                     if (!this.dedupeNodes) params.set('dedupe', 'false');
                     if (this.filterInfoNodes) params.set('filter_info_nodes', 'true');
                     if (this.excludeNodes && this.excludeNodes.trim()) params.set('exclude', this.excludeNodes.trim());
+                    if (this.rulesetMirror && this.rulesetMirror !== 'gh-proxy') params.set('ruleset_mirror', this.rulesetMirror.trim());
+                    if (this.clientOnlyShortLink) params.set('client_only', 'true');
                     if (this.enableClashUI) params.append('enable_clash_ui', 'true');
                     if (this.externalController) params.append('external_controller', this.externalController);
                     if (this.externalUiDownloadUrl) params.append('external_ui_download_url', this.externalUiDownloadUrl);
@@ -3434,6 +3622,7 @@ export const formLogicFn = (t) => {
                     const queryString = params.toString();
 
                     this.generatedLinks = {
+                        auto: origin + '/auto?' + queryString,
                         xray: origin + '/xray?' + queryString,
                         singbox: origin + '/singbox?' + queryString,
                         clash: origin + '/clash?' + queryString,
@@ -3502,7 +3691,7 @@ export const formLogicFn = (t) => {
                         throw new Error(await response.text());
                     }
                     const returnedCode = (await response.text()).trim();
-                    const prefixMap = { xray: 'x', singbox: 'b', clash: 'c', surge: 's' };
+                    const prefixMap = { auto: 'a', xray: 'x', singbox: 'b', clash: 'c', surge: 's' };
                     if (this.generatedLinks === generated) {
                         this.shortenedLinks = Object.fromEntries(Object.entries(prefixMap).filter(([type]) => generated[type]).map(([type, prefix]) => [
                             type, `${origin}/${prefix}/${encodeURIComponent(returnedCode)}`
@@ -3511,7 +3700,7 @@ export const formLogicFn = (t) => {
                     this.customShortCode = returnedCode;
                     localStorage.setItem('customShortCode', returnedCode);
                     this.recordConversionSnapshot({
-                        linkTargets: Object.keys(generated || {}),
+                        linkTargets: Object.keys(generated || {}).filter(k => k !== 'auto'),
                         shortCode: returnedCode,
                         shortened: true,
                         nodeCount: Number(this.previewData?.nodeCount) || 0
@@ -3527,6 +3716,47 @@ export const formLogicFn = (t) => {
                     return { ok: false, status: failureStatus, message: error.message };
                 } finally {
                     this.shortening = false;
+                }
+            },
+
+            async rotateShortCode() {
+                if (!this.generatedLinks || !this.generatedLinks.clash) {
+                    this.notify('请先生成订阅链接后再执行短码轮换', 'info');
+                    return { ok: false };
+                }
+                const oldCode = (this.customShortCode || '').trim();
+                this.rotatingShortCode = true;
+                try {
+                    const origin = window.location.origin;
+                    const generated = this.generatedLinks;
+                    const response = await fetch(`${origin}/shorten-v2`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            url: generated.clash,
+                            revokeCode: oldCode,
+                            forceRotate: true
+                        })
+                    });
+                    if (!response.ok) {
+                        throw new Error(await response.text());
+                    }
+                    const newCode = (await response.text()).trim();
+                    const prefixMap = { auto: 'a', xray: 'x', singbox: 'b', clash: 'c', surge: 's' };
+                    if (this.generatedLinks === generated) {
+                        this.shortenedLinks = Object.fromEntries(Object.entries(prefixMap).filter(([type]) => generated[type]).map(([type, prefix]) => [
+                            type, `${origin}/${prefix}/${encodeURIComponent(newCode)}`
+                        ]));
+                    }
+                    this.customShortCode = newCode;
+                    localStorage.setItem('customShortCode', newCode);
+                    this.notify(oldCode ? '已作废旧短码并生成全新安全短链（旧链接已失效）' : '已生成全新安全短码', 'success');
+                    return { ok: true, code: newCode, revoked: oldCode };
+                } catch (error) {
+                    this.notify(error?.message || '短码轮换失败', 'error');
+                    return { ok: false, message: error?.message };
+                } finally {
+                    this.rotatingShortCode = false;
                 }
             },
 
@@ -3558,12 +3788,12 @@ export const formLogicFn = (t) => {
                         return false;
                     }
 
-                    const pathMatch = url.pathname.match(/^\/([bcxs])\/([a-zA-Z0-9_-]+)$/);
+                    const pathMatch = url.pathname.match(/^\/([abcxs])\/([a-zA-Z0-9_-]+)$/);
                     if (pathMatch) {
                         return true;
                     }
 
-                    const fullMatch = url.pathname.match(/^\/(singbox|clash|xray|surge)$/);
+                    const fullMatch = url.pathname.match(/^\/(auto|singbox|clash|xray|surge)$/);
                     if (fullMatch && url.search) {
                         return true;
                     }
@@ -3589,7 +3819,7 @@ export const formLogicFn = (t) => {
                         return;
                     }
 
-                    const shortMatch = urlToParse.pathname.match(/^\/([bcxs])\/([a-zA-Z0-9_-]+)$/);
+                    const shortMatch = urlToParse.pathname.match(/^\/([abcxs])\/([a-zA-Z0-9_-]+)$/);
 
                     if (shortMatch) {
                         const response = await fetch(`/resolve?url=${encodeURIComponent(text)}`);
@@ -3662,6 +3892,8 @@ export const formLogicFn = (t) => {
                 this.dedupeNodes = params.get('dedupe') !== 'false';
                 this.filterInfoNodes = params.has('filter_info_nodes') ? params.get('filter_info_nodes') === 'true' : false;
                 this.excludeNodes = params.get('exclude') || '';
+                this.rulesetMirror = params.get('ruleset_mirror') || 'gh-proxy';
+                this.clientOnlyShortLink = params.get('client_only') === 'true';
                 this.showExcludeEditor = Boolean(this.excludeNodes.trim());
                 this.enableClashUI = params.get('enable_clash_ui') === 'true';
 
@@ -3686,7 +3918,7 @@ export const formLogicFn = (t) => {
                 }
 
                 if (selectedRules || customRules || this.groupByCountry || this.expandProviders || this.enableClashUI ||
-                    externalController || externalUiDownloadUrl || configId) {
+                    externalController || externalUiDownloadUrl || configId || this.rulesetMirror !== 'gh-proxy') {
                     this.showAdvanced = true;
                 }
             },
@@ -3709,6 +3941,8 @@ export const formLogicFn = (t) => {
                         dedupeNodes: Boolean(this.dedupeNodes),
                         filterInfoNodes: Boolean(this.filterInfoNodes),
                         excludeNodes: this.excludeNodes || '',
+                        rulesetMirror: this.rulesetMirror || 'gh-proxy',
+                        clientOnlyShortLink: Boolean(this.clientOnlyShortLink),
                         selectedRules: Array.isArray(this.selectedRules) ? [...this.selectedRules] : [],
                         selectedPredefinedRule: this.selectedPredefinedRule || 'balanced',
                         customRules: this.getCurrentCustomRules(),
@@ -3737,6 +3971,8 @@ export const formLogicFn = (t) => {
                 this.dedupeNodes = cfg.dedupeNodes !== false;
                 this.filterInfoNodes = Boolean(cfg.filterInfoNodes);
                 this.excludeNodes = typeof cfg.excludeNodes === 'string' ? cfg.excludeNodes : '';
+                this.rulesetMirror = typeof cfg.rulesetMirror === 'string' && cfg.rulesetMirror ? cfg.rulesetMirror : 'gh-proxy';
+                this.clientOnlyShortLink = Boolean(cfg.clientOnlyShortLink);
                 this.showExcludeEditor = Boolean(this.excludeNodes.trim());
                 this.selectedPredefinedRule = typeof cfg.selectedPredefinedRule === 'string' ? cfg.selectedPredefinedRule : 'balanced';
                 if (Array.isArray(cfg.selectedRules)) {
@@ -3766,6 +4002,8 @@ export const formLogicFn = (t) => {
                     localStorage.setItem('xukerDedupeNodes', this.dedupeNodes);
                     localStorage.setItem('xukerFilterInfoNodes', this.filterInfoNodes);
                     localStorage.setItem('xukerExcludeNodes', this.excludeNodes);
+                    localStorage.setItem('xukerRulesetMirror', this.rulesetMirror);
+                    localStorage.setItem('xukerClientOnlyShortLink', this.clientOnlyShortLink);
                     localStorage.setItem('groupByCountry', this.groupByCountry);
                     localStorage.setItem('includeAutoSelect', this.includeAutoSelect);
                     localStorage.setItem('expandProviders', this.expandProviders);

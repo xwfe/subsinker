@@ -24,7 +24,16 @@ const RECOGNIZED_DIRECTIVE_KEYS = new Set([
     'passthrough',
     'provider',
     'headers',
-    'header'
+    'header',
+    'dialer',
+    'dialer-proxy',
+    'dialer_proxy',
+    'relay',
+    'detour',
+    'dialer-copy',
+    'dialer_copy',
+    'relay-copy',
+    'relay_copy'
 ]);
 
 const FORBIDDEN_HEADER_NAMES = new Set([
@@ -51,6 +60,8 @@ function normalizeDirectiveKey(rawKey) {
     if (k === 'filter') return 'include';
     if (k === 'provider') return 'passthrough';
     if (k === 'header') return 'headers';
+    if (k === 'dialer-proxy' || k === 'dialer_proxy' || k === 'relay' || k === 'detour') return 'dialer';
+    if (k === 'dialer-copy' || k === 'dialer_copy' || k === 'relay-copy' || k === 'relay_copy') return 'dialerCopy';
     return k;
 }
 
@@ -127,6 +138,13 @@ export function parseDirectivesFromCommentText(commentText) {
                 found.passthrough = 'provider';
             } else if (norm === 'false' || norm === '0' || norm === 'off' || norm === 'none') {
                 found.passthrough = '';
+            }
+        } else if (key === 'dialerCopy') {
+            const norm = hasExplicitVal ? val.trim().toLowerCase() : 'true';
+            if (norm === 'true' || norm === '1' || norm === 'yes' || norm === 'copy') {
+                found.dialerCopy = true;
+            } else if (norm === 'false' || norm === '0' || norm === 'no' || norm === 'off') {
+                found.dialerCopy = false;
             }
         } else if (key === 'headers') {
             const parsedHeaders = sanitizeCustomFetchHeaders(val);
@@ -249,6 +267,8 @@ export function hasActiveDirectives(directives) {
         directives.suffix ||
         directives.include ||
         directives.exclude ||
+        directives.dialer ||
+        directives.dialerCopy ||
         directives.redirect === 'follow' ||
         directives.passthrough === 'provider' ||
         (directives.headers && Object.keys(directives.headers).length > 0)
@@ -261,7 +281,8 @@ export function hasPerSourceTransformDirectives(directives) {
         directives.prefix ||
         directives.suffix ||
         directives.include ||
-        directives.exclude
+        directives.exclude ||
+        directives.dialer
     );
 }
 
@@ -274,6 +295,10 @@ export function summarizeDirectivesSafe(directives) {
     if (directives.suffix) summary.suffix = directives.suffix;
     if (directives.include) summary.include = directives.include;
     if (directives.exclude) summary.exclude = directives.exclude;
+    if (directives.dialer) {
+        summary.dialer = directives.dialer;
+        if (directives.dialerCopy) summary.dialerCopy = true;
+    }
     if (directives.redirect === 'follow') summary.redirect = 'follow';
     if (directives.passthrough === 'provider') summary.passthrough = 'provider';
     if (directives.headers && Object.keys(directives.headers).length > 0) {
@@ -393,6 +418,47 @@ export function applyPerSourceTransforms(proxies, directives, {
         }
     }
 
+    const targetDialer = typeof directives.dialer === 'string' ? directives.dialer.trim() : '';
+    if (targetDialer && working.length > 0) {
+        const assignExplicitDialer = (obj, dialerVal) => {
+            if (!obj) return;
+            if ('name' in obj || !('tag' in obj)) {
+                obj['dialer-proxy'] = dialerVal;
+            }
+            if ('tag' in obj) {
+                obj.detour = dialerVal;
+                obj['dialer-proxy'] = dialerVal;
+            }
+        };
+        if (directives.dialerCopy) {
+            const expanded = [];
+            for (const p of working) {
+                expanded.push(p);
+                const curName = String(getName(p) || '').trim();
+                const curDialer = String(getDialer(p) || '').trim();
+                if (!curName || curName === targetDialer || curDialer === targetDialer) {
+                    continue;
+                }
+                const chainedClone = { ...p };
+                setName(chainedClone, `${curName} [链式]`);
+                assignExplicitDialer(chainedClone, targetDialer);
+                expanded.push(chainedClone);
+            }
+            working = expanded;
+        } else {
+            working = working.map((p) => {
+                const curName = String(getName(p) || '').trim();
+                const curDialer = String(getDialer(p) || '').trim();
+                if (!curName || curName === targetDialer || curDialer) {
+                    return p;
+                }
+                const clone = { ...p };
+                assignExplicitDialer(clone, targetDialer);
+                return clone;
+            });
+        }
+    }
+
     return { proxies: working, filteredCount };
 }
 
@@ -413,6 +479,10 @@ export function serializeDirectivesTokens(directives) {
     if (directives.suffix) parts.push(`@suffix=${formatDirectiveValue(directives.suffix)}`);
     if (directives.include) parts.push(`@include=${formatDirectiveValue(directives.include)}`);
     if (directives.exclude) parts.push(`@exclude=${formatDirectiveValue(directives.exclude)}`);
+    if (directives.dialer) {
+        parts.push(`@dialer=${formatDirectiveValue(directives.dialer)}`);
+        if (directives.dialerCopy) parts.push('@dialer-copy');
+    }
     if (directives.redirect === 'follow') parts.push('@redirect=follow');
     if (directives.passthrough === 'provider') parts.push('@passthrough=provider');
     if (directives.headers && typeof directives.headers === 'object') {

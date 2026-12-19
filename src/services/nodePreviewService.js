@@ -31,6 +31,11 @@ import {
     isInfoHintNodeName,
     isValidProxyNode
 } from '../builders/helpers/proxyHelpers.js';
+import {
+    aggregateSubscriptionUserinfos,
+    parseSubscriptionUserinfoHeader
+} from '../utils/subscriptionUserinfo.js';
+import { getProtocolClientCompatibility } from '../utils/clientDetector.js';
 
 const SHARED_CLASH_CONVERTER = new ClashConfigBuilder('', [], [], {}, 'zh-CN');
 const SHARED_SINGBOX_CONVERTER = new SingboxConfigBuilder('', [], [], {}, 'zh-CN');
@@ -155,6 +160,8 @@ function summarizeNodeSafe(proxy, originMeta = null, includeNodePayloads = false
     const hasReality = Boolean(proxy.tls?.reality?.enabled || proxy['reality-opts']);
     const hasTls = hasReality || Boolean(proxy.tls?.enabled || proxy.tls === true || ['trojan', 'hysteria2', 'hysteria', 'tuic', 'anytls'].includes(proxy.type));
     const isInfoHint = isInfoHintNodeName(name);
+    const dialerProxy = String(proxy?.['dialer-proxy'] || proxy?.detour || '').trim();
+    const compat = getProtocolClientCompatibility(protocol);
 
     // Default `/api/preview` never exposes server host/IP, port, passwords, UUIDs, or tokens.
     // Only when `includeNodePayloads` is requested by the authenticated workbench UI do we
@@ -167,7 +174,9 @@ function summarizeNodeSafe(proxy, originMeta = null, includeNodePayloads = false
         region: country ? `${country.emoji} ${country.code}` : '🌐 其他',
         transport: String(transport).toUpperCase(),
         security: hasReality ? 'REALITY' : (hasTls ? 'TLS' : 'NONE'),
-        isInfoHint
+        isInfoHint,
+        ...(dialerProxy ? { dialerProxy } : {}),
+        ...(compat.unsupportedClients.length > 0 ? { unsupportedClients: compat.unsupportedClients } : {})
     };
 
     if (originMeta) {
@@ -198,6 +207,7 @@ function finalizeSourceReport({
     originMap,
     directives = null,
     effectiveUa = '',
+    subscriptionUserinfo = '',
     includeNodePayloads = false
 }) {
     const validList = Array.isArray(proxies) ? proxies : [];
@@ -238,6 +248,7 @@ function finalizeSourceReport({
     }
 
     const safeDirectives = summarizeDirectivesSafe(directives);
+    const parsedUserinfo = subscriptionUserinfo ? parseSubscriptionUserinfoHeader(subscriptionUserinfo) : null;
     return {
         index,
         kind,
@@ -252,7 +263,8 @@ function finalizeSourceReport({
         startLine,
         endLine,
         ...(safeDirectives ? { directives: safeDirectives } : {}),
-        ...(effectiveUa ? { effectiveUa } : {})
+        ...(effectiveUa ? { effectiveUa } : {}),
+        ...(parsedUserinfo ? { userinfo: parsedUserinfo } : {})
     };
 }
 
@@ -276,7 +288,7 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
     const docDirectives = directiveIndex.getForRange(firstLine, lastLine);
 
     const rawRecords = [];
-    let subscriptionUserinfo;
+    const collectedUserinfos = [];
 
     const pushCandidatesWithDirectives = (candidates, directives = null) => {
         const valid = (candidates || []).filter(item => isValidProxyNode(item.proxy));
@@ -321,7 +333,10 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
             const uri = rawMap.get(p) || proxyToUri(p);
             if (uri) uris.push(uri);
         }
-        return { uris, subscriptionUserinfo };
+        const aggregatedUserinfo = collectedUserinfos.length > 0
+            ? (aggregateSubscriptionUserinfos(collectedUserinfos)?.header || collectedUserinfos[0])
+            : undefined;
+        return { uris, subscriptionUserinfo: aggregatedUserinfo };
     };
 
     const direct = parseSubscriptionContent(cleaned);
@@ -401,8 +416,8 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
                     ? await fetchSubscriptionWithFormat(seg.raw, sourceUa, fetchOpts)
                     : await fetchSubscriptionWithFormat(seg.raw, sourceUa);
                 if (!fetched || fetched.errorReason) continue;
-                if (fetched.subscriptionUserinfo && subscriptionUserinfo === undefined) {
-                    subscriptionUserinfo = fetched.subscriptionUserinfo;
+                if (fetched.subscriptionUserinfo) {
+                    collectedUserinfos.push(fetched.subscriptionUserinfo);
                 }
                 const remoteRecs = await collectRemoteRecords(fetched.content, sourceUa);
                 pushCandidatesWithDirectives(remoteRecs, segDirectives);
@@ -432,8 +447,8 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
                         ? await fetchSubscriptionWithFormat(nestedUrl, sourceUa, fetchOpts)
                         : await fetchSubscriptionWithFormat(nestedUrl, sourceUa);
                     if (!fetched || fetched.errorReason) continue;
-                    if (fetched.subscriptionUserinfo && subscriptionUserinfo === undefined) {
-                        subscriptionUserinfo = fetched.subscriptionUserinfo;
+                    if (fetched.subscriptionUserinfo) {
+                        collectedUserinfos.push(fetched.subscriptionUserinfo);
                     }
                     const remoteRecs = await collectRemoteRecords(fetched.content, sourceUa);
                     pushCandidatesWithDirectives(remoteRecs, segDirectives);
@@ -502,8 +517,12 @@ export async function buildNodePreview(inputString, {
             originMap: result.originMap,
             directives: r.directives,
             effectiveUa: r.effectiveUa,
+            subscriptionUserinfo: r.subscriptionUserinfo || '',
             includeNodePayloads: withPayloads
         }));
+        const trafficSummary = aggregateSubscriptionUserinfos(
+            sources.map(s => s.userinfo).filter(Boolean)
+        )?.summary || null;
         const nodeCap = withPayloads ? 400 : 250;
         const nodes = rawProxies.slice(0, nodeCap).map(p => summarizeNodeSafe(p, result.originMap?.get(p), withPayloads));
         const protocolCounts = {};
@@ -523,6 +542,7 @@ export async function buildNodePreview(inputString, {
             sources,
             nodes,
             warnings: result.warnings || [],
+            ...(trafficSummary ? { trafficSummary } : {}),
             mode: 'inline'
         };
     }
@@ -645,7 +665,8 @@ export async function buildNodePreview(inputString, {
                     reason,
                     proxies: [],
                     directives: segDirectives,
-                    effectiveUa: fetched.effectiveUa || sourceUa
+                    effectiveUa: fetched.effectiveUa || sourceUa,
+                    subscriptionUserinfo: fetched.subscriptionUserinfo || ''
                 }));
             } else {
                 for (const p of validSegProxies) {
@@ -668,6 +689,7 @@ export async function buildNodePreview(inputString, {
                     originMap,
                     directives: segDirectives,
                     effectiveUa: fetched.effectiveUa || sourceUa,
+                    subscriptionUserinfo: fetched.subscriptionUserinfo || '',
                     includeNodePayloads: withPayloads
                 }));
             }
@@ -779,6 +801,9 @@ export async function buildNodePreview(inputString, {
         warnings.push(`含 ${vlessOrAnytlsCount} 个 VLESS/AnyTLS/SSR/WireGuard 节点：Surge 输出会将其标记为注释并从策略组排除。`);
     }
 
+    const trafficSummary = aggregateSubscriptionUserinfos(
+        sources.map(s => s.userinfo).filter(Boolean)
+    )?.summary || null;
     const nodeCap = withPayloads ? 400 : 250;
     return {
         nodeCount: allProxies.length,
@@ -790,6 +815,7 @@ export async function buildNodePreview(inputString, {
         sources,
         nodes: allProxies.slice(0, nodeCap).map(p => summarizeNodeSafe(p, originMap.get(p), withPayloads)),
         warnings,
+        ...(trafficSummary ? { trafficSummary } : {}),
         mode: mode === 'standard' ? 'standard' : 'custom'
     };
 }

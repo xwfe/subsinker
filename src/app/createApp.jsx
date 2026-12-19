@@ -23,6 +23,7 @@ import { buildClashProfile } from '../profiles/inlineClash.js';
 import { PREDEFINED_RULE_SETS, SING_BOX_CONFIG, SING_BOX_CONFIG_V1_11, generateSubconverterConfig } from '../config/index.js';
 import { CODEMIRROR_BUNDLE_ETAG, CODEMIRROR_BUNDLE_JS } from '../generated/codemirrorBundle.js';
 import { DEFAULT_UPSTREAM_USER_AGENT } from '../parsers/sourceDirectives.js';
+import { detectClientTargetFromUserAgent, isRecognizedProxyClientUa } from '../utils/clientDetector.js';
 
 function resolveExplicitUpstreamUa(rawUa) {
     return typeof rawUa === 'string' && rawUa.trim() ? rawUa.trim() : DEFAULT_UPSTREAM_USER_AGENT;
@@ -67,8 +68,17 @@ export function createApp(bindings = {}) {
         );
     });
 
+    const shouldBlockNonClientRequest = (c) => {
+        if (!parseBooleanFlag(c.req.query('client_only'))) return false;
+        const ua = getRequestHeader(c.req, 'User-Agent') || '';
+        return !isRecognizedProxyClientUa(ua);
+    };
+
     app.get('/singbox', async (c) => {
         try {
+            if (shouldBlockNonClientRequest(c)) {
+                return c.text('Not Found', 404, { 'Cache-Control': 'no-store' });
+            }
             const config = c.req.query('config');
             if (!config) {
                 return c.text('Missing config parameter', 400);
@@ -114,6 +124,7 @@ export function createApp(bindings = {}) {
             );
             builder.setUpstreamUserAgent(upstreamUa);
             builder.setFilterOptions(extractQueryFilterOptions(c.req));
+            builder.setRulesetMirror(c.req.query('ruleset_mirror'));
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
             if (userinfo) {
@@ -248,6 +259,9 @@ export function createApp(bindings = {}) {
 
     app.get('/clash', async (c) => {
         try {
+            if (shouldBlockNonClientRequest(c)) {
+                return c.text('Not Found', 404, { 'Cache-Control': 'no-store' });
+            }
             const config = c.req.query('config');
             if (!config) {
                 return c.text('Missing config parameter', 400);
@@ -260,12 +274,16 @@ export function createApp(bindings = {}) {
                     ...filterOptions,
                     userAgent: upstreamUa
                 });
-                return c.text(result.yaml, 200, {
+                const inlineHeaders = {
                     'Content-Type': 'text/yaml; charset=utf-8',
                     'X-Xuker-Mode': result.mode,
                     'X-Xuker-Node-Count': String(result.nodeCount),
                     'X-Xuker-Warning-Count': String(result.warnings.length)
-                });
+                };
+                if (result.subscriptionUserinfo) {
+                    inlineHeaders['subscription-userinfo'] = result.subscriptionUserinfo;
+                }
+                return c.text(result.yaml, 200, inlineHeaders);
             }
 
             const selectedRules = parseSelectedRules(c.req.query('selectedRules'));
@@ -302,6 +320,7 @@ export function createApp(bindings = {}) {
             );
             builder.setUpstreamUserAgent(upstreamUa);
             builder.setFilterOptions(filterOptions);
+            builder.setRulesetMirror(c.req.query('ruleset_mirror'));
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
             const headers = { 'Content-Type': 'text/yaml; charset=utf-8' };
@@ -316,6 +335,9 @@ export function createApp(bindings = {}) {
 
     app.get('/surge', async (c) => {
         try {
+            if (shouldBlockNonClientRequest(c)) {
+                return c.text('Not Found', 404, { 'Cache-Control': 'no-store' });
+            }
             const config = c.req.query('config');
             if (!config) {
                 return c.text('Missing config parameter', 400);
@@ -348,6 +370,7 @@ export function createApp(bindings = {}) {
             );
             builder.setUpstreamUserAgent(upstreamUa);
             builder.setFilterOptions(extractQueryFilterOptions(c.req));
+            builder.setRulesetMirror(c.req.query('ruleset_mirror'));
             builder.setSubscriptionUrl(c.req.url);
             await builder.build();
 
@@ -405,6 +428,9 @@ export function createApp(bindings = {}) {
     });
 
     app.get('/xray', async (c) => {
+        if (shouldBlockNonClientRequest(c)) {
+            return c.text('Not Found', 404, { 'Cache-Control': 'no-store' });
+        }
         const inputString = c.req.query('config');
         if (!inputString) {
             return c.text('Missing config parameter', 400);
@@ -427,10 +453,26 @@ export function createApp(bindings = {}) {
         return c.text(encodeBase64(finalString), 200, responseHeaders);
     });
 
+    app.get('/auto', async (c) => {
+        try {
+            const clientUa = getRequestHeader(c.req, 'User-Agent') || '';
+            if (parseBooleanFlag(c.req.query('client_only')) && !isRecognizedProxyClientUa(clientUa)) {
+                return c.text('Not Found', 404, { 'Cache-Control': 'no-store' });
+            }
+            const target = detectClientTargetFromUserAgent(clientUa, 'clash');
+            const url = new URL(c.req.url);
+            const headers = new Headers();
+            if (clientUa) headers.set('User-Agent', clientUa);
+            return app.fetch(new Request(`${url.origin}/${target}${url.search}`, { headers }), c.env);
+        } catch (error) {
+            return handleError(c, error, runtime.logger);
+        }
+    });
+
     const shortenHandler = async (c) => {
         try {
             const input = c.req.method === 'POST' ? await c.req.json() : c.req.query();
-            const { url, shortCode } = input || {};
+            const { url, shortCode, revokeCode, forceRotate } = input || {};
             if (!url) {
                 return c.text('Missing URL parameter', 400);
             }
@@ -460,7 +502,10 @@ export function createApp(bindings = {}) {
             }
 
             const shortLinks = requireShortLinkService(services.shortLinks);
-            const code = await shortLinks.createShortLink(queryString, shortCode);
+            const code = await shortLinks.createShortLink(queryString, shortCode, {
+                revokeCode: typeof revokeCode === 'string' ? revokeCode.trim() : '',
+                forceRotate: parseBooleanFlag(forceRotate)
+            });
             return c.text(code);
         } catch (error) {
             if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
@@ -484,23 +529,34 @@ export function createApp(bindings = {}) {
             const originalParam = await shortLinks.resolveShortCode(code);
             if (!originalParam) return c.text('Short URL not found', 404);
 
+            const clientUa = getRequestHeader(c.req, 'User-Agent') || '';
+            const storedParams = new URLSearchParams(originalParam.startsWith('?') ? originalParam.slice(1) : originalParam);
+            if (parseBooleanFlag(storedParams.get('client_only')) && !isRecognizedProxyClientUa(clientUa)) {
+                // Silent 404 disguise when non-client browsers or IM link-preview bots probe the shortlink
+                return c.text('Not Found', 404, { 'Cache-Control': 'no-store' });
+            }
+
+            const resolvedPrefix = prefix === 'auto'
+                ? detectClientTargetFromUserAgent(clientUa, 'clash')
+                : prefix;
+
             const url = new URL(c.req.url);
-            if (runtime.config.privateMode) {
+            if (runtime.config.privateMode || prefix === 'auto') {
                 // Dispatch only the stored read-only conversion through the inner app.
                 // Client credentials and query overrides never cross this boundary.
                 const headers = new Headers();
-                const clientUa = getRequestHeader(c.req, 'User-Agent');
                 if (clientUa) {
                     headers.set('User-Agent', clientUa);
                 }
-                return app.fetch(new Request(`${url.origin}/${prefix}${originalParam}`, { headers }), c.env);
+                return app.fetch(new Request(`${url.origin}/${resolvedPrefix}${originalParam}`, { headers }), c.env);
             }
-            return c.redirect(`${url.origin}/${prefix}${originalParam}`);
+            return c.redirect(`${url.origin}/${resolvedPrefix}${originalParam}`);
         } catch (error) {
             return handleError(c, error, runtime.logger);
         }
     };
 
+    app.get('/a/:code', redirectHandler('auto'));
     app.get('/s/:code', redirectHandler('surge'));
     app.get('/b/:code', redirectHandler('singbox'));
     app.get('/c/:code', redirectHandler('clash'));
@@ -537,13 +593,13 @@ export function createApp(bindings = {}) {
 
             const prefix = pathParts[1];
             const shortCode = pathParts[2];
-            if (!['b', 'c', 'x', 's'].includes(prefix)) return c.text(t('invalidShortUrl'), 400);
+            if (!['a', 'b', 'c', 'x', 's'].includes(prefix)) return c.text(t('invalidShortUrl'), 400);
 
             const shortLinks = requireShortLinkService(services.shortLinks);
             const originalParam = await shortLinks.resolveShortCode(shortCode);
             if (!originalParam) return c.text(t('shortUrlNotFound'), 404);
 
-            const mapping = { b: 'singbox', c: 'clash', x: 'xray', s: 'surge' };
+            const mapping = { a: 'auto', b: 'singbox', c: 'clash', x: 'xray', s: 'surge' };
             const originalUrl = `${urlObj.origin}/${mapping[prefix]}${originalParam}`;
             return c.json({ originalUrl });
         } catch (error) {

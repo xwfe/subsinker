@@ -8,6 +8,7 @@ import { ValidatedTextarea } from './ValidatedTextarea.jsx';
 import { formLogicFn } from './formLogic.js';
 
 const LINK_FIELDS = [
+  { key: 'auto', customTitle: '自适应一链多端（按客户端 UA 自动输出 Clash / Sing-Box / Surge / URI）', customTitleEn: 'Adaptive Universal (Auto UA)', badge: 'AUTO', accent: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/60 border-cyan-200/70 dark:border-cyan-800/60', clientScheme: '' },
   { key: 'clash', labelKey: 'clashLink', badge: 'YAML', accent: 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-950/60 border-primary-200/70 dark:border-primary-800/60', clientScheme: 'clash://install-config?url=' },
   { key: 'singbox', labelKey: 'singboxLink', badge: 'JSON', accent: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200/70 dark:border-emerald-800/60', clientScheme: 'sing-box://import-remote-profile?url=' },
   { key: 'surge', labelKey: 'surgeLink', badge: 'CONF', accent: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200/70 dark:border-indigo-800/60', clientScheme: 'surge:///install-config?url=' },
@@ -516,6 +517,19 @@ export const Form = (props) => {
                     <span>节点体检与源健康诊断</span>
                     <span class="px-2 py-0.5 rounded-full text-xs font-mono tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200" x-text="(previewData?.nodeCount || 0) + ' 个有效节点'"></span>
                     <span
+                      x-show="previewData?.trafficSummary"
+                      class="px-2.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums border inline-flex items-center gap-1.5"
+                      x-bind:class="getTrafficAlertLevel(previewData?.trafficSummary) === 'danger'
+                        ? 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border-red-200/80 dark:border-red-800/60'
+                        : (getTrafficAlertLevel(previewData?.trafficSummary) === 'warn'
+                          ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/60'
+                          : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200/70 dark:border-sky-800/60')"
+                      title="多机场汇总已用流量 / 总配额与最早到期预警"
+                    >
+                      <i class="fas fa-chart-pie text-[10px]"></i>
+                      <span x-text="'汇总流量: ' + formatTrafficSummaryText(previewData?.trafficSummary) + (formatExpireBadgeText(previewData?.trafficSummary) ? (' · 最早 ' + formatExpireBadgeText(previewData?.trafficSummary)) : '')"></span>
+                    </span>
+                    <span
                       x-show="getRemovableProblemSources().length > 0"
                       class="px-2 py-0.5 rounded-full text-xs font-medium bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-800/60"
                       x-text="getRemovableProblemSources().length + ' 个异常源可清理'"
@@ -750,6 +764,11 @@ export const Form = (props) => {
                           class="px-1.5 py-0.5 rounded text-[10px] bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/60 dark:border-teal-800/50"
                         >单源过滤</span>
                         <span
+                          x-show="src.directives && src.directives.dialer"
+                          class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-fuchsia-50 dark:bg-fuchsia-950/60 text-fuchsia-700 dark:text-fuchsia-300 border border-fuchsia-200/60 dark:border-fuchsia-800/50"
+                          x-text="src.directives && ('⛓ 前置: ' + src.directives.dialer)"
+                        ></span>
+                        <span
                           x-show="src.directives && src.directives.redirect === 'follow'"
                           class="px-1.5 py-0.5 rounded text-[10px] bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/60 dark:border-amber-800/50"
                         >允许302</span>
@@ -759,7 +778,19 @@ export const Form = (props) => {
                         >本机直连</span>
                       </div>
 
-                      <div class="flex items-center gap-2 shrink-0">
+                      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+                        <span
+                          x-show="src.userinfo"
+                          class="px-2 py-0.5 rounded-md text-[10px] font-mono tabular-nums border inline-flex items-center gap-1.5"
+                          x-bind:class="getTrafficAlertLevel(src.userinfo) === 'danger'
+                            ? 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border-red-200/70 dark:border-red-800/60'
+                            : (getTrafficAlertLevel(src.userinfo) === 'warn'
+                              ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200/70 dark:border-amber-800/60'
+                              : 'bg-sky-50/90 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200/60 dark:border-sky-800/50')"
+                        >
+                          <span x-text="formatTrafficSummaryText(src.userinfo)"></span>
+                          <span x-show="formatExpireBadgeText(src.userinfo)" class="opacity-80" x-text="'· ' + formatExpireBadgeText(src.userinfo)"></span>
+                        </span>
                         <span
                           x-show="src.status === 'ok'"
                           class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/50 tabular-nums"
@@ -855,6 +886,17 @@ export const Form = (props) => {
                                         x-bind:class="isInspectedNode(sNode, 'source', sIdx) ? 'text-primary-600 dark:text-primary-400' : 'text-slate-300 dark:text-slate-600'"
                                       ></i>
                                       <span class="truncate" x-text="sNode.name"></span>
+                                      <span
+                                        x-show="sNode.dialerProxy"
+                                        class="shrink-0 px-1.5 py-0.2 rounded text-[10px] font-mono bg-fuchsia-50 dark:bg-fuchsia-950/70 text-fuchsia-700 dark:text-fuchsia-300 border border-fuchsia-200/60 dark:border-fuchsia-800/50"
+                                        x-bind:title="'链式前置代理: ' + (sNode.dialerProxy || '')"
+                                        x-text="'⛓ ' + (sNode.dialerProxy || '')"
+                                      ></span>
+                                      <span
+                                        x-show="sNode.unsupportedClients && sNode.unsupportedClients.length > 0"
+                                        class="shrink-0 px-1.5 py-0.2 rounded text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+                                        x-bind:title="'导出到以下客户端时将自动安全跳过: ' + ((sNode.unsupportedClients || []).join(', '))"
+                                      >部分端兼容</span>
                                       <span x-show="sNode.isInfoHint" class="shrink-0 px-1.5 py-0.2 rounded text-[10px] bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300">提示占位</span>
                                       <span
                                         x-show="typeof nodeDelayMap[sNode.name] === 'number' && nodeDelayMap[sNode.name] > 0"
@@ -1027,6 +1069,35 @@ export const Form = (props) => {
                           </div>
                         </div>
 
+                        {/* Cross-Source Chain Proxy (@dialer & @dialer-copy) */}
+                        <div class="p-2.5 rounded-lg bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-2">
+                          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                            <div class="sm:col-span-7">
+                              <label class="block text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">
+                                跨源链式代理 · 前置中转节点或策略组 (<code class="font-mono">@dialer</code>)
+                              </label>
+                              <input
+                                type="text"
+                                x-model="sourcePolicyDraft.dialer"
+                                x-bind:list="'dialer-candidates-' + src.index"
+                                placeholder="填前置节点名或组名（如：香港专线 01），自动映射 Clash / Sing-Box / Surge"
+                                class="w-full px-2.5 py-1 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                              />
+                              <datalist x-bind:id="'dialer-candidates-' + src.index">
+                                <template x-for="cand in getDialerCandidatesForSource(src.index)" x-bind:key="cand">
+                                  <option x-bind:value="cand"></option>
+                                </template>
+                              </datalist>
+                            </div>
+                            <div class="sm:col-span-5 sm:pt-4">
+                              <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 text-xs" title="勾选后保留直连原节点，同时额外生成带 [链式] 后缀的中转副本">
+                                <input type="checkbox" x-model="sourcePolicyDraft.dialerCopy" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
+                                <span>保留原节点并派生 <code class="font-mono text-[11px]">[链式]</code> 副本</span>
+                              </label>
+                            </div>
+                          </div>
+                        </div>
+
                         {/* Remote Edge-Case Switches: Safe 302 Redirect & Local Clash Provider Passthrough */}
                         <div x-show="src.kind === 'remote'" class="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-0.5 text-xs">
                           <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="部分机场短链会 302 跳转到真实 CDN 订阅地址；开启后每跳均经过公网 HTTPS 安全校验">
@@ -1176,6 +1247,17 @@ export const Form = (props) => {
                               x-bind:class="isInspectedNode(node, 'global', nIdx) ? 'text-primary-600 dark:text-primary-400' : 'text-slate-300 dark:text-slate-600'"
                             ></i>
                             <span class="truncate" x-text="node.name"></span>
+                            <span
+                              x-show="node.dialerProxy"
+                              class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono bg-fuchsia-50 dark:bg-fuchsia-950/70 text-fuchsia-700 dark:text-fuchsia-300 border border-fuchsia-200/60 dark:border-fuchsia-800/50"
+                              x-bind:title="'链式前置代理: ' + (node.dialerProxy || '')"
+                              x-text="'⛓ ' + (node.dialerProxy || '')"
+                            ></span>
+                            <span
+                              x-show="node.unsupportedClients && node.unsupportedClients.length > 0"
+                              class="shrink-0 px-1.5 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+                              x-bind:title="'导出到以下客户端时将自动安全跳过: ' + ((node.unsupportedClients || []).join(', '))"
+                            >部分端兼容</span>
                             <span x-show="node.isInfoHint" class="shrink-0 px-1.5 py-0.5 rounded text-[10px] bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300">提示占位</span>
                             <span
                               x-show="nodeDelayMap[node.name] === 'testing'"
@@ -1513,6 +1595,21 @@ export const Form = (props) => {
 
                 {/* Tab 3: General & Multi-Source Merge Options */}
                 <div x-cloak x-show="activeTab === 'general'" class="space-y-3">
+                  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
+                    <div>
+                      <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">规则集下载加速源（Rule-Set 镜像切换）</div>
+                      <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">当客户端直连 GitHub 拉取分流规则集缓慢或失败时，可切换加速镜像源（随订阅参数无状态生效）。</div>
+                    </div>
+                    <select
+                      x-model="rulesetMirror"
+                      class="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 shrink-0"
+                    >
+                      <option value="gh-proxy">gh-proxy 镜像加速（默认）</option>
+                      <option value="jsdelivr">jsDelivr 全球 CDN</option>
+                      <option value="github">GitHub Raw 原生直连</option>
+                    </select>
+                  </div>
+
                   <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 cursor-pointer">
                     <div>
                       <div class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t('expandProviders')}</div>
@@ -1778,45 +1875,69 @@ export const Form = (props) => {
           </div>
 
           {/* Short Link Control Bar */}
-          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800">
-            <div class="flex-1 flex items-center gap-2">
-              <span class="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">{t('customShortCode')}:</span>
-              <input
-                type="text"
-                x-model="customShortCode"
-                placeholder="留空自动生成或复用随机安全短码（私有模式须 24–128 位）"
-                class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
-              />
-              <button
-                type="button"
-                x-on:click="generateRandomShortCode()"
-                class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
-                title="生成全新 32 位随机安全短码（用于新建或轮换令牌）"
-              >
-                随机短码
-              </button>
+          <div class="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-2.5">
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div class="flex-1 flex items-center gap-2">
+                <span class="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">{t('customShortCode')}:</span>
+                <input
+                  type="text"
+                  x-model="customShortCode"
+                  placeholder="留空自动生成或复用随机安全短码（私有模式须 24–128 位）"
+                  class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
+                />
+                <button
+                  type="button"
+                  x-on:click="generateRandomShortCode()"
+                  class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
+                  title="生成全新 32 位随机安全短码"
+                >
+                  随机短码
+                </button>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  x-show="shortenedLinks || (customShortCode && customShortCode.trim())"
+                  x-on:click="rotateShortCode()"
+                  x-bind:disabled="rotatingShortCode || shortening"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors flex items-center gap-1 whitespace-nowrap"
+                  title="立即在后台销毁旧短码并换发全新随机短链（防旧链接外泄）"
+                >
+                  <i class="fas fa-rotate text-[10px]" x-bind:class="rotatingShortCode ? 'fa-spin' : ''"></i>
+                  <span x-text="rotatingShortCode ? '轮换中…' : '轮换短码'"></span>
+                </button>
+                <button
+                  type="button"
+                  x-on:click="shortenedLinks ? shortenedLinks = null : shortenLinks()"
+                  x-bind:disabled="!shortenedLinks && shortening"
+                  class="px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0"
+                  x-bind:class="shortenedLinks
+                    ? 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                    : 'bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-50'"
+                >
+                  <i class="fas text-[11px]" x-bind:class="shortenedLinks ? 'fa-expand-alt' : (shortening ? 'fa-spinner fa-spin' : 'fa-bolt')"></i>
+                  <span x-text="shortenedLinks ? showFullLinksText : (shortening ? shorteningText : shortenLinksText)"></span>
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              x-on:click="shortenedLinks ? shortenedLinks = null : shortenLinks()"
-              x-bind:disabled="!shortenedLinks && shortening"
-              class="px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0"
-              x-bind:class="shortenedLinks
-                ? 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-                : 'bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-50'"
-            >
-              <i class="fas text-[11px]" x-bind:class="shortenedLinks ? 'fa-expand-alt' : (shortening ? 'fa-spinner fa-spin' : 'fa-bolt')"></i>
-              <span x-text="shortenedLinks ? showFullLinksText : (shortening ? shorteningText : shortenLinksText)"></span>
-            </button>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/60 dark:border-slate-800/70 text-xs">
+              <label class="inline-flex items-center gap-2 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="开启后，普通浏览器（Mozilla/5.0）或微信/Telegram 链接预览爬虫访问短链直接返回伪装 404，仅放行 Clash/Sing-Box/Surge/Shadowrocket 等代理客户端 UA；切换后点击「生成订阅」并发布短链生效">
+                <input type="checkbox" x-model="clientOnlyShortLink" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
+                <span>禁止浏览器与聊天预览爬虫直接打开订阅链接（仅放行代理客户端 UA，防泄露并省 CF 配额）</span>
+              </label>
+            </div>
           </div>
 
-          {/* Compact 2-Column Responsive Grid for 4-Target Links */}
+          {/* Compact 2-Column Responsive Grid for Adaptive + 4-Target Links */}
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {LINK_FIELDS.map((field) => (
+            {LINK_FIELDS.map((field) => {
+              const fieldTitle = field.customTitle ? (isEn ? field.customTitleEn : field.customTitle) : t(field.labelKey);
+              return (
               <div
                 key={field.key}
                 x-show={`generatedLinks?.${field.key}`}
-                x-bind:class={field.key === 'clash' ? "clashMode === 'inline' ? 'lg:col-span-2' : ''" : undefined}
+                x-bind:class={field.key === 'auto' ? "'lg:col-span-2'" : (field.key === 'clash' ? "clashMode === 'inline' ? 'lg:col-span-2' : ''" : undefined)}
                 class="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-[#0c111d]/70 space-y-2.5"
               >
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1824,7 +1945,7 @@ export const Form = (props) => {
                     <span class={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded border ${field.accent}`}>
                       {field.badge}
                     </span>
-                    <span class="text-xs font-semibold text-slate-800 dark:text-slate-200">{t(field.labelKey)}</span>
+                    <span class="text-xs font-semibold text-slate-800 dark:text-slate-200">{fieldTitle}</span>
                   </div>
 
                   <div class="flex flex-wrap items-center gap-1">
@@ -1842,7 +1963,7 @@ export const Form = (props) => {
 
                     <button
                       type="button"
-                      x-on:click={`openQrModal('${t(field.labelKey)}', '${field.key}')`}
+                      x-on:click={`openQrModal('${fieldTitle}', '${field.key}')`}
                       class="px-2 py-1 rounded-md text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors flex items-center gap-1"
                       title="二维码扫码导入（未转短链时将自动生成短链）"
                     >
@@ -1905,7 +2026,8 @@ export const Form = (props) => {
                   x-bind:class="shortenedLinks ? 'text-primary-600 dark:text-primary-400 font-medium' : 'text-slate-600 dark:text-slate-400'"
                 />
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       </div>

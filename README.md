@@ -10,17 +10,18 @@
   - **顶部固定导航栏**：集中挂载**「操作历史」**（含记录计数与还原态高亮）、语言切换、深浅色切换及醒目**「退出」**按钮（配置 `ADMIN_PASSWORD` 或 `PRIVATE_MODE=true` 时自动启用）；「文档」与「GitHub」统一归入页脚；
   - **工作台头部与 18 行输入卡片（内嵌底部常驻节点体检面板）**：工作台右上角提供全局**「节点体检」**入口；主编辑区默认展示 **18 行**（`402px`），紧随**「自定义（`clashMode = custom`）」**与**「纯净节点池（`clashMode = inline`）」**模式切换；**节点体检结果直接渲染在主工作台卡片（`#primary-workbench-card`）底部**，编辑输入源或切换模式时自动标注「输入已变更 · 重新体检」而不会自动消失，除非用户主动点击「收起」（或「重置」）；
   - **三层解耦拉取与清洗架构（单源独立策略 · 全局拉取清洗 · 输出封装互不干扰）**：
-    1. **单源独立策略（`# @ua=...` 注释指令 + 节点体检可视化配置）**：每个输入源支持独立设置 `@ua`（含 `auto-retry` 遇到 403 自动轮换客户端 UA）、`@name`（源别名）、`@prefix` / `@suffix`（节点命名前后缀）、`@include` / `@exclude`（单源正则过滤）、`@redirect=follow`（逐跳公网 HTTPS SSRF 校验的 302 跟随）、`@headers`（安全自定义请求头）与 `@passthrough=provider`（当机场 Cloudflare Bot Fight 封禁 Worker 机房 IP 时，生成带独立请求头的 Mihomo `proxy-providers` 交由本机 Clash 直连拉取），**绝不污染其他输入源**；
+    1. **单源独立策略（`# @ua=...` 注释指令 + 节点体检可视化配置 + 跨源链式落地代理）**：每个输入源支持独立设置 `@ua`（含 `auto-retry` 遇到 403 自动轮换客户端 UA）、`@name`（源别名）、`@prefix` / `@suffix`（节点命名前后缀）、`@include` / `@exclude`（单源正则过滤）、`@dialer` / `@dialer-copy`（跨源链式前置代理，支持把机场专线节点作为静态住宅 IP / 自建落地源的前置跳板，自动映射为 Clash `dialer-proxy`、Sing-Box `detour` 与 Surge `underlying-proxy`，并在前置源掉线或协议不兼容时自动防直连漏 IP）、`@redirect=follow`（逐跳公网 HTTPS SSRF 校验的 302 跟随）、`@headers`（安全自定义请求头）与 `@passthrough=provider`（生成带独立请求头与 `override.dialer-proxy` 的 Mihomo `proxy-providers` 交由本机 Clash 直连拉取），**绝不污染其他输入源**；
     2. **全局拉取与节点清洗（体检与所有输出模式共用）**：将「全局默认拉取头」（留空默认 `clash.meta`，绝不向上游机场泄露浏览器 `Mozilla/5.0` UA，同时与下游客户端 Sing-Box 版本 / Clash `.mrs` 识别完全解耦）提升至独立的共用配置层，在「节点体检」「自定义」「纯净节点池」中行为 100% 一致；
-    3. **四端输出封装层**：切换「自定义」与「纯净节点池」仅决定最终输出格式与分流规则，不再暗中改变上游拉取方式或节点体检结果；全页底部仅保留唯一一个**「生成订阅」**主按钮与危险红色**「重置」**按钮；
-  - **逐源与逐节点双层点击检视 + 单节点离线二维码直享**：
-    - 在「节点体检」中点击任意一行**输入源**，即可原位展开该源的**节点情况**、**单源独立策略可视化表单**与输入源**详情 / 源码**；
-    - 在单源节点列表或合并后的总**「节点清单」**中点击**任意一个节点**（或右侧「源码」按钮），即可直接基于体检内存缓存零请求展开该节点的 5 格式**节点源码**（**原始源码**、**Clash YAML**、**Sing-Box JSON**、**分享链接 URI** 与 **Surge**，支持一键复制与定位来源行）；
+    3. **多端输出封装与无状态镜像加速**：切换「自定义」与「纯净节点池」仅决定最终输出格式与分流规则（支持 `ruleset_mirror` 一键切换 `gh-proxy` / `jsDelivr` / `GitHub Raw` 规则集镜像源，零 KV 写入）；全页底部仅保留唯一一个**「生成订阅」**主按钮与危险红色**「重置」**按钮；
+  - **多机场流量/到期聚合预警 + 逐源/逐节点检视 + 客户端协议兼容提示 + 单节点离线二维码直享**：
+    - **多机场 `subscription-userinfo` 聚合与 1970 防呆**：自动累加全部远程机场源的已用流量与总额度（兼容浮点字节计数），取最早有效到期时间（自动忽略 `expire=0` 避免客户端误显 `1970-01-01`），同时写入所有输出端响应头并在节点体检面板展示单源与汇总流量/到期预警徽标；
+    - 在「节点体检」中点击任意一行**输入源**，即可原位展开该源的**节点情况**（含流量配额徽标）、**单源独立策略可视化表单**（含跨源 `@dialer` 候选自动补全）与输入源**详情 / 源码**；
+    - 在单源节点列表或合并后的总**「节点清单」**中自动标注 `⛓` 链式跳板与**「部分端兼容」**协议提示（如 Surge 不支持 VLESS / AnyTLS / WireGuard，Sing-Box 与 Surge 不支持 SSR），点击**任意一个节点**即可基于体检内存缓存零请求展开 5 格式**节点源码**（**原始源码**、**Clash YAML**、**Sing-Box JSON**、**分享链接 URI** 与 **Surge**）；
     - 每个节点右侧均配备**「二维码」**快捷按钮（展开的节点源码栏同步提供**「分享二维码」**），纯浏览器离线渲染单节点分享 URI 矢量 SVG 二维码，支持手机/桌面客户端直接扫码导入单节点、复制单节点链接与下载 SVG；
     - 本地 Clash 内核连接、直推热加载与延迟探测统一合并进**「本机 Clash 测活」**面板。
 - **Cloudflare Workers 免费版极致配额与 `<10ms CPU` 优化（零 `Error 1102` 超限、体检后操作零重复请求）**：
   - **后端 `<10ms` CPU 预算切片解析**：解析含上万条 `rules:` / `rule-providers:` 的大型机场 Clash YAML 时，在 `js-yaml` 解析前直接零分配切片剥离冗余规则段（400KB+ 双机场订阅解析 CPU 从 `~205ms` 降至 `<8ms`），配合预编译国家/地区正则缓存、`WeakMap` 节点指纹记忆化与 Isolate 级 45 秒短时上游抓取去重缓存，彻底消除 Cloudflare Workers Free 计划 `Worker exceeded resource limits`；
-  - **前端体检缓存优先（零冗余 Worker / KV 请求）**：一次「节点体检」完成后，查看任意节点 5 格式源码、生成单节点分享二维码、切换去重/过滤提示节点开关、增删屏蔽规则/拉黑死节点、移除异常源、调整单源 `@name`/`@prefix`/`@suffix`/`@include`/`@exclude` 策略、在「纯净节点池」模式下点击「生成订阅」（免除重复 `/clash/validate`）或「直推本地内核热加载」（浏览器本地直出 YAML）均 **100% 在浏览器内存中即时完成，消耗 0 次 Worker 请求**（敏感节点载荷仅驻留内存，绝不写入 `localStorage`）。
+  - **前端体检缓存优先（零冗余 Worker / KV 请求）**：一次「节点体检」完成后，查看任意节点 5 格式源码、生成单节点分享二维码、切换去重/过滤提示节点开关、增删屏蔽规则/拉黑死节点、移除异常源（同步重算汇总流量）、调整单源 `@name`/`@prefix`/`@suffix`/`@include`/`@exclude`/`@dialer`/`@dialer-copy` 策略、在「纯净节点池」模式下点击「生成订阅」（免除重复 `/clash/validate`）或「直推本地内核热加载」（浏览器本地直出 YAML）均 **100% 在浏览器内存中即时完成，消耗 0 次 Worker 请求**（敏感节点载荷仅驻留内存，绝不写入 `localStorage`）。
 - **全编辑区本地打包 CodeMirror 6 套件**：全站 4 处编辑区域（18 行主输入源工作台、动态屏蔽节点规则框、基础配置模板与自定义 JSONC 规则框）均由本地单文件打包的 CodeMirror 6 驱动（`/assets/xuker-editor.js`，零外部 CDN 脚本依赖，`immutable` + `ETag/304` 强缓存），支持异构词法高亮、行号栏、`/* ... */` 与 `{}`/`[]`/YAML 代码折叠、深浅色自动同步、多步 `⌘Z`/`⌘⇧Z` 撤销重做及行号一键跳转。原生支持 `#`、`//`、`;` 单行/行尾注释与 `/* ... */` 多行块注释（快捷键 `⌘/` 或 `Ctrl+/`、`Shift+Alt+A` 或 `⌘⇧/`）。
 - **后台全链路 KV 存储去重（零冗余空间占用）**：
   - **短链去重（`/shorten-v2`）**：对订阅查询参数做规范化排序与 SHA-256 反向索引（`xuker:shortlink:idx:*`），多次对相同订阅生成随机短链时直接复用已有安全短码（零新增 KV Key、零重复写入）；传入固定 `shortCode` 且内容未变时自动跳过冗余 `kv.put`；
@@ -30,7 +31,7 @@
 - **动态与交互式双层失效清理**：短链拉取时动态剥离失联源、套餐到期占位假节点与动态屏蔽名单节点；工作台「节点体检 → 本机 Clash 测活」支持连接本地 `127.0.0.1:9090` / `:9097` 直推热加载并并发探测延迟，一键剔除手工死节点并将远程订阅内死节点加入动态屏蔽名单。
 - **自动短链唤起与纯离线多模式二维码**：点击客户端导入或二维码时自动生成（或复用）固定短链防长 URL 截断；内置零外部请求的纯离线矢量二维码生成器，支持订阅直链与 `clash://` / `flclash://` / `mihomo://` 扫码唤起切换及 SVG 下载。
 - **按日期倒序的操作历史与 Gzip 压缩同步**：仅在点击底部「生成订阅」产出最终订阅链接（及发布固定短链）时，自动将输入源与全部配置经 Web Streams `gzip` 压缩后同步至后端 KV（保留最近 50 条）；单纯的「节点体检」仅压缩记录在本机 `localStorage`（最多 30 条）。支持从顶部「操作历史」一键完整还原并在页面顶部醒目标注「当前为历史还原」状态。
-- **多重防爆破私有工作台**：配置 `ADMIN_PASSWORD`（或 `PRIVATE_MODE=true`）后提供专属中文 Web 登录页（本机 30 天免输密码 `HttpOnly` 签名会话，零浏览器原生弹窗、零 KV 额度消耗），内置纯矢量图形算术验证码、WebCrypto SHA-256 算力证明（PoW）、单次防重放、蜜罐防爬与 IP 5 次失败自动锁定冷却；客户端只读短链 `/c/:code` 免密直出且不暴露上游订阅 URL。
+- **多重防爆破私有工作台、一链通自适应短链与防探测保护**：配置 `ADMIN_PASSWORD`（或 `PRIVATE_MODE=true`）后提供专属中文 Web 登录页（本机 30 天免输密码 `HttpOnly` 签名会话，零浏览器原生弹窗、零 KV 额度消耗），内置纯矢量图形算术验证码、WebCrypto SHA-256 算力证明（PoW）、单次防重放、蜜罐防爬与 IP 5 次失败自动锁定冷却；支持 `/auto` 与 `/a/:code` 按客户端 `User-Agent` 自适应一链分发四端配置，可选开启**「仅允许代理客户端拉取（`client_only=true`）」**对普通浏览器与聊天软件链接预览爬虫静默返回 `404`，并支持**「轮换短码」**一键吊销旧短码与反向索引。
 
 ## 支持矩阵
 
@@ -39,7 +40,7 @@
 | **输入协议 URI** | `vless`、`vmess`、`hy2` / `hysteria2`、`hysteria` (v1)、`trojan`、`ss`、`ssr`、`tuic`、`anytls`、`socks5` / `socks`、`http-proxy` / `https-proxy`、`wireguard` / `wg` |
 | **输入配置与订阅** | `https://` 远程订阅、Base64 订阅块、Clash / Mihomo YAML、Sing-Box JSON / JSONC、Surge INI / 单行节点（含 `snell`） |
 | **CodeMirror 6 编辑器** | 默认 18 行主工作台、行号栏、`/* */` 与 `{}`/`[]`/YAML 代码折叠、`#` `//` `;` `/* */` 注释快捷键（`⌘/`、`Shift+Alt+A`）、多步 `⌘Z` 撤销重做、体检行号一键跳转、1:1 保行号剥离 |
-| **输出客户端格式** | Clash / Mihomo (`YAML`)、Sing-Box (`JSON`，自动适配 1.11 / 1.12+ / 1.14+)、Surge (`CONF`)、Xray / V2Ray (`Base64 URI`) |
+| **输出客户端格式** | 自适应一链通 (`/auto` · `/a/:code`，按 UA 自动识别)、Clash / Mihomo (`YAML`)、Sing-Box (`JSON`，自动适配 1.11 / 1.12+ / 1.14+)、Surge (`CONF`)、Xray / V2Ray (`Base64 URI`) |
 | **客户端一键唤起** | Clash Party / Clash Verge (`clash://`)、Mihomo Party (`mihomo://`)、FlClash (`flclash://`)、Sing-Box (`sing-box://`)、Surge (`surge:///`) |
 
 ## 两种聚合模式选型
@@ -109,14 +110,14 @@ npm run build:node && PORT=8787 node dist/node-server.cjs
 
 | 路径 | 方法 | 说明 |
 | --- | --- | --- |
-| `/clash`、`/singbox`、`/surge`、`/xray` | `GET` | 按 `config`（及可选 `filter_info_nodes`、`exclude`、`dedupe`）实时生成对应客户端订阅 |
+| `/auto`、`/clash`、`/singbox`、`/surge`、`/xray` | `GET` | 按 `config`（及可选 `filter_info_nodes`、`exclude`、`dedupe`、`client_only`、`ruleset_mirror`）实时生成对应客户端订阅（`/auto` 按客户端 UA 自适应分发，统一汇总回传多机场 `subscription-userinfo` 响应头） |
 | `/clash/validate` | `POST` | 校验纯净节点池（`inline`）输入并返回有效节点数与过滤/去重统计 |
-| `/api/preview` | `POST` | 节点体检接口：默认返回严格脱敏摘要；工作台体检传 `includeNodePayloads: true` 时单次返回内存级多格式节点载荷，支撑后续源码查看、单节点二维码、过滤去重与单源改名策略零请求本地完成 |
+| `/api/preview` | `POST` | 节点体检接口：返回单源及汇总流量到期摘要（`trafficSummary`）、协议客户端兼容矩阵；传 `includeNodePayloads: true` 时单次返回内存级多格式节点载荷，支撑后续源码查看、单节点二维码、过滤去重与单源改名/链式策略零请求本地完成 |
 | `/api/preview/node-source` | `POST` | 单节点源码按需兜底接口（受私有工作台鉴权与防跨站保护）：当无前端体检内存载荷时，仅定向解析目标源并返回该单节点的 5 种格式源码 |
 | `/api/snapshots`、`/api/snapshots/:id` | `GET` / `POST` / `DELETE` | 读取、压缩同步与删除后端操作历史记录（相同有效订阅链接跨日期自动去重，零冗余写入） |
-| `/shorten-v2` | `POST` | 生成、复用或按 `shortCode` 原址更新固定短链（相同订阅自动复用已有短码） |
-| `/c/:code`、`/b/:code`、`/s/:code`、`/x/:code` | `GET` | 客户端只读固定短链（分别对应 Clash、Sing-Box、Surge、Xray） |
-| `/resolve` | `GET` | 反解析同源短链，供网页端自动回填历史配置与过滤规则 |
+| `/shorten-v2` | `POST` | 生成、复用、按 `shortCode` 原址更新固定短链，或通过 `revokeCode` + `forceRotate` 一键吊销旧短码并轮换新短码 |
+| `/a/:code`、`/c/:code`、`/b/:code`、`/s/:code`、`/x/:code` | `GET` | 客户端只读固定短链（`/a/:code` 按 UA 自适应分发，其余分别对应 Clash、Sing-Box、Surge、Xray；支持 `client_only=true` 静默拦截浏览器与预览爬虫） |
+| `/resolve` | `GET` | 反解析同源短链（含 `/a/:code`），供网页端自动回填历史配置与过滤规则 |
 | `/assets/xuker-editor.js` | `GET` | 本地打包的 CodeMirror 6 编辑器脚本（带 `ETag` 与 `immutable` 强缓存） |
 | `/auth/challenge`、`/auth/login`、`/auth/logout` | `GET` / `POST` | 私有模式下签发矢量验证码 + PoW 挑战、校验登录并管理 `HttpOnly` 签名会话 |
 

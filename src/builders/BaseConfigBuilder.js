@@ -10,6 +10,8 @@ import {
 import { createTranslator } from '../i18n/index.js';
 import { generateRules, getOutbounds, PREDEFINED_RULE_SETS } from '../config/index.js';
 import { deduplicateProxies, filterProxiesByOptions, isValidProxyNode } from './helpers/proxyHelpers.js';
+import { aggregateSubscriptionUserinfos } from '../utils/subscriptionUserinfo.js';
+import { normalizeRulesetMirror } from '../config/index.js';
 
 export class BaseConfigBuilder {
     constructor(inputString, baseConfig, lang, userAgent, groupByCountry = false, includeAutoSelect = true, expandProviders = false) {
@@ -34,10 +36,17 @@ export class BaseConfigBuilder {
         this.providerNodeNames = [];
         this.autoProviderDescriptors = undefined;
         this.subscriptionUserinfo = undefined;
+        this.collectedSubscriptionUserinfos = [];
+        this.rulesetMirror = 'gh-proxy';
     }
 
     setUpstreamUserAgent(upstreamUa) {
         this.upstreamUserAgent = upstreamUa;
+        return this;
+    }
+
+    setRulesetMirror(mirror) {
+        this.rulesetMirror = normalizeRulesetMirror(mirror);
         return this;
     }
 
@@ -112,8 +121,11 @@ export class BaseConfigBuilder {
             }
 
             const { content, format, url: originalUrl, subscriptionUserinfo } = fetchResult;
-            if (subscriptionUserinfo && !this.subscriptionUserinfo) {
-                this.subscriptionUserinfo = subscriptionUserinfo;
+            if (subscriptionUserinfo) {
+                this.collectedSubscriptionUserinfos.push(subscriptionUserinfo);
+                if (!this.subscriptionUserinfo) {
+                    this.subscriptionUserinfo = subscriptionUserinfo;
+                }
             }
 
             if (wantsDirectProvider) {
@@ -370,6 +382,9 @@ export class BaseConfigBuilder {
     }
 
     getSubscriptionUserinfo() {
+        if (this.collectedSubscriptionUserinfos.length > 0) {
+            return aggregateSubscriptionUserinfos(this.collectedSubscriptionUserinfos)?.header || this.subscriptionUserinfo;
+        }
         return this.subscriptionUserinfo;
     }
 

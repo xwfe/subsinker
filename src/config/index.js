@@ -10,7 +10,9 @@ export {
 	CLASH_SITE_RULE_SET_BASE_URL,
 	CLASH_IP_RULE_SET_BASE_URL,
 	SURGE_SITE_RULE_SET_BASEURL,
-	SURGE_IP_RULE_SET_BASEURL
+	SURGE_IP_RULE_SET_BASEURL,
+	normalizeRulesetMirror,
+	resolveRuleSetBaseUrls
 } from './ruleUrls.js';
 
 // Rules
