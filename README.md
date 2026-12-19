@@ -129,6 +129,7 @@ npm run build:node && PORT=8787 node dist/node-server.cjs
 
 - [私有订阅聚合部署与安全防护指南](docs/private-deployment.md)
 - [多源聚合、无损去重与失效订阅/节点动态清理指南](docs/smart-subscription.md)
+- [客户端导入与订阅诊断常见问题排查指南](docs/troubleshooting.md)（含 FlClash `校验 TLS 证书` 报错、`HTTP 3xx` 迁移一键替换、`0 节点` 与 `超限` 诊断、`403` 机房拦截透传等）
 
 ## 致谢
 

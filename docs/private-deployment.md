@@ -4,7 +4,7 @@
 
 ## 日常使用流程
 
-多机场与本地 `smart.js` 配合时，建议先阅读 [多源聚合、无损去重与失效订阅/节点动态清理指南](smart-subscription.md)。
+多机场与本地 `smart.js` 配合时，建议先阅读 [多源聚合、无损去重与失效订阅/节点动态清理指南](smart-subscription.md)；若遇到客户端添加订阅提示 TLS 证书报错（如 FlClash `安全连接失败`）或节点体检 `3xx` / `403` / `0 节点` / `超限` 诊断，请参阅 [客户端导入与订阅诊断常见问题排查指南](troubleshooting.md)。
 
 1. 浏览器打开部署域名（如 `https://c.xdw.cc.cd`），在专属 Web 登录页输入管理员密码并完成算术安全验证登录（默认勾选本机 30 天免输密码，采用无状态 `HttpOnly` 签名 Cookie，不弹浏览器原生 Basic Auth 弹窗；顶部导航栏右侧常驻**「操作历史」**与**「退出」**按钮）。
 2. 在「输入源」默认 **18 行**（`402px`）CodeMirror 6 编辑区中逐行或混合粘贴机场 `https://` 订阅、各协议单节点链接或 YAML / JSON / Surge 节点片段，并在下方选择**「自定义（`clashMode = custom`）」**或**「纯净节点池（`clashMode = inline`）」**。
