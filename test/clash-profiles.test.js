@@ -163,7 +163,7 @@ describe('Complete inline node pool aggregation', () => {
         vi.stubGlobal('fetch', fetchMock);
         const result = await collectInlineProxies(`${sourceA}\n${uri()}`);
         expect(result.proxies).toHaveLength(1);
-        expect(result.warnings).toEqual(['来源 1：来源返回 HTTP 302']);
+        expect(result.warnings).toEqual(['来源 1：来源触发 3xx 重定向（未自动跟随跳转）']);
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 

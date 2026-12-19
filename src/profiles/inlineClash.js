@@ -121,7 +121,7 @@ async function readSource(value, { userAgent = DEFAULT_UPSTREAM_USER_AGENT, dire
                     signal: AbortSignal.timeout(10000)
                 });
                 response = await fetch(request);
-                if (allowRedirectFollow && [301, 302, 303, 307, 308].includes(response.status)) {
+                if (allowRedirectFollow && response.status >= 300 && response.status < 400) {
                     const loc = response.headers?.get?.('location');
                     if (!loc || hop === 3) break;
                     currentUrl = sourceUrl(new URL(loc, currentUrl).toString());
@@ -138,8 +138,34 @@ async function readSource(value, { userAgent = DEFAULT_UPSTREAM_USER_AGENT, dire
         }
 
         if (!response.ok) {
+            const status = Number(response.status) || 0;
+            if (status >= 300 && status < 400) {
+                const rawLoc = response.headers?.get?.('location') || '';
+                let safeRedirectUrl = '';
+                let unsafeRedirect = false;
+                if (rawLoc) {
+                    try {
+                        safeRedirectUrl = sourceUrl(new URL(rawLoc, currentUrl).toString()).toString();
+                    } catch {
+                        unsafeRedirect = true;
+                    }
+                }
+                const redirectMsg = allowRedirectFollow
+                    ? '来源 3xx 重定向跳转次数超过 3 次上限'
+                    : (unsafeRedirect
+                        ? '来源触发 3xx 重定向，但目标非安全公网 HTTPS 地址'
+                        : '来源触发 3xx 重定向（未自动跟随跳转）');
+                const redirectErr = new ServiceError(redirectMsg, 502);
+                redirectErr.isRedirect3xx = true;
+                redirectErr.statusCode = status;
+                if (safeRedirectUrl) {
+                    redirectErr.redirectUrl = safeRedirectUrl;
+                }
+                lastError = redirectErr;
+                throw lastError;
+            }
             lastError = new ServiceError(`来源返回 HTTP ${response.status}`, 502);
-            if (isAutoRetry && [401, 403, 406].includes(response.status) && attempt + 1 < uaCandidates.length) {
+            if (isAutoRetry && [401, 403, 406].includes(status) && attempt + 1 < uaCandidates.length) {
                 continue;
             }
             throw lastError;
@@ -260,7 +286,12 @@ async function parseNodes(text) {
 
 async function normalizeSource(text) {
     const { raw, upstreamGroupNames } = await parseNodes(text);
-    if (!raw.length || raw.length > MAX_NODES) throw new InvalidConfigError('来源无节点或节点数量超限。');
+    if (!raw.length) {
+        throw new InvalidConfigError('来源未返回任何节点（响应为空或订阅已失效）。');
+    }
+    if (raw.length > MAX_NODES) {
+        throw new InvalidConfigError(`来源单源节点数量超限（共 ${raw.length} 个，上限 ${MAX_NODES} 个）。`);
+    }
     let materialized;
     if (typeof text === 'string' && text.includes('&') && text.includes('*')) {
         let fields = 0;
@@ -504,8 +535,11 @@ async function runInlineCollection(input, {
     exclude = '',
     userAgent = DEFAULT_UPSTREAM_USER_AGENT
 } = {}) {
-    if (typeof input !== 'string' || new TextEncoder().encode(input).byteLength > MAX_BYTES) {
-        throw new InvalidConfigError('输入为空或超过 2 MiB。');
+    if (typeof input !== 'string') {
+        throw new InvalidConfigError('输入内容为空。');
+    }
+    if (new TextEncoder().encode(input).byteLength > MAX_BYTES) {
+        throw new InvalidConfigError('输入内容体积超限（超过 2 MiB 上限）。');
     }
     const rawTrimmed = input.trim();
     const activeTrimmed = stripCommentsPreservingLines(input).trim();
@@ -524,9 +558,15 @@ async function runInlineCollection(input, {
         throw new InvalidConfigError('输入内容仅包含注释，请至少保留一条有效订阅或节点。');
     }
     const sourceSegments = resolveInlineSourceSegments(input);
-    if (!activeTrimmed || !sourceSegments.length || sourceSegments.length > MAX_NODES
-        || sourceSegments.filter(seg => /^https?:\/\//i.test(seg.raw)).length > MAX_SOURCES) {
-        throw new InvalidConfigError('最多支持 24 个远程订阅、4000 个节点。');
+    if (!activeTrimmed || !sourceSegments.length) {
+        throw new InvalidConfigError('输入内容未包含任何有效订阅或节点。');
+    }
+    const remoteSourceCount = sourceSegments.filter(seg => /^https?:\/\//i.test(seg.raw)).length;
+    if (remoteSourceCount > MAX_SOURCES) {
+        throw new InvalidConfigError(`远程订阅源数量超限（当前 ${remoteSourceCount} 个，上限 ${MAX_SOURCES} 个）。`);
+    }
+    if (sourceSegments.length > MAX_NODES) {
+        throw new InvalidConfigError(`输入条目数量超限（当前 ${sourceSegments.length} 条，上限 ${MAX_NODES} 条）。`);
     }
     const results = [];
     const originMap = new WeakMap();
@@ -596,6 +636,8 @@ async function runInlineCollection(input, {
                     reason,
                     directives,
                     effectiveUa: configuredUa,
+                    ...(error?.isRedirect3xx ? { isRedirect3xx: true } : {}),
+                    ...(typeof error?.redirectUrl === 'string' && error.redirectUrl ? { redirectUrl: error.redirectUrl } : {}),
                     warning: `来源 ${index}：${reason}`
                 };
             }

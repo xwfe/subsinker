@@ -3164,6 +3164,57 @@ export const formLogicFn = (t) => {
                 );
             },
 
+            async replaceSourceWithRedirectUrl(src) {
+                if (!src || !src.startLine || !src.redirectUrl || !this.input) return false;
+                const nextUrl = String(src.redirectUrl).trim();
+                if (!nextUrl) return false;
+
+                const rawLines = String(this.input).split('\n');
+                const idx = Math.max(0, Math.min(rawLines.length - 1, (Number(src.startLine) || 1) - 1));
+                const origFullLine = rawLines[idx] ?? '';
+                const hasCr = origFullLine.endsWith('\r');
+                const eol = hasCr ? '\r' : '';
+
+                const { lines } = scanLinesWithComments(this.input, { mode: 'mixed' });
+                const targetMeta = lines[idx] || { tokens: [] };
+                const codeTokens = targetMeta.tokens.filter(t => t.type === 'code');
+                const commentTokens = targetMeta.tokens.filter(t => t.type === 'comment');
+                const inlineDirTokens = extractDirectiveTokensFromCommentsLocal(commentTokens);
+                const proseRemarks = commentTokens
+                    .map(t => stripRecognizedDirectivesLocal(t.text))
+                    .filter(Boolean);
+
+                const origCode = codeTokens.map(t => t.text).join('').trim() || origFullLine.replace(/\r$/, '').trim();
+                const archiveComment = proseRemarks.length > 0
+                    ? `# [已替换 3xx 旧地址] ${origCode} ${proseRemarks.join(' ')}`
+                    : `# [已替换 3xx 旧地址] ${origCode}`;
+                const replacementActiveLine = inlineDirTokens.length > 0
+                    ? `${nextUrl} # ${inlineDirTokens.join(' ')}`
+                    : nextUrl;
+
+                rawLines.splice(idx, 1, `${archiveComment}${eol}`, `${replacementActiveLine}${eol}`);
+                const keepIdx = src.index;
+                this.input = rawLines.join('\n');
+
+                if (typeof fetch === 'function') {
+                    await this.previewNodes(true);
+                    if (this.inspectedSourceIndex === keepIdx) {
+                        const refreshed = (this.previewData?.sources || []).find(s => s.index === keepIdx);
+                        if (refreshed) this.loadSourcePolicyDraft(refreshed);
+                    }
+                }
+                this.notify(`已将来源 #${keepIdx} 替换为跳转新地址（原地址已自动注释保留）`, 'success');
+                return true;
+            },
+
+            async enableSourceRedirectFollow(src) {
+                if (!src || !src.startLine) return false;
+                this.loadSourcePolicyDraft(src);
+                this.sourcePolicyDraft.redirect = true;
+                await this.applySourcePolicy(src, true);
+                return true;
+            },
+
             removeSingleNode(node) {
                 if (!node) return;
                 if (node.removableSingle && node.startLine) {

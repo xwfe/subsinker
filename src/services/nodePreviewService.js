@@ -208,6 +208,8 @@ function finalizeSourceReport({
     directives = null,
     effectiveUa = '',
     subscriptionUserinfo = '',
+    isRedirect3xx = false,
+    redirectUrl = '',
     includeNodePayloads = false
 }) {
     const validList = Array.isArray(proxies) ? proxies : [];
@@ -249,6 +251,16 @@ function finalizeSourceReport({
 
     const safeDirectives = summarizeDirectivesSafe(directives);
     const parsedUserinfo = subscriptionUserinfo ? parseSubscriptionUserinfoHeader(subscriptionUserinfo) : null;
+    let redirectHostHint = '';
+    if (redirectUrl) {
+        try {
+            const u = new URL(redirectUrl);
+            const shortPath = u.pathname.length > 24 ? `${u.pathname.slice(0, 24)}…` : u.pathname;
+            redirectHostHint = `${u.hostname}${shortPath}`;
+        } catch {
+            redirectHostHint = '';
+        }
+    }
     return {
         index,
         kind,
@@ -264,7 +276,10 @@ function finalizeSourceReport({
         endLine,
         ...(safeDirectives ? { directives: safeDirectives } : {}),
         ...(effectiveUa ? { effectiveUa } : {}),
-        ...(parsedUserinfo ? { userinfo: parsedUserinfo } : {})
+        ...(parsedUserinfo ? { userinfo: parsedUserinfo } : {}),
+        ...(isRedirect3xx ? { isRedirect3xx: true } : {}),
+        ...(redirectHostHint ? { redirectHostHint } : {}),
+        ...(includeNodePayloads && redirectUrl ? { redirectUrl } : {})
     };
 }
 
@@ -518,6 +533,8 @@ export async function buildNodePreview(inputString, {
             directives: r.directives,
             effectiveUa: r.effectiveUa,
             subscriptionUserinfo: r.subscriptionUserinfo || '',
+            isRedirect3xx: Boolean(r.isRedirect3xx),
+            redirectUrl: r.redirectUrl || '',
             includeNodePayloads: withPayloads
         }));
         const trafficSummary = aggregateSubscriptionUserinfos(
@@ -605,7 +622,10 @@ export async function buildNodePreview(inputString, {
                     reason,
                     proxies: [],
                     directives: segDirectives,
-                    effectiveUa: sourceUa
+                    effectiveUa: sourceUa,
+                    isRedirect3xx: Boolean(fetched?.isRedirect3xx),
+                    redirectUrl: fetched?.redirectUrl || '',
+                    includeNodePayloads: withPayloads
                 }));
                 continue;
             }
@@ -649,12 +669,8 @@ export async function buildNodePreview(inputString, {
                     }
                 }
             }
-            const validRawProxies = segCandidates.filter(isValidProxyNode);
-            skippedInvalidTotal += segCandidates.length - validRawProxies.length;
-            const { proxies: validSegProxies } = applyPerSourceTransforms(validRawProxies, segDirectives);
-
-            if (validSegProxies.length === 0) {
-                const reason = validRawProxies.length > 0 ? '单源过滤后无剩余节点' : '未解析出有效节点';
+            if (segCandidates.length > 4000) {
+                const reason = `来源单源节点数量超限（共 ${segCandidates.length} 个，上限 4000 个）。`;
                 warnings.push(`来源 ${index}（远程订阅）：${reason}`);
                 sources.push(finalizeSourceReport({
                     index,
@@ -666,7 +682,35 @@ export async function buildNodePreview(inputString, {
                     proxies: [],
                     directives: segDirectives,
                     effectiveUa: fetched.effectiveUa || sourceUa,
-                    subscriptionUserinfo: fetched.subscriptionUserinfo || ''
+                    subscriptionUserinfo: fetched.subscriptionUserinfo || '',
+                    includeNodePayloads: withPayloads
+                }));
+                continue;
+            }
+
+            const validRawProxies = segCandidates.filter(isValidProxyNode);
+            skippedInvalidTotal += segCandidates.length - validRawProxies.length;
+            const { proxies: validSegProxies } = applyPerSourceTransforms(validRawProxies, segDirectives);
+
+            if (validSegProxies.length === 0) {
+                const reason = validRawProxies.length > 0
+                    ? '单源过滤后无剩余节点'
+                    : (segCandidates.length > 0
+                        ? '来源返回的节点格式无效或缺少必填连接参数。'
+                        : '来源未返回任何节点（响应为空或订阅已失效）。');
+                warnings.push(`来源 ${index}（远程订阅）：${reason}`);
+                sources.push(finalizeSourceReport({
+                    index,
+                    kind: 'remote',
+                    startLine: seg.startLine,
+                    endLine: seg.endLine,
+                    status: 'failed',
+                    reason,
+                    proxies: [],
+                    directives: segDirectives,
+                    effectiveUa: fetched.effectiveUa || sourceUa,
+                    subscriptionUserinfo: fetched.subscriptionUserinfo || '',
+                    includeNodePayloads: withPayloads
                 }));
             } else {
                 for (const p of validSegProxies) {

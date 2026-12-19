@@ -31,7 +31,7 @@
      - `@name=主力专线`、`@prefix="[专线] "`、`@suffix=" · 主力"`（单源备注与节点命名前后缀，自动同步源内链式 `dialer-proxy` / `detour` 引用）；
      - `@include="香港|日本|IEPL"`、`@exclude="倍率|测试"`（单源正则保留/排除，不影响其他机场订阅）；
      - `@dialer="🇭🇰 香港专线 01"` 与 `@dialer-copy`（**跨源链式落地代理**：将该源节点挂载到任意其他源节点或策略组之后作为落地出口，自动转换为 Clash `dialer-proxy`、Sing-Box `detour` 与 Surge `underlying-proxy`；加 `@dialer-copy` 时同时保留原始直连节点与 `[链式]` 克隆节点；若前置中转源失联或被目标客户端跳过，服务端自动安全剔除对应链式节点以防直连暴露真实本机 IP）；
-     - `@redirect=follow`（允许该源最多 3 跳 HTTPS 302 重定向，且每一跳均执行公网域名与防内网 SSRF 校验）；
+     - `@redirect=follow`（允许该源最多 3 跳 HTTPS 3xx 重定向跟随，且每一跳均执行公网域名与防内网 SSRF 校验；若机场已迁移域名，节点体检支持一键替换为 3xx 指向的新地址并自动注释保留原地址）；
      - `@passthrough=provider`（当机场开启 Cloudflare Bot Fight 封禁 Worker 机房 IP 导致改 UA 仍 403 时，在 `custom` Clash 配置中生成携带独立 `header.User-Agent` / `filter` / `override` 含 `dialer-proxy` 的原生 `proxy-providers`，交由本机 Clash 客户端直连拉取）；
      - `@headers="X-Custom-Token: xxx"`（单源自定义安全请求头，自动剥离 `Host`/`Cookie`/`CF-*` 等敏感或逐跳头，且 `/api/preview` 仅回显键名绝不泄露密钥值）。
    - **第 2 层 · 全局拉取与节点清洗（体检与所有输出模式共用）**：「全局默认拉取头」默认采用 `clash.meta`（绝不向上游机场透传浏览器 `Mozilla/5.0` UA，并与下游客户端请求头识别完全分离），在「节点体检」「自定义」「纯净节点池」中统一生效。

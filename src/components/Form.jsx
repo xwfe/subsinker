@@ -793,7 +793,7 @@ export const Form = (props) => {
                         <span
                           x-show="src.directives && src.directives.redirect === 'follow'"
                           class="px-1.5 py-0.5 rounded text-[10px] bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/60 dark:border-amber-800/50"
-                        >允许302</span>
+                        >允许3xx</span>
                         <span
                           x-show="src.directives && src.directives.passthrough === 'provider'"
                           class="px-1.5 py-0.5 rounded text-[10px] bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200/60 dark:border-cyan-800/50"
@@ -832,6 +832,16 @@ export const Form = (props) => {
                           class="px-2 py-0.5 rounded-md text-[11px] bg-red-100/80 dark:bg-red-950/70 text-red-700 dark:text-red-300"
                           x-text="src.reason || '失效'"
                         ></span>
+                        <button
+                          type="button"
+                          x-show="Boolean(src.redirectUrl)"
+                          {...{ 'x-on:click.stop': 'replaceSourceWithRedirectUrl(src)' }}
+                          class="px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xs transition-colors flex items-center gap-1"
+                          title="将原地址自动注释归档，替换为 3xx 指向的新地址并立即重新体检"
+                        >
+                          <i class="fas fa-wand-magic-sparkles text-[10px]"></i>
+                          <span>替换为新地址</span>
+                        </button>
                         <span class="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:inline" x-text="inspectedSourceIndex === src.index ? '收起详情' : '策略与源码'"></span>
                         <button
                           type="button"
@@ -871,12 +881,38 @@ export const Form = (props) => {
 
                         <div
                           x-show="getSourceNodes(src).length === 0"
-                          class="px-3 py-2 rounded-lg border text-xs"
+                          class="px-3 py-2.5 rounded-lg border text-xs space-y-2"
                           x-bind:class="src.status === 'failed'
                             ? 'bg-red-50/70 dark:bg-red-950/40 border-red-200/70 dark:border-red-900/60 text-red-700 dark:text-red-300'
                             : 'bg-slate-50 dark:bg-slate-900/60 border-slate-200/70 dark:border-slate-800 text-slate-500 dark:text-slate-400'"
                         >
-                          <span x-text="src.reason ? ('诊断结果：' + src.reason) : '该输入源未解析出可展示的节点。'"></span>
+                          <div class="flex flex-wrap items-center gap-2">
+                            <span x-text="src.reason ? ('诊断结果：' + src.reason) : '该输入源未解析出可展示的节点。'"></span>
+                            <span
+                              x-show="Boolean(src.redirectHostHint)"
+                              class="px-2 py-0.5 rounded bg-white/80 dark:bg-slate-900/80 border border-red-200/70 dark:border-red-800/60 font-mono text-[11px] text-slate-700 dark:text-slate-200"
+                              x-text="'新地址目标: ' + (src.redirectHostHint || '')"
+                            ></span>
+                          </div>
+                          <div x-show="Boolean(src.isRedirect3xx)" class="flex flex-wrap items-center gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              x-show="Boolean(src.redirectUrl)"
+                              x-on:click="replaceSourceWithRedirectUrl(src)"
+                              class="px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors flex items-center gap-1.5 shadow-2xs"
+                            >
+                              <i class="fas fa-wand-magic-sparkles text-[10px]"></i>
+                              <span>一键替换为新地址（自动注释原地址）</span>
+                            </button>
+                            <button
+                              type="button"
+                              x-show="src.kind === 'remote' && !(src.directives && src.directives.redirect === 'follow')"
+                              x-on:click="enableSourceRedirectFollow(src)"
+                              class="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-primary-400 transition-colors"
+                            >
+                              或保留原地址并开启 3xx 自动跟随 (@redirect=follow)
+                            </button>
+                          </div>
                         </div>
 
                         <div x-show="getSourceNodes(src).length > 0" class="max-h-52 overflow-y-auto thin-scroll border border-slate-200/70 dark:border-slate-800 rounded-lg">
@@ -1120,11 +1156,11 @@ export const Form = (props) => {
                           </div>
                         </div>
 
-                        {/* Remote Edge-Case Switches: Safe 302 Redirect & Local Clash Provider Passthrough */}
+                        {/* Remote Edge-Case Switches: Safe 3xx Redirect & Local Clash Provider Passthrough */}
                         <div x-show="src.kind === 'remote'" class="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-0.5 text-xs">
-                          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="部分机场短链会 302 跳转到真实 CDN 订阅地址；开启后每跳均经过公网 HTTPS 安全校验">
+                          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="部分机场订阅会触发 3xx 重定向到新域名或 CDN 地址；开启后自动跟随最多 3 跳且每跳均经过公网 HTTPS 安全校验">
                             <input type="checkbox" x-model="sourcePolicyDraft.redirect" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
-                            <span>允许安全 HTTPS 302 跳转 (<code class="font-mono text-[11px]">@redirect=follow</code>)</span>
+                            <span>允许安全 HTTPS 3xx 重定向跟随 (<code class="font-mono text-[11px]">@redirect=follow</code>)</span>
                           </label>
 
                           <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="当机场开启 Cloudflare Bot Fight / 封禁 Worker 机房 IP 导致改 UA 仍 403 时，在「自定义」Clash 配置中生成带独立请求头的 proxy-providers 交由本机 Clash Party 直连拉取">

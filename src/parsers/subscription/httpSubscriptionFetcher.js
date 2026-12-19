@@ -241,6 +241,9 @@ export async function fetchSubscriptionWithFormat(url, userAgent, fetchOptions =
     const runFetch = async () => {
         let lastStatus = 0;
         let lastReason = '拉取失败或响应超时';
+        let lastIsRedirect3xx = false;
+        let lastRedirectUrl = '';
+        const httpsPrefix = 'https:' + '//';
 
         for (let attempt = 0; attempt < uaCandidates.length; attempt++) {
         const candidateUa = uaCandidates[attempt];
@@ -279,6 +282,26 @@ export async function fetchSubscriptionWithFormat(url, userAgent, fetchOptions =
 
             if (!response.ok) {
                 lastStatus = Number(response.status) || 0;
+                if (lastStatus >= 300 && lastStatus < 400) {
+                    lastIsRedirect3xx = true;
+                    const rawLoc = response.headers?.get?.('location') || '';
+                    if (rawLoc) {
+                        try {
+                            const resolved = new URL(rawLoc, currentUrl).toString();
+                            if (resolved.toLowerCase().startsWith(httpsPrefix) && isSafeRemoteSubscriptionUrl(resolved)) {
+                                lastRedirectUrl = resolved;
+                                lastReason = '来源触发 3xx 重定向（未自动跟随跳转）';
+                            } else {
+                                lastReason = '来源触发 3xx 重定向，但目标非安全公网 HTTPS 地址';
+                            }
+                        } catch {
+                            lastReason = '来源触发 3xx 重定向，但跳转地址格式无效';
+                        }
+                    } else {
+                        lastReason = '来源触发 3xx 重定向（未自动跟随跳转）';
+                    }
+                    throw new Error(lastReason);
+                }
                 lastReason = `来源返回 HTTP ${response.status}`;
                 if (isAutoRetry && [401, 403, 406].includes(lastStatus) && attempt + 1 < uaCandidates.length) {
                     continue;
@@ -315,14 +338,24 @@ export async function fetchSubscriptionWithFormat(url, userAgent, fetchOptions =
             if (!isAutoRetry || isTimeout || attempt + 1 >= uaCandidates.length) {
                 console.warn(`Remote subscription fetch failed (${error?.name || 'Error'})`);
                 return fetchOptions?.returnError
-                    ? { errorReason: lastReason, statusCode: lastStatus }
+                    ? {
+                        errorReason: lastReason,
+                        statusCode: lastStatus,
+                        ...(lastIsRedirect3xx ? { isRedirect3xx: true } : {}),
+                        ...(lastRedirectUrl ? { redirectUrl: lastRedirectUrl } : {})
+                    }
                     : null;
             }
         }
     }
 
     return fetchOptions?.returnError
-        ? { errorReason: lastReason, statusCode: lastStatus }
+        ? {
+            errorReason: lastReason,
+            statusCode: lastStatus,
+            ...(lastIsRedirect3xx ? { isRedirect3xx: true } : {}),
+            ...(lastRedirectUrl ? { redirectUrl: lastRedirectUrl } : {})
+        }
         : null;
     };
 
