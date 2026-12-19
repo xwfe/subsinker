@@ -51,9 +51,9 @@ export function convertSurgeIniToJson(content) {
             if (!key) continue;
             const target = ensureObject(sectionName);
             target[key] = parseSurgeValue(value);
-        } else if (sectionName === 'proxy') {
+        } else if (sectionName === 'proxy' || sectionName === 'server_local') {
             ensureArray('proxies').push(line);
-        } else if (sectionName === 'proxy group') {
+        } else if (sectionName === 'proxy group' || sectionName === 'policy') {
             ensureArray('proxy-groups').push(line);
         } else if (sectionName === 'rule') {
             ensureArray('rules').push(line);

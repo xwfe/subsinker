@@ -1,5 +1,5 @@
 const URI_SCHEME_PREFIX_RE = /^([a-z][a-z0-9+.-]*):\/\//i;
-const SURGE_ASSIGN_LOOKAHEAD_RE = /^[^=;{\[\r\n]+=\s*(?:ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i;
+const SURGE_ASSIGN_LOOKAHEAD_RE = /^[^=;{\[\r\n]+=\s*(?:ss|shadowsocks|ssr|shadowsocksr|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i;
 
 /**
  * Tokenize multi-line editor input into per-line `code` and `comment` spans.

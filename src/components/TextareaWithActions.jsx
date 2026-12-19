@@ -22,6 +22,7 @@ export const TextareaWithActions = (props) => {
     textareaAttrs = {},
     cmMode = null,
     cmConfigType = null,
+    cmReadonly = false,
     preserveLabelSpace = true,
     children
   } = props;
@@ -35,6 +36,9 @@ export const TextareaWithActions = (props) => {
   }
   if (rows) {
     textareaBindings.rows = rows;
+  }
+  if (cmReadonly) {
+    textareaBindings.readonly = true;
   }
 
   const classNames = [
@@ -115,6 +119,7 @@ export const TextareaWithActions = (props) => {
           data-xuker-cm={cmMode}
           data-cm-target={id}
           {...(cmConfigType ? { 'data-cm-config-type': cmConfigType } : {})}
+          {...(cmReadonly ? { 'data-cm-readonly': 'true' } : {})}
           class={cmShellClass}
         >
           <div data-cm-mount class="hidden h-full w-full"></div>

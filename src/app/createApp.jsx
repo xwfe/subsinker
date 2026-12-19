@@ -9,6 +9,9 @@ import { UpdateChecker } from '../components/UpdateChecker.jsx';
 import { SingboxConfigBuilder } from '../builders/SingboxConfigBuilder.js';
 import { ClashConfigBuilder } from '../builders/ClashConfigBuilder.js';
 import { SurgeConfigBuilder } from '../builders/SurgeConfigBuilder.js';
+import { LoonConfigBuilder } from '../builders/LoonConfigBuilder.js';
+import { QuantumultXConfigBuilder } from '../builders/QuantumultXConfigBuilder.js';
+import { SurfboardConfigBuilder } from '../builders/SurfboardConfigBuilder.js';
 import { createTranslator, resolveLanguage } from '../i18n/index.js';
 import { encodeBase64 } from '../utils.js';
 import { APP_NAME, APP_SUBTITLE } from '../constants.js';
@@ -22,6 +25,7 @@ import { withPrivateAccess } from './privateAccess.js';
 import { buildClashProfile } from '../profiles/inlineClash.js';
 import { PREDEFINED_RULE_SETS, SING_BOX_CONFIG, SING_BOX_CONFIG_V1_11, generateSubconverterConfig } from '../config/index.js';
 import { CODEMIRROR_BUNDLE_ETAG, CODEMIRROR_BUNDLE_JS } from '../generated/codemirrorBundle.js';
+import { CONVERTER_BUNDLE_ETAG, CONVERTER_BUNDLE_JS } from '../generated/converterBundle.js';
 import { DEFAULT_UPSTREAM_USER_AGENT } from '../parsers/sourceDirectives.js';
 import { detectClientTargetFromUserAgent, isRecognizedProxyClientUa } from '../utils/clientDetector.js';
 
@@ -47,18 +51,28 @@ export function createApp(bindings = {}) {
         await next();
     });
 
-    app.get('/', (c) => {
+    const renderWorkspaceShell = (initialWorkspace) => (c) => {
         const t = c.get('t');
         const lang = resolveLanguage(c.get('lang'));
         const subtitle = APP_SUBTITLE[lang] || APP_SUBTITLE['zh-CN'];
+        const initialMaxWidth = initialWorkspace === 'converter' ? 'max-w-7xl' : 'max-w-5xl';
 
         return c.html(
-            <Layout lang={lang} title={t('pageTitle')} description={t('pageDescription')} keywords={t('pageKeywords')}>
+            <Layout
+                lang={lang}
+                title={t('pageTitle')}
+                description={t('pageDescription')}
+                keywords={t('pageKeywords')}
+                initialWorkspace={initialWorkspace}
+            >
                 <div class="flex flex-col min-h-screen">
-                    <Navbar t={t} lang={lang} privateMode={runtime.config.privateMode} />
+                    <Navbar t={t} lang={lang} privateMode={runtime.config.privateMode} initialWorkspace={initialWorkspace} />
                     <main class="flex-1">
-                        <div class="max-w-5xl mx-auto px-4 sm:px-6 pt-20 pb-12">
-                            <Form t={t} lang={lang} appName={APP_NAME} subtitle={subtitle} />
+                        <div
+                            class={`${initialMaxWidth} mx-auto px-4 sm:px-6 pt-20 pb-12 transition-[max-width] duration-200`}
+                            x-bind:class="activeWorkspace === 'converter' ? 'max-w-7xl' : 'max-w-5xl'"
+                        >
+                            <Form t={t} lang={lang} appName={APP_NAME} subtitle={subtitle} initialWorkspace={initialWorkspace} />
                         </div>
                     </main>
                     <Footer t={t} lang={lang} />
@@ -66,7 +80,11 @@ export function createApp(bindings = {}) {
                 </div>
             </Layout>
         );
-    });
+    };
+
+    app.get('/', renderWorkspaceShell('hub'));
+    app.get('/converter', renderWorkspaceShell('converter'));
+    app.get('/rules', renderWorkspaceShell('rules'));
 
     const shouldBlockNonClientRequest = (c) => {
         if (!parseBooleanFlag(c.req.query('client_only'))) return false;
@@ -321,6 +339,9 @@ export function createApp(bindings = {}) {
             builder.setUpstreamUserAgent(upstreamUa);
             builder.setFilterOptions(filterOptions);
             builder.setRulesetMirror(c.req.query('ruleset_mirror'));
+            if (c.req.query('clash_kernel')) {
+                builder.setClashKernel(c.req.query('clash_kernel'));
+            }
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
             const headers = { 'Content-Type': 'text/yaml; charset=utf-8' };
@@ -453,6 +474,54 @@ export function createApp(bindings = {}) {
         return c.text(encodeBase64(finalString), 200, responseHeaders);
     });
 
+    const buildIniPlatformHandler = (BuilderClass, { attachManagedUrl = false } = {}) => async (c) => {
+        try {
+            if (shouldBlockNonClientRequest(c)) {
+                return c.text('Not Found', 404, { 'Cache-Control': 'no-store' });
+            }
+            const config = c.req.query('config');
+            if (!config) {
+                return c.text('Missing config parameter', 400);
+            }
+            const selectedRules = parseSelectedRules(c.req.query('selectedRules'));
+            const customRules = parseJsonArray(c.req.query('customRules'));
+            const clientUa = getRequestHeader(c.req, 'User-Agent') || '';
+            const upstreamUa = resolveExplicitUpstreamUa(c.req.query('ua'));
+            const groupByCountry = parseBooleanFlag(c.req.query('group_by_country'));
+            const includeAutoSelect = c.req.query('include_auto_select') !== 'false';
+            const lang = c.get('lang');
+
+            const builder = new BuilderClass(
+                config,
+                selectedRules,
+                customRules,
+                undefined,
+                lang,
+                clientUa || upstreamUa,
+                groupByCountry,
+                includeAutoSelect
+            );
+            builder.setUpstreamUserAgent(upstreamUa);
+            builder.setFilterOptions(extractQueryFilterOptions(c.req));
+            builder.setRulesetMirror(c.req.query('ruleset_mirror'));
+            if (attachManagedUrl && typeof builder.setSubscriptionUrl === 'function') {
+                builder.setSubscriptionUrl(c.req.url);
+            }
+            await builder.build();
+            const userinfo = builder.getSubscriptionUserinfo();
+            if (userinfo) {
+                c.header('subscription-userinfo', userinfo);
+            }
+            return c.text(builder.formatConfig(), 200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        } catch (error) {
+            return handleError(c, error, runtime.logger);
+        }
+    };
+
+    app.get('/loon', buildIniPlatformHandler(LoonConfigBuilder));
+    app.get('/quanx', buildIniPlatformHandler(QuantumultXConfigBuilder));
+    app.get('/surfboard', buildIniPlatformHandler(SurfboardConfigBuilder, { attachManagedUrl: true }));
+
     app.get('/auto', async (c) => {
         try {
             const clientUa = getRequestHeader(c.req, 'User-Agent') || '';
@@ -536,9 +605,13 @@ export function createApp(bindings = {}) {
                 return c.text('Not Found', 404, { 'Cache-Control': 'no-store' });
             }
 
+            const isClashLegacyShort = prefix === 'clash-legacy';
             const resolvedPrefix = prefix === 'auto'
                 ? detectClientTargetFromUserAgent(clientUa, 'clash')
-                : prefix;
+                : (isClashLegacyShort ? 'clash' : prefix);
+            const effectiveQuery = isClashLegacyShort
+                ? `${originalParam}${originalParam.includes('?') ? '&' : '?'}clash_kernel=legacy`
+                : originalParam;
 
             const url = new URL(c.req.url);
             if (runtime.config.privateMode || prefix === 'auto') {
@@ -548,9 +621,9 @@ export function createApp(bindings = {}) {
                 if (clientUa) {
                     headers.set('User-Agent', clientUa);
                 }
-                return app.fetch(new Request(`${url.origin}/${resolvedPrefix}${originalParam}`, { headers }), c.env);
+                return app.fetch(new Request(`${url.origin}/${resolvedPrefix}${effectiveQuery}`, { headers }), c.env);
             }
-            return c.redirect(`${url.origin}/${resolvedPrefix}${originalParam}`);
+            return c.redirect(`${url.origin}/${resolvedPrefix}${effectiveQuery}`);
         } catch (error) {
             return handleError(c, error, runtime.logger);
         }
@@ -560,7 +633,11 @@ export function createApp(bindings = {}) {
     app.get('/s/:code', redirectHandler('surge'));
     app.get('/b/:code', redirectHandler('singbox'));
     app.get('/c/:code', redirectHandler('clash'));
+    app.get('/k/:code', redirectHandler('clash-legacy'));
     app.get('/x/:code', redirectHandler('xray'));
+    app.get('/l/:code', redirectHandler('loon'));
+    app.get('/q/:code', redirectHandler('quanx'));
+    app.get('/f/:code', redirectHandler('surfboard'));
 
     app.post('/config', async (c) => {
         try {
@@ -593,39 +670,55 @@ export function createApp(bindings = {}) {
 
             const prefix = pathParts[1];
             const shortCode = pathParts[2];
-            if (!['a', 'b', 'c', 'x', 's'].includes(prefix)) return c.text(t('invalidShortUrl'), 400);
+            const mapping = {
+                a: 'auto',
+                b: 'singbox',
+                c: 'clash',
+                k: 'clash',
+                x: 'xray',
+                s: 'surge',
+                l: 'loon',
+                q: 'quanx',
+                f: 'surfboard'
+            };
+            if (!mapping[prefix]) return c.text(t('invalidShortUrl'), 400);
 
             const shortLinks = requireShortLinkService(services.shortLinks);
             const originalParam = await shortLinks.resolveShortCode(shortCode);
             if (!originalParam) return c.text(t('shortUrlNotFound'), 404);
 
-            const mapping = { a: 'auto', b: 'singbox', c: 'clash', x: 'xray', s: 'surge' };
-            const originalUrl = `${urlObj.origin}/${mapping[prefix]}${originalParam}`;
+            const effectiveQuery = prefix === 'k'
+                ? `${originalParam}${originalParam.includes('?') ? '&' : '?'}clash_kernel=legacy`
+                : originalParam;
+            const originalUrl = `${urlObj.origin}/${mapping[prefix]}${effectiveQuery}`;
             return c.json({ originalUrl });
         } catch (error) {
             return handleError(c, error, runtime.logger);
         }
     });
 
-    app.get('/assets/xuker-editor.js', (c) => {
-        const etag = `"${CODEMIRROR_BUNDLE_ETAG}"`;
+    const serveStaticJsBundle = (rawEtag, jsSource) => (c) => {
+        const etag = `"${rawEtag}"`;
         const ifNoneMatch = getRequestHeader(c.req, 'If-None-Match');
-        if (ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === CODEMIRROR_BUNDLE_ETAG)) {
+        if (ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === rawEtag)) {
             return c.body(null, 304, {
                 ETag: etag,
                 'Cache-Control': 'public, max-age=31536000, immutable'
             });
         }
         const versionParam = c.req.query('v');
-        const cacheControl = versionParam === CODEMIRROR_BUNDLE_ETAG
+        const cacheControl = versionParam === rawEtag
             ? 'public, max-age=31536000, immutable'
             : 'public, max-age=3600';
-        return c.text(CODEMIRROR_BUNDLE_JS, 200, {
+        return c.text(jsSource, 200, {
             'Content-Type': 'application/javascript; charset=utf-8',
             ETag: etag,
             'Cache-Control': cacheControl
         });
-    });
+    };
+
+    app.get('/assets/xuker-editor.js', serveStaticJsBundle(CODEMIRROR_BUNDLE_ETAG, CODEMIRROR_BUNDLE_JS));
+    app.get('/assets/xuker-converter.js', serveStaticJsBundle(CONVERTER_BUNDLE_ETAG, CONVERTER_BUNDLE_JS));
 
     app.get('/favicon.ico', async (c) => {
         if (!runtime.assetFetcher) {

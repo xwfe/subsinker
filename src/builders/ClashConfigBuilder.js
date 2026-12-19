@@ -60,6 +60,14 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
         this.enableClashUI = enableClashUI;
         this.externalController = externalController;
         this.externalUiDownloadUrl = externalUiDownloadUrl;
+        this.clashKernel = 'meta';
+        this.skippedLegacyProtocols = [];
+    }
+
+    setClashKernel(kernel = 'meta') {
+        const norm = String(kernel || '').trim().toLowerCase();
+        this.clashKernel = (norm === 'legacy' || norm === 'premium' || norm === 'clash-legacy') ? 'legacy' : 'meta';
+        return this;
     }
 
     /**
@@ -68,6 +76,7 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
      * @returns {boolean} - True if format is Clash YAML
      */
     isCompatibleProviderFormat(format) {
+        if (this.clashKernel === 'legacy') return false;
         return format === 'clash';
     }
 
@@ -166,10 +175,18 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
     }
 
     convertProxy(proxy) {
+        if (this.clashKernel === 'legacy' && proxy && typeof proxy === 'object') {
+            const legacyUnsupported = new Set(['vless', 'hysteria', 'hysteria2', 'tuic', 'anytls']);
+            if (legacyUnsupported.has(proxy.type) || proxy.tls?.reality?.enabled) {
+                const label = proxy.tls?.reality?.enabled ? `${proxy.type}+reality` : proxy.type;
+                this.skippedLegacyProtocols.push(`${proxy.tag} (${label})`);
+                return null;
+            }
+        }
         const converted = this.convertProxyCore(proxy);
         if (!converted || typeof converted !== 'object') return converted;
         const dialer = String(proxy?.['dialer-proxy'] || proxy?.detour || converted['dialer-proxy'] || '').trim();
-        if (dialer && dialer !== converted.name) {
+        if (dialer && dialer !== converted.name && this.clashKernel !== 'legacy') {
             converted['dialer-proxy'] = dialer;
         }
         return converted;
@@ -809,7 +826,7 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
 
     formatConfig() {
         const rules = this.generateRules();
-        const useMrs = supportsMrsFormat(this.userAgent);
+        const useMrs = this.clashKernel === 'legacy' ? false : supportsMrsFormat(this.userAgent);
         const { site_rule_providers, ip_rule_providers } = generateClashRuleSets(this.selectedRules, this.customRules, useMrs, this.rulesetMirror);
         this.config['rule-providers'] = {
             ...site_rule_providers,
@@ -854,6 +871,10 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
             this.config['secret'] = secret;
         }
 
-        return yaml.dump(this.config, { noRefs: true, lineWidth: -1 });
+        const dumped = yaml.dump(this.config, { noRefs: true, lineWidth: -1 });
+        if (this.clashKernel === 'legacy' && this.skippedLegacyProtocols.length > 0) {
+            return `# Xuker 内核兼容保护：Clash Legacy (Premium) 模式已自动跳过 ${this.skippedLegacyProtocols.length} 个不兼容现代协议节点\n${dumped}`;
+        }
+        return dumped;
     }
 }

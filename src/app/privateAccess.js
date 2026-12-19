@@ -516,9 +516,12 @@ export function withPrivateAccess(app, config) {
 
     const secured = new Hono();
 
+    const STATIC_BUNDLE_PATHS = new Set(['/assets/xuker-editor.js', '/assets/xuker-converter.js']);
+    const WORKSPACE_VIEW_PATHS = new Set(['/', '/converter', '/rules']);
+
     secured.use('*', async (c, next) => {
         await next();
-        if (c.req.path !== '/assets/xuker-editor.js') {
+        if (!STATIC_BUNDLE_PATHS.has(c.req.path)) {
             c.header('Cache-Control', 'no-store');
         }
         c.header('Referrer-Policy', 'no-referrer');
@@ -532,8 +535,8 @@ export function withPrivateAccess(app, config) {
         if (!config.adminPassword) return c.text('管理员密码尚未配置。', 503);
 
         const readOnly = ['GET', 'HEAD'].includes(c.req.method);
-        const subscription = /^\/[abcxs]\/[A-Za-z0-9_-]{24,128}$/.test(c.req.path);
-        if (readOnly && (subscription || c.req.path === '/favicon.ico' || c.req.path === '/assets/xuker-editor.js')) return next();
+        const subscription = /^\/[abcxslqfk]\/[A-Za-z0-9_-]{24,128}$/.test(c.req.path);
+        if (readOnly && (subscription || c.req.path === '/favicon.ico' || STATIC_BUNDLE_PATHS.has(c.req.path))) return next();
 
         const reqUrl = new URL(c.req.url);
         const isSecure = reqUrl.protocol === 'https:';
@@ -687,7 +690,7 @@ export function withPrivateAccess(app, config) {
             recordAuthFailure(clientIp);
         }
 
-        if (readOnly && c.req.path === '/') {
+        if (readOnly && WORKSPACE_VIEW_PATHS.has(c.req.path)) {
             const lang = resolveLanguage(c.req.query('lang') || 'zh-CN');
             return c.html(
                 LoginPage({

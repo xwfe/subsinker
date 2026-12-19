@@ -267,12 +267,12 @@ export function parseClashYaml(content, options = {}) {
  */
 export function parseSurgeIni(content, options = {}) {
     if (!content || typeof content !== 'string') return null;
-    if (!/\[(?:Proxy|General)\]/i.test(content)) {
+    if (!/\[(?:Proxy|General|server_local)\]/i.test(content)) {
         return null;
     }
     const cleaned = options?.alreadyCleaned ? content : stripCommentsPreservingLines(content);
-    const hasSurgeSection = /\[Proxy\]/i.test(cleaned) ||
-        (/\[General\]/i.test(cleaned) && /\[Rule\]/i.test(cleaned));
+    const hasSurgeSection = /\[(?:Proxy|server_local)\]/i.test(cleaned) ||
+        (/\[General\]/i.test(cleaned) && /\[(?:Rule|Remote Rule|filter_local)\]/i.test(cleaned));
     if (!hasSurgeSection) {
         return null;
     }

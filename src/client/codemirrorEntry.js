@@ -28,7 +28,7 @@ import { yaml as yamlLang } from '@codemirror/lang-yaml';
 import { tags } from '@lezer/highlight';
 
 const URI_SCHEME_RE = /^([a-z][a-z0-9+.-]*):\/\//i;
-const SURGE_LINE_RE = /^[^=;{\[\r\n]+=\s*(?:ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i;
+const SURGE_LINE_RE = /^(?:[^=;{\[\r\n]+=\s*(?:ss|shadowsocks|ssr|shadowsocksr|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,|(?:shadowsocks|vmess|trojan|http|socks5)\s*=\s*[^,\s]+:\d+\s*,)/i;
 const BASE64_BLOCK_RE = /^[A-Za-z0-9+/_-]{20,}={0,2}$/;
 
 function createBlockScannerState() {
@@ -827,6 +827,7 @@ function mountEditorContainer(container) {
 
     const mode = container.getAttribute('data-xuker-cm') || 'mixed';
     const initialConfigType = container.getAttribute('data-cm-config-type') || 'singbox';
+    const isReadonly = container.getAttribute('data-cm-readonly') === 'true' || textarea.hasAttribute('readonly');
     const placeholderText = textarea.getAttribute('placeholder') || '';
 
     const langCompartment = new Compartment();
@@ -878,14 +879,15 @@ function mountEditorContainer(container) {
             highlightActiveLine(),
             highlightSelectionMatches(),
             EditorView.lineWrapping,
+            isReadonly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
             placeholderText ? cmPlaceholder(placeholderText) : [],
-            customCommentKeymap,
+            isReadonly ? [] : customCommentKeymap,
             keymap.of([
                 ...defaultKeymap,
                 ...historyKeymap,
                 ...foldKeymap,
                 ...searchKeymap,
-                indentWithTab
+                ...(isReadonly ? [] : [indentWithTab])
             ]),
             langCompartment.of(resolveLanguageExtension(mode, initialConfigType)),
             themeCompartment.of(buildThemeExtension(isDarkActive())),
@@ -1034,6 +1036,23 @@ const XukerEditor = {
             effects: entry.langCompartment.reconfigure(resolveLanguageExtension(entry.mode, entry.configType))
         });
         return true;
+    },
+
+    setMode(id, nextMode, configType = '') {
+        const entry = registry.get(id);
+        if (!entry) return false;
+        entry.mode = nextMode || 'mixed';
+        if (configType) entry.configType = configType;
+        entry.view.dispatch({
+            effects: entry.langCompartment.reconfigure(resolveLanguageExtension(entry.mode, entry.configType))
+        });
+        return true;
+    },
+
+    refreshAllMeasures() {
+        for (const entry of registry.values()) {
+            entry.view.requestMeasure();
+        }
     },
 
     jumpToLine(id, startLineNumber, endLineNumber = startLineNumber) {

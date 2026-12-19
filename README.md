@@ -6,9 +6,11 @@
 
 ## 核心能力
 
-- **清晰单流向工作台布局（零重复按钮）**：
-  - **顶部固定导航栏**：集中挂载**「操作历史」**（含记录计数与还原态高亮）、语言切换、深浅色切换及醒目**「退出」**按钮（配置 `ADMIN_PASSWORD` 或 `PRIVATE_MODE=true` 时自动启用）；「文档」与「GitHub」统一归入页脚；
-  - **工作台头部与 18 行输入卡片（内嵌底部常驻节点体检面板）**：工作台右上角提供全局**「节点体检」**入口；主编辑区默认展示 **18 行**（`402px`），紧随**「自定义（`clashMode = custom`）」**与**「纯净节点池（`clashMode = inline`）」**模式切换；**节点体检结果直接渲染在主工作台卡片（`#primary-workbench-card`）底部**，编辑输入源或切换模式时自动标注「输入已变更 · 重新体检」而不会自动消失，除非用户主动点击「收起」（或「重置」）；
+- **顶部胶囊三工作区 + 虚拟路由架构（零请求瞬时切换、内存状态全共享）**：
+  - **顶部固定导航栏与三工作区胶囊切换（`/` · `/converter` · `/rules`）**：居中提供**「订阅聚合（`/`）」**、**「格式互转（`/converter`）」**与**「规则与底包（`/rules`）」**三工作区胶囊分段导航（基于 `history.pushState` / `popstate` 零 Worker 请求秒切，同时支持直链 SSR 首屏渲染与容器宽度在 `max-w-5xl` / `max-w-7xl` 间自动伸缩）；右侧集中挂载**「操作历史」**（含记录计数与还原态高亮）、语言切换、深浅色切换及醒目**「退出」**按钮（配置 `ADMIN_PASSWORD` 或 `PRIVATE_MODE=true` 时自动启用）；「文档」与「GitHub」统一归入页脚；
+  - **工作区 1 · 订阅聚合（`/`）**：工作台右上角提供全局**「节点体检」**与**「离线互转」**快捷入口；主编辑区默认展示 **18 行**（`402px`），紧随**「自定义（`clashMode = custom`）」**与**「纯净节点池（`clashMode = inline`）」**模式切换；**节点体检结果直接渲染在主工作台卡片（`#primary-workbench-card`）底部**，下方辅以精简的「当前生效策略摘要条」，不再堆叠冗长设置卡片；
+  - **工作区 2 · 100% 纯浏览器离线双向格式互转（`/converter`）**：内置独立打包的本地互转引擎（`/assets/xuker-converter.js`，**0 Worker 请求、0 KV 消耗、0 节点密码上传或落盘**），提供宽屏双栏并排 CodeMirror 6 编辑器，支持 **12 种代理协议**与 **9 种目标格式**（`Clash Meta`、`Clash Legacy / Premium`、`Sing-Box`、`Surge 5`、`Loon`、`Quantumult X`、`Surfboard`、`URI 节点链接`、`Base64 订阅`）实时双向互转、**「完整可运行配置 / 仅节点段」**切换、**「⇄ 互换方向（配置 ↔ 链接）」**、目标内核协议兼容自动过滤与跳过明细横幅、离线文件下载，以及与「订阅聚合」内存体检池的**一键零请求导入 / 送回生成短链**联动；
+  - **工作区 3 · 规则与底包（`/rules`）**：集中承载全局拉取头、节点去重/清洗过滤、多端分流规则集、`ruleset_mirror` 镜像源及自定义底包模板，所做调整实时同步应用于「订阅聚合」与「格式互转」；
   - **三层解耦拉取与清洗架构（单源独立策略 · 全局拉取清洗 · 输出封装互不干扰）**：
     1. **单源独立策略（`# @ua=...` 注释指令 + 节点体检可视化配置 + 跨源链式落地代理）**：每个输入源支持独立设置 `@ua`（含 `auto-retry` 遇到 403 自动轮换客户端 UA）、`@name`（源别名）、`@prefix` / `@suffix`（节点命名前后缀）、`@include` / `@exclude`（单源正则过滤）、`@dialer` / `@dialer-copy`（跨源链式前置代理，支持把机场专线节点作为静态住宅 IP / 自建落地源的前置跳板，自动映射为 Clash `dialer-proxy`、Sing-Box `detour` 与 Surge `underlying-proxy`，并在前置源掉线或协议不兼容时自动防直连漏 IP）、`@redirect=follow`（逐跳公网 HTTPS SSRF 校验的 302 跟随）、`@headers`（安全自定义请求头）与 `@passthrough=provider`（生成带独立请求头与 `override.dialer-proxy` 的 Mihomo `proxy-providers` 交由本机 Clash 直连拉取），**绝不污染其他输入源**；
     2. **全局拉取与节点清洗（体检与所有输出模式共用）**：将「全局默认拉取头」（留空默认 `clash.meta`，绝不向上游机场泄露浏览器 `Mozilla/5.0` UA，同时与下游客户端 Sing-Box 版本 / Clash `.mrs` 识别完全解耦）提升至独立的共用配置层，在「节点体检」「自定义」「纯净节点池」中行为 100% 一致；
@@ -40,14 +42,14 @@
 | **输入协议 URI** | `vless`、`vmess`、`hy2` / `hysteria2`、`hysteria` (v1)、`trojan`、`ss`、`ssr`、`tuic`、`anytls`、`socks5` / `socks`、`http-proxy` / `https-proxy`、`wireguard` / `wg` |
 | **输入配置与订阅** | `https://` 远程订阅、Base64 订阅块、Clash / Mihomo YAML、Sing-Box JSON / JSONC、Surge INI / 单行节点（含 `snell`） |
 | **CodeMirror 6 编辑器** | 默认 18 行主工作台、行号栏、`/* */` 与 `{}`/`[]`/YAML 代码折叠、`#` `//` `;` `/* */` 注释快捷键（`⌘/`、`Shift+Alt+A`）、多步 `⌘Z` 撤销重做、体检行号一键跳转、1:1 保行号剥离 |
-| **输出客户端格式** | 自适应一链通 (`/auto` · `/a/:code`，按 UA 自动识别)、Clash / Mihomo (`YAML`)、Sing-Box (`JSON`，自动适配 1.11 / 1.12+ / 1.14+)、Surge (`CONF`)、Xray / V2Ray (`Base64 URI`) |
+| **输出客户端格式** | 自适应一链通 (`/auto` · `/a/:code`，按 UA 自动识别全平台)、Clash Meta / Mihomo (`YAML`)、Clash Legacy / Premium (`/clash?clash_kernel=legacy` · `/k/:code`，自动过滤 VLESS/Hy2/TUIC/Reality 并回退 YAML 规则集)、Sing-Box (`JSON`，自动适配 1.11 / 1.12+ / 1.14+)、Surge 5 (`CONF`)、Loon (`/loon` · `/l/:code`)、Quantumult X (`/quanx` · `/q/:code`)、Surfboard (`/surfboard` · `/f/:code`)、Xray / V2Ray (`Base64` / `URI`) |
 | **客户端一键唤起** | Clash Party / Clash Verge (`clash://`)、Mihomo Party (`mihomo://`)、FlClash (`flclash://`)、Sing-Box (`sing-box://`)、Surge (`surge:///`) |
 
 ## 两种聚合模式选型
 
 | 模式 | 适用场景 | 输出特点 |
 | --- | --- | --- |
-| **自定义** (`custom`) | 需要同时导出 Clash / Sing-Box / Surge / Xray 四端订阅，或按需启用分流规则与底包定制 | 四端通用；启用下方过滤或分流设置时自动套用，未修改时采用最优默认策略（兼容旧版 `standard` 参数） |
+| **自定义** (`custom`) | 需要同时导出 Clash (Meta & Legacy) / Sing-Box / Surge / Loon / Quantumult X / Surfboard / Xray 全平台订阅，或按需启用分流规则与底包定制 | 全端通用并按目标客户端内核自动剔除不支持的协议；未修改规则时采用最优默认策略（兼容旧版 `standard` 参数） |
 | **纯净节点池** (`inline`) | 客户端本地已维护独立覆写脚本（如 `smart.js`），仅需服务端聚合干净节点池 | 全量展开并无损去重远程订阅与异构手工节点，剥离上游 DNS / TUN / 端口与冗余后台测速组 |
 
 ## 快速开始
@@ -110,15 +112,16 @@ npm run build:node && PORT=8787 node dist/node-server.cjs
 
 | 路径 | 方法 | 说明 |
 | --- | --- | --- |
-| `/auto`、`/clash`、`/singbox`、`/surge`、`/xray` | `GET` | 按 `config`（及可选 `filter_info_nodes`、`exclude`、`dedupe`、`client_only`、`ruleset_mirror`）实时生成对应客户端订阅（`/auto` 按客户端 UA 自适应分发，统一汇总回传多机场 `subscription-userinfo` 响应头） |
+| `/`、`/converter`、`/rules` | `GET` | 三工作区 SSR 页面入口（订阅聚合 / 纯浏览器离线双向格式互转 / 规则与底包），页面内通过虚拟路由零请求切换 |
+| `/auto`、`/clash`、`/singbox`、`/surge`、`/loon`、`/quanx`、`/surfboard`、`/xray` | `GET` | 按 `config`（及可选 `clash_kernel=legacy`、`filter_info_nodes`、`exclude`、`dedupe`、`client_only`、`ruleset_mirror`）实时生成对应客户端订阅（`/auto` 按 UA 自适应识别 Clash / Sing-Box / Surge / Loon / Quantumult X / Surfboard / URI，统一汇总回传多机场 `subscription-userinfo` 响应头） |
 | `/clash/validate` | `POST` | 校验纯净节点池（`inline`）输入并返回有效节点数与过滤/去重统计 |
-| `/api/preview` | `POST` | 节点体检接口：返回单源及汇总流量到期摘要（`trafficSummary`）、协议客户端兼容矩阵；传 `includeNodePayloads: true` 时单次返回内存级多格式节点载荷，支撑后续源码查看、单节点二维码、过滤去重与单源改名/链式策略零请求本地完成 |
+| `/api/preview` | `POST` | 节点体检接口：返回单源及汇总流量到期摘要（`trafficSummary`）、协议客户端兼容矩阵；传 `includeNodePayloads: true` 时单次返回内存级多格式节点载荷，支撑后续源码查看、单节点二维码、离线格式互转导入与过滤去重零请求本地完成 |
 | `/api/preview/node-source` | `POST` | 单节点源码按需兜底接口（受私有工作台鉴权与防跨站保护）：当无前端体检内存载荷时，仅定向解析目标源并返回该单节点的 5 种格式源码 |
 | `/api/snapshots`、`/api/snapshots/:id` | `GET` / `POST` / `DELETE` | 读取、压缩同步与删除后端操作历史记录（相同有效订阅链接跨日期自动去重，零冗余写入） |
 | `/shorten-v2` | `POST` | 生成、复用、按 `shortCode` 原址更新固定短链，或通过 `revokeCode` + `forceRotate` 一键吊销旧短码并轮换新短码 |
-| `/a/:code`、`/c/:code`、`/b/:code`、`/s/:code`、`/x/:code` | `GET` | 客户端只读固定短链（`/a/:code` 按 UA 自适应分发，其余分别对应 Clash、Sing-Box、Surge、Xray；支持 `client_only=true` 静默拦截浏览器与预览爬虫） |
-| `/resolve` | `GET` | 反解析同源短链（含 `/a/:code`），供网页端自动回填历史配置与过滤规则 |
-| `/assets/xuker-editor.js` | `GET` | 本地打包的 CodeMirror 6 编辑器脚本（带 `ETag` 与 `immutable` 强缓存） |
+| `/a/:code`、`/c/:code`、`/k/:code`、`/b/:code`、`/s/:code`、`/l/:code`、`/q/:code`、`/f/:code`、`/x/:code` | `GET` | 客户端只读固定短链（`/a` 自适应一链多端，`/c` Clash Meta，`/k` Clash Legacy，`/b` Sing-Box，`/s` Surge，`/l` Loon，`/q` Quantumult X，`/f` Surfboard，`/x` Xray；支持 `client_only=true` 静默拦截浏览器与预览爬虫） |
+| `/resolve` | `GET` | 反解析全部同源短链前缀（`a/c/k/b/s/l/q/f/x`），供网页端自动回填历史配置与过滤规则 |
+| `/assets/xuker-editor.js`、`/assets/xuker-converter.js` | `GET` | 本地打包的 CodeMirror 6 编辑器与纯浏览器离线双向格式互转引擎（带 `ETag/304` 与 `immutable` 强缓存） |
 | `/auth/challenge`、`/auth/login`、`/auth/logout` | `GET` / `POST` | 私有模式下签发矢量验证码 + PoW 挑战、校验登录并管理 `HttpOnly` 签名会话 |
 
 ## 进阶文档

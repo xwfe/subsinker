@@ -1,12 +1,13 @@
 import { html } from 'hono/html'
 import { APP_KEYWORDS } from '../constants.js';
 import { CODEMIRROR_BUNDLE_ETAG } from '../generated/codemirrorBundle.js';
+import { CONVERTER_BUNDLE_ETAG } from '../generated/converterBundle.js';
 
 export const Layout = (props) => {
-  const { title, children, lang = 'zh-CN', description, keywords = APP_KEYWORDS } = props
+  const { title, children, lang = 'zh-CN', description, keywords = APP_KEYWORDS, initialWorkspace = 'hub' } = props
   return html`
     <!DOCTYPE html>
-    <html lang="${lang}" x-data="appData()">
+    <html lang="${lang}" x-data="appData('${initialWorkspace}')">
       <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -19,6 +20,7 @@ export const Layout = (props) => {
         <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet" />
         <script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
         <script defer src="/assets/xuker-editor.js?v=${CODEMIRROR_BUNDLE_ETAG}"></script>
+        <script defer src="/assets/xuker-converter.js?v=${CONVERTER_BUNDLE_ETAG}"></script>
         <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.10/dist/cdn.min.js" onerror="window.__alpineFailed=true"></script>
         <script>
           window.__alpineLoaded = false;
@@ -121,11 +123,46 @@ export const Layout = (props) => {
           [x-cloak] { display: none !important; }
         </style>
         <script>
-          function appData() {
+          function resolveWorkspaceFromLocation(fallbackWs) {
+            try {
+              const path = (window.location && window.location.pathname) || '/';
+              if (path === '/converter' || path.startsWith('/converter/')) return 'converter';
+              if (path === '/rules' || path.startsWith('/rules/')) return 'rules';
+              const sp = new URLSearchParams((window.location && window.location.search) || '');
+              const tab = sp.get('workspace') || sp.get('tab');
+              if (tab === 'converter' || tab === 'rules' || tab === 'hub') return tab;
+            } catch (_) {}
+            return fallbackWs || 'hub';
+          }
+
+          function workspaceToPath(ws) {
+            if (ws === 'converter') return '/converter';
+            if (ws === 'rules') return '/rules';
+            return '/';
+          }
+
+          function appData(initialWs) {
             return {
               darkMode: localStorage.getItem('theme') === 'dark' || (!localStorage.getItem('theme') && window.matchMedia('(prefers-color-scheme: dark)').matches),
+              activeWorkspace: resolveWorkspaceFromLocation(initialWs || 'hub'),
+              rulesBadgeCount: 0,
               historyCount: 0,
               historyRestored: false,
+              selectWorkspace(ws, pushHistory = true) {
+                const next = (ws === 'converter' || ws === 'rules') ? ws : 'hub';
+                this.activeWorkspace = next;
+                if (pushHistory && window.history && typeof window.history.pushState === 'function') {
+                  const nextPath = workspaceToPath(next);
+                  const search = (window.location && window.location.search) || '';
+                  if (window.location.pathname !== nextPath) {
+                    window.history.pushState({ workspace: next }, '', nextPath + search);
+                  }
+                }
+                window.dispatchEvent(new CustomEvent('xuker:workspace-changed', { detail: { workspace: next } }));
+                if (window.XukerEditor && typeof window.XukerEditor.refreshAllMeasures === 'function') {
+                  requestAnimationFrame(() => window.XukerEditor.refreshAllMeasures());
+                }
+              },
               openHistory() {
                 window.dispatchEvent(new CustomEvent('xuker:open-history'));
               },
@@ -145,6 +182,18 @@ export const Layout = (props) => {
                 window.addEventListener('xuker:history-state', (e) => {
                   this.historyCount = Number(e.detail?.count) || 0;
                   this.historyRestored = Boolean(e.detail?.restored);
+                });
+                window.addEventListener('xuker:workspace-sync', (e) => {
+                  if (e.detail?.workspace) {
+                    this.activeWorkspace = e.detail.workspace;
+                  }
+                  if (typeof e.detail?.rulesCount === 'number') {
+                    this.rulesBadgeCount = e.detail.rulesCount;
+                  }
+                });
+                window.addEventListener('popstate', () => {
+                  const next = resolveWorkspaceFromLocation('hub');
+                  this.selectWorkspace(next, false);
                 });
               }
             }

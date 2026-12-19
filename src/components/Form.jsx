@@ -7,22 +7,31 @@ import { TextareaWithActions } from './TextareaWithActions.jsx';
 import { ValidatedTextarea } from './ValidatedTextarea.jsx';
 import { formLogicFn } from './formLogic.js';
 
+const SCHEME_SEP = ':' + '//';
+
 const LINK_FIELDS = [
-  { key: 'auto', customTitle: '自适应一链多端（按客户端 UA 自动输出 Clash / Sing-Box / Surge / URI）', customTitleEn: 'Adaptive Universal (Auto UA)', badge: 'AUTO', accent: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/60 border-cyan-200/70 dark:border-cyan-800/60', clientScheme: '' },
+  { key: 'auto', customTitle: '自适应一链多端（按客户端 UA 自动输出 Clash / Sing-Box / Surge / Loon / QuanX / Surfboard / URI）', customTitleEn: 'Adaptive Universal (Auto UA)', badge: 'AUTO', accent: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/60 border-cyan-200/70 dark:border-cyan-800/60', clientScheme: '' },
   { key: 'clash', labelKey: 'clashLink', badge: 'YAML', accent: 'text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-950/60 border-primary-200/70 dark:border-primary-800/60', clientScheme: 'clash://install-config?url=' },
   { key: 'singbox', labelKey: 'singboxLink', badge: 'JSON', accent: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200/70 dark:border-emerald-800/60', clientScheme: 'sing-box://import-remote-profile?url=' },
   { key: 'surge', labelKey: 'surgeLink', badge: 'CONF', accent: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200/70 dark:border-indigo-800/60', clientScheme: 'surge:///install-config?url=' },
   { key: 'xray', labelKey: 'xrayLink', badge: 'BASE64', accent: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 border-amber-200/70 dark:border-amber-800/60', clientScheme: '' }
 ];
 
+const EXTENDED_LINK_FIELDS = [
+  { key: 'loon', customTitle: 'Loon 订阅（iOS 专用 INI 配置，自动过滤 VLESS / WG / AnyTLS）', customTitleEn: 'Loon Subscription (iOS INI)', badge: 'LOON', accent: 'text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 border-sky-200/70 dark:border-sky-800/60', clientScheme: 'loon' + SCHEME_SEP + 'import?nodelist=' },
+  { key: 'quanx', customTitle: 'Quantumult X 订阅（iOS 重写端 CONF 配置，自动过滤不支持协议）', customTitleEn: 'Quantumult X Subscription (iOS CONF)', badge: 'QUANX', accent: 'text-violet-700 dark:text-violet-300 bg-violet-50 dark:bg-violet-950/60 border-violet-200/70 dark:border-violet-800/60', clientScheme: '' },
+  { key: 'surfboard', customTitle: 'Surfboard 订阅（Android Surge 兼容配置，自动过滤 VLESS / TUIC / Reality）', customTitleEn: 'Surfboard Subscription (Android CONF)', badge: 'SURFBOARD', accent: 'text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 border-teal-200/70 dark:border-teal-800/60', clientScheme: '' },
+  { key: 'clashLegacy', customTitle: 'Clash Legacy / Premium 兼容订阅（旧内核自动剔除 VLESS / Hy2 / TUIC / Reality 并回退 YAML 规则集）', customTitleEn: 'Clash Legacy / Premium Compatible', badge: 'LEGACY', accent: 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border-rose-200/70 dark:border-rose-800/60', clientScheme: 'clash' + SCHEME_SEP + 'install-config?url=' }
+];
+
 const SUPPORTED_PROTOCOL_TAGS = [
   'HTTPS 订阅', 'VLESS', 'VMess', 'Hysteria2', 'Trojan',
   'SS / SSR', 'TUIC', 'AnyTLS', 'SOCKS5 / HTTP', 'WireGuard',
-  'YAML / JSON / Surge', '// # ; /* */ 注释'
+  'YAML / JSON / Surge / Loon / QuanX', '// # ; /* */ 注释'
 ];
 
 export const Form = (props) => {
-  const { t, lang, appName, subtitle } = props;
+  const { t, lang, appName, subtitle, initialWorkspace = 'hub' } = props;
   const isEn = lang === 'en-US';
   const resolvedAppName = appName || APP_NAME;
   const resolvedSubtitle = subtitle || APP_SUBTITLE[lang] || APP_SUBTITLE['zh-CN'];
@@ -147,6 +156,7 @@ export const Form = (props) => {
     window.APP_TRANSLATIONS = ${JSON.stringify(translations)};
     window.PREDEFINED_RULE_SETS = ${JSON.stringify(PREDEFINED_RULE_SETS)};
     window.APP_LANG = ${JSON.stringify(lang || 'zh-CN')};
+    window.INITIAL_WORKSPACE = ${JSON.stringify(initialWorkspace || 'hub')};
     if (typeof __name === 'undefined') { var __name = function(fn) { return fn; }; }
     (${formLogicFn.toString()})();
   `;
@@ -185,8 +195,8 @@ export const Form = (props) => {
         </div>
       </div>
 
-      {/* Compact Workbench Header + Node Health Check Utility */}
-      <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
+      {/* Compact Workbench Header + Node Health Check Utility (Aggregator Workspace) */}
+      <header x-show="activeWorkspace === 'hub'" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2 mb-1.5">
             <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-wide bg-primary-50/80 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/60 dark:border-primary-800/50">
@@ -197,7 +207,9 @@ export const Form = (props) => {
               <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Clash</span>
               <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Sing-Box</span>
               <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Surge</span>
-              <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Xray</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Loon</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">QuanX</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">Surfboard</span>
             </div>
           </div>
           <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
@@ -210,8 +222,17 @@ export const Form = (props) => {
           </div>
         </div>
 
-        {/* Workbench Header Utility: Node Health Check */}
+        {/* Workbench Header Utility: Node Health Check + Quick Offline Converter Jump */}
         <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            x-on:click="previewData?.nodeCount ? importFromAggregatorToConverter() : switchWorkspace('converter')"
+            class="px-3 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#111726] text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 hover:border-primary-300 dark:hover:border-primary-700 text-xs font-medium transition-colors hidden sm:flex items-center gap-1.5 shadow-2xs"
+            title="切换至 100% 纯浏览器离线双向格式互转工作台（已有体检缓存时自动零请求带入节点）"
+          >
+            <i class="fas fa-right-left text-[11px] text-primary-500"></i>
+            <span>{isEn ? 'Offline Converter' : '离线互转'}</span>
+          </button>
           <button
             id="header-node-check-btn"
             type="button"
@@ -244,7 +265,7 @@ export const Form = (props) => {
       {/* Prominent Active Operation History Restoration Banner */}
       <div
         x-cloak
-        x-show="activeSnapshot"
+        x-show="activeSnapshot && activeWorkspace !== 'converter'"
         role="status"
         x-transition:enter="transition ease-out duration-200"
         x-transition:enter-start="opacity-0 -translate-y-1"
@@ -307,10 +328,11 @@ export const Form = (props) => {
         </div>
       </div>
 
-      <form novalidate {...{'x-on:submit.prevent': 'handleFormSubmit()'}} class="space-y-4">
+      <form novalidate x-show="activeWorkspace === 'hub' || activeWorkspace === 'rules'" {...{'x-on:submit.prevent': 'handleFormSubmit()'}} class="space-y-4">
         {/* Zone 1: Primary Workbench Card (18-Line Input Editor + Mode Switch + Persistent Bottom Node Health Check Panel) */}
         <section
           id="primary-workbench-card"
+          x-show="activeWorkspace === 'hub'"
           class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border shadow-[0_1px_3px_rgba(15,23,42,0.03)] p-4 sm:p-5 transition-all"
           x-bind:class="activeSnapshot ? 'ring-2 ring-amber-400/70 dark:ring-amber-500/60 border-amber-300 dark:border-amber-700/80' : 'border-slate-200/80 dark:border-slate-800/90'"
         >
@@ -1340,9 +1362,83 @@ export const Form = (props) => {
           </div>
         </section>
 
+        {/* Compact Active Policy Summary Strip on Aggregator Workspace (Replaces Full Settings Clutter) */}
+        <div
+          id="hub-policy-summary-strip"
+          x-show="activeWorkspace === 'hub'"
+          class="bg-white/85 dark:bg-[#111726]/85 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <div class="flex flex-wrap items-center gap-1.5 min-w-0 text-xs">
+            <span class="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400 font-medium mr-1">
+              <i class="fas fa-sliders text-[11px] text-primary-500"></i>
+              <span>{isEn ? 'Active Policy:' : '当前生效策略：'}</span>
+            </span>
+            <template x-for="pill in getActivePolicyPills()" x-bind:key="pill">
+              <span
+                class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 border border-slate-200/70 dark:border-slate-700/70"
+                x-text="pill"
+              ></span>
+            </template>
+          </div>
+          <button
+            type="button"
+            x-on:click="switchWorkspace('rules')"
+            class="self-start sm:self-auto px-3 py-1.5 rounded-xl text-xs font-semibold text-primary-600 dark:text-primary-400 bg-primary-50/80 dark:bg-primary-950/50 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100/80 dark:hover:bg-primary-900/50 transition-colors flex items-center gap-1.5 shrink-0"
+          >
+            <span>{isEn ? 'Customize Rules & Base' : '调整规则与底包'}</span>
+            <i class="fas fa-arrow-right text-[10px]"></i>
+          </button>
+        </div>
+
+        {/* Workspace 3 Header: Rules, Cleaning & Base Template */}
+        <div
+          x-show="activeWorkspace === 'rules'"
+          class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1"
+        >
+          <div class="space-y-1">
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-wide bg-indigo-50/90 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60">
+              <i class="fas fa-sliders text-[10px]"></i>
+              <span>{isEn ? 'Shared Policy Engine' : '全局清洗 · 分流规则 · 底包定制'}</span>
+            </div>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+              {isEn ? 'Rules, Cleaning & Base Templates' : '规则与底包工作台'}
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              {isEn ? 'All adjustments apply automatically to Subscription Hub and Offline Format Converter.' : '此处的清洗过滤、分流规则集、GitHub 镜像与底包设置将实时同步应用至「订阅聚合」与「格式互转」。'}
+            </p>
+          </div>
+          <button
+            type="button"
+            x-on:click="switchWorkspace('hub')"
+            class="self-start sm:self-center px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0"
+          >
+            <i class="fas fa-arrow-left text-[10px]"></i>
+            <span>{isEn ? 'Back to Aggregator' : '返回订阅聚合'}</span>
+          </button>
+        </div>
+
+        {/* Inline-Mode Notice inside Rules Workspace */}
+        <div
+          x-show="activeWorkspace === 'rules' && clashMode === 'inline'"
+          class="px-4 py-3 rounded-2xl bg-amber-50/90 dark:bg-amber-950/45 border border-amber-200/80 dark:border-amber-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <div class="flex items-center gap-2">
+            <i class="fas fa-circle-info text-amber-500"></i>
+            <span>当前处于「内置零规则透传」输出模式，仅下方「全局拉取与节点清洗」生效；如需启用多端分流规则集与底包模板，请切换至自定义多端模式。</span>
+          </div>
+          <button
+            type="button"
+            x-on:click="clashMode = 'custom'; showAdvanced = true"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition-colors shrink-0"
+          >
+            切换至自定义多端分流
+          </button>
+        </div>
+
         {/* Zone 2: Global Fetch & Node Cleaning + Output-Mode-Specific Routing */}
         <section
           id="optional-settings-card"
+          x-show="activeWorkspace === 'rules'"
           class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-hidden"
         >
           {/* Card Header + Mode-Independent Global Fetch UA & Quick Node Cleaning Toggles */}
@@ -1799,7 +1895,7 @@ export const Form = (props) => {
               x-text="linksStale
                 ? '输入或配置已变更，点击右侧「生成订阅」自动套用最新改动'
                 : (clashMode === 'custom'
-                    ? '启用了配置将自动套用生成四端订阅，未改动则使用默认最优配置'
+                    ? '自动套用当前规则策略，一键生成 Clash / Sing-Box / Surge / Loon / QuanX / Surfboard 多端订阅'
                     : '纯净节点池模式：仅输出无损去重与过滤后的干净节点池')"
             ></p>
           </div>
@@ -1821,7 +1917,7 @@ export const Form = (props) => {
       <div
         id="workbench-output"
         x-cloak
-        x-show="generatedLinks"
+        x-show="generatedLinks && (activeWorkspace === 'hub' || activeWorkspace === 'rules')"
         x-transition:enter="transition ease-out duration-200"
         x-transition:enter-start="opacity-0 -translate-y-1"
         x-transition:enter-end="opacity-100 translate-y-0"
@@ -2029,8 +2125,398 @@ export const Form = (props) => {
               );
             })}
           </div>
+
+          {/* Collapsible Extended Dedicated Client Targets (Loon / Quantumult X / Surfboard / Clash Legacy) */}
+          <div
+            x-show="clashMode === 'custom' && (generatedLinks?.loon || generatedLinks?.quanx || generatedLinks?.surfboard || generatedLinks?.clashLegacy)"
+            class="pt-1 space-y-3"
+          >
+            <button
+              id="toggle-extended-clients-btn"
+              type="button"
+              x-on:click="showExtendedClientLinks = !showExtendedClientLinks"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 transition-colors flex items-center justify-between gap-2 text-xs"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <i class="fas fa-mobile-screen-button text-primary-500"></i>
+                <span class="font-semibold text-slate-700 dark:text-slate-200">
+                  {isEn ? 'More Client Targets (Loon · Quantumult X · Surfboard · Clash Legacy)' : '更多专属客户端订阅（Loon · Quantumult X · Surfboard · Clash Legacy）'}
+                </span>
+                <span class="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:inline">
+                  自动剔除各端内核不支持的协议并共享同一固定短码
+                </span>
+              </div>
+              <span class="inline-flex items-center gap-1 text-primary-600 dark:text-primary-400 font-medium shrink-0">
+                <span x-text="showExtendedClientLinks ? '收起' : '展开 4 端'"></span>
+                <i class="fas fa-chevron-down text-[10px] transition-transform duration-200" x-bind:class="showExtendedClientLinks ? 'rotate-180' : ''"></i>
+              </span>
+            </button>
+
+            <div
+              x-show="showExtendedClientLinks"
+              class="grid grid-cols-1 lg:grid-cols-2 gap-3"
+            >
+              {EXTENDED_LINK_FIELDS.map((field) => {
+                const fieldTitle = isEn ? field.customTitleEn : field.customTitle;
+                return (
+                  <div
+                    key={field.key}
+                    x-show={`generatedLinks?.${field.key}`}
+                    class="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-[#0c111d]/70 space-y-2.5"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <span class={`px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded border shrink-0 ${field.accent}`}>
+                          {field.badge}
+                        </span>
+                        <span class="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">{fieldTitle}</span>
+                      </div>
+
+                      <div class="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          x-on:click={`navigator.clipboard.writeText((shortenedLinks || generatedLinks)?.${field.key}); copied = '${field.key}'; notify('${t('copied')}', 'success'); setTimeout(() => copied = null, 2000)`}
+                          class="px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1"
+                          x-bind:class={`copied === '${field.key}'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'`}
+                        >
+                          <i class="fas text-[11px]" x-bind:class={`copied === '${field.key}' ? 'fa-check' : 'fa-copy'`}></i>
+                          <span x-text={`copied === '${field.key}' ? '${t('copied')}' : '${t('copy')}'`}></span>
+                        </button>
+
+                        <button
+                          type="button"
+                          x-on:click={`openQrModal('${fieldTitle}', '${field.key}')`}
+                          class="px-2 py-1 rounded-md text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors flex items-center gap-1"
+                          title="二维码扫码导入"
+                        >
+                          <i class="fas fa-qrcode text-xs"></i>
+                        </button>
+
+                        {field.clientScheme ? (
+                          <button
+                            type="button"
+                            x-on:click={`importToClient('${field.key}')`}
+                            class="px-2.5 py-1 rounded-md text-xs font-medium bg-primary-600 hover:bg-primary-500 text-white transition-colors inline-flex items-center gap-1"
+                          >
+                            <i class="fas fa-bolt text-[10px]"></i>
+                            <span>一键导入</span>
+                          </button>
+                        ) : null}
+
+                        <a
+                          x-bind:href={`(shortenedLinks || generatedLinks)?.${field.key}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="px-2 py-1 rounded-md text-xs bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                          title="在新窗口打开 / 下载配置"
+                        >
+                          <i class="fas fa-arrow-up-right-from-square text-[11px]"></i>
+                        </a>
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      readonly
+                      x-on:click="$el.select()"
+                      x-bind:value={`shortenedLinks ? shortenedLinks?.${field.key} : generatedLinks?.${field.key}`}
+                      class="w-full px-3 py-1.5 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#090d16] font-mono text-xs focus:outline-none focus:border-primary-500 transition-colors"
+                      x-bind:class="shortenedLinks ? 'text-primary-600 dark:text-primary-400 font-medium' : 'text-slate-600 dark:text-slate-400'"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </section>
       </div>
+
+      {/* Workspace 2: 100% Pure-Browser Offline Bidirectional Format Converter (Zero Worker Requests) */}
+      <section
+        id="converter-workspace"
+        x-cloak={initialWorkspace !== 'converter' ? true : undefined}
+        x-show="activeWorkspace === 'converter'"
+        class="space-y-4"
+      >
+        {/* Converter Header + Cross-Workspace RAM Bridge */}
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-1">
+          <div class="space-y-1 min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-wide bg-emerald-50/90 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                <span>100% 纯浏览器本地实时运算 · 0 Worker 请求 · 0 节点数据上传</span>
+              </span>
+              <span class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono bg-slate-100 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300">
+                12 协议 × 9 目标格式双向互转
+              </span>
+            </div>
+            <h2 class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+              {isEn ? 'Offline Bidirectional Format Converter' : '多协议双向格式互转工作台'}
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+              {isEn
+                ? 'Instant bidirectional conversion between proxy share URIs, Base64, Clash Meta/Legacy, Sing-Box, Surge, Loon, Quantumult X and Surfboard.'
+                : '支持节点分享链接、Base64 与 Clash Meta / Legacy、Sing-Box、Surge、Loon、Quantumult X、Surfboard 完整配置双向实时互转，并自动按目标内核过滤不兼容协议。'}
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              id="converter-import-hub-btn"
+              type="button"
+              x-on:click="importFromAggregatorToConverter()"
+              class="px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 hover:border-primary-400 dark:hover:border-primary-600 hover:text-primary-600 dark:hover:text-primary-400 text-xs font-semibold transition-colors flex items-center gap-2 shadow-2xs"
+              title="零网络请求导入「订阅聚合」中的体检节点内存池或当前编辑器内容"
+            >
+              <i class="fas fa-download text-xs text-primary-500"></i>
+              <span>从体检池 / 聚合框导入</span>
+              <span
+                x-show="previewData && previewData.nodeCount > 0"
+                class="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/50"
+                x-text="(previewData?.nodeCount || 0) + ' 缓存节点'"
+              ></span>
+            </button>
+
+            <button
+              id="converter-send-hub-btn"
+              type="button"
+              x-on:click="sendConverterToAggregator()"
+              x-bind:disabled="!converterInput || !converterInput.trim()"
+              class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500 text-white text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs disabled:opacity-45 disabled:pointer-events-none"
+              title="将当前转换的节点提取为纯净链接并送回「订阅聚合」生成多端固定短链"
+            >
+              <i class="fas fa-paper-plane text-[11px]"></i>
+              <span>送回聚合生成短链</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Target Format Selector + Scope Toggle + One-Click Bidirectional Swap Bar */}
+        <div class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 p-3.5 sm:p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] space-y-3">
+          <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            {/* 9 Target Format Pills */}
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">目标格式：</span>
+              <template x-for="fmt in getConverterTargetList()" x-bind:key="fmt.id">
+                <button
+                  type="button"
+                  x-on:click="setConverterTarget(fmt.id)"
+                  class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all flex items-center gap-1.5"
+                  x-bind:class="converterTarget === fmt.id
+                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary-600 dark:border-primary-500 shadow-2xs font-semibold'
+                    : 'bg-slate-50/80 dark:bg-slate-900/60 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:border-primary-300 dark:hover:border-primary-700'"
+                >
+                  <span x-text="fmt.label"></span>
+                  <span
+                    class="px-1.5 py-0.2 rounded text-[10px] font-mono"
+                    x-bind:class="converterTarget === fmt.id
+                      ? 'bg-white/15 text-white'
+                      : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400'"
+                    x-text="fmt.badge"
+                  ></span>
+                </button>
+              </template>
+            </div>
+
+            {/* Right Controls: Output Scope + Bidirectional Swap */}
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <div
+                x-show="converterTarget !== 'uri' && converterTarget !== 'base64'"
+                class="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800"
+              >
+                <button
+                  type="button"
+                  x-on:click="setConverterScope('full')"
+                  class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors"
+                  x-bind:class="converterScope === 'full'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs font-semibold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'"
+                >
+                  完整可运行配置
+                </button>
+                <button
+                  type="button"
+                  x-on:click="setConverterScope('nodes')"
+                  class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors"
+                  x-bind:class="converterScope === 'nodes'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs font-semibold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'"
+                >
+                  仅节点段
+                </button>
+              </div>
+
+              <button
+                id="converter-swap-btn"
+                type="button"
+                x-on:click="swapConverterDirection()"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/80 dark:border-primary-800/70 hover:bg-primary-100 dark:hover:bg-primary-900/60 transition-colors flex items-center gap-1.5"
+                title="将右侧输出移入左侧输入框，并在「配置文件 ↔ 节点分享链接」之间一键反向互转"
+              >
+                <i class="fas fa-arrows-rotate text-[11px]"></i>
+                <span>⇄ 互换方向</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Kernel Protocol Compatibility Filter Banner (Auto-Skipped Incompatible Nodes) */}
+        <div
+          x-show="converterStats.skippedNodes && converterStats.skippedNodes.length > 0"
+          class="rounded-2xl border border-amber-300/85 dark:border-amber-700/75 bg-amber-50/90 dark:bg-amber-950/50 px-4 py-3 space-y-2 text-xs"
+        >
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-medium">
+              <i class="fas fa-shield-halved text-amber-500"></i>
+              <span
+                x-text="'内核协议兼容保护：当前目标 ' + getConverterTargetMeta().label + ' 不支持其中 ' + converterStats.skippedNodes.length + ' 个节点的协议，已自动过滤以避免客户端导入报错。'"
+              ></span>
+            </div>
+            <button
+              type="button"
+              x-on:click="converterSkippedExpanded = !converterSkippedExpanded"
+              class="self-start sm:self-auto px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/80 dark:bg-slate-900/70 text-amber-800 dark:text-amber-200 border border-amber-300/70 dark:border-amber-700/70 hover:bg-white transition-colors shrink-0"
+              x-text="converterSkippedExpanded ? '收起跳过明细' : '查看已跳过节点 (' + converterStats.skippedNodes.length + ')'"
+            ></button>
+          </div>
+          <div x-show="converterSkippedExpanded" class="pt-1 flex flex-wrap gap-1.5">
+            <template x-for="(sk, skIdx) in converterStats.skippedNodes" x-bind:key="skIdx + '-' + sk.name">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/90 dark:bg-slate-900/80 border border-amber-200/80 dark:border-amber-800/70 text-[11px] text-slate-700 dark:text-slate-200 font-mono">
+                <span class="text-amber-700 dark:text-amber-300 font-semibold" x-text="sk.protocol"></span>
+                <span class="text-slate-400">·</span>
+                <span class="truncate max-w-[180px]" x-text="sk.name"></span>
+              </span>
+            </template>
+          </div>
+        </div>
+
+        {/* Remote URL Offline Privacy Hint Banner */}
+        <div
+          x-show="converterStats.remoteUrlCount > 0"
+          class="rounded-2xl border border-sky-200/80 dark:border-sky-800/70 bg-sky-50/90 dark:bg-sky-950/45 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-sky-900 dark:text-sky-200"
+        >
+          <div class="flex items-center gap-2">
+            <i class="fas fa-lock text-sky-500"></i>
+            <span x-text="'检测到 ' + converterStats.remoteUrlCount + ' 条远程机场订阅链接：纯离线互转模式绝不发起网络请求；如需转换远程订阅，请先在「订阅聚合」执行一次节点体检，即可一键零请求导入内存节点。'"></span>
+          </div>
+          <button
+            type="button"
+            x-on:click="switchWorkspace('hub')"
+            class="self-start sm:self-auto px-3 py-1 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white transition-colors shrink-0"
+          >
+            前往订阅聚合体检
+          </button>
+        </div>
+
+        {/* Side-by-Side Dual CodeMirror 6 Panes */}
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+          {/* Left Input Pane */}
+          <div class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">输入源（链接或配置）</span>
+                <span
+                  class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700"
+                  x-text="converterStats.detectedFormat"
+                ></span>
+                <span
+                  x-show="converterStats.totalParsed > 0"
+                  class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60"
+                  x-text="'识别 ' + converterStats.totalParsed + ' 节点'"
+                ></span>
+              </div>
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button
+                  id="converter-demo-btn"
+                  type="button"
+                  x-on:click="fillConverterDemo()"
+                  class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors"
+                >
+                  填入示例
+                </button>
+                <button
+                  type="button"
+                  x-show="converterInput && converterInput.trim()"
+                  x-on:click="clearConverter()"
+                  class="px-2.5 py-1 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 border border-rose-200/70 dark:border-rose-800/60 hover:bg-rose-100 transition-colors"
+                >
+                  清空
+                </button>
+              </div>
+            </div>
+
+            <TextareaWithActions
+              id="converterInputEditor"
+              name="converterInputEditor"
+              rows={20}
+              model="converterInput"
+              variant="mono"
+              cmMode="mixed"
+              preserveLabelSpace={false}
+              textareaClass="min-h-[430px]"
+              placeholder="在此粘贴任意节点分享链接（VLESS / VMess / Hy2 / Trojan / SS / SSR / TUIC / WG / AnyTLS）、Base64 文本，或完整的 Clash YAML / Sing-Box JSON / Surge / Loon / Quantumult X 配置文件…"
+            />
+          </div>
+
+          {/* Right Output Pane */}
+          <div class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">转换结果（只读预览）</span>
+                <span
+                  class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60"
+                  x-text="getConverterTargetMeta().label + ' · .' + getConverterTargetMeta().ext"
+                ></span>
+                <span
+                  x-show="converterStats.exportedCount > 0"
+                  class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60"
+                  x-text="'输出 ' + converterStats.exportedCount + ' 节点'"
+                ></span>
+              </div>
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button
+                  id="converter-copy-btn"
+                  type="button"
+                  x-on:click="copyConverterOutput()"
+                  x-bind:disabled="!converterOutput || !converterOutput.trim()"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white transition-colors flex items-center gap-1 disabled:opacity-45 disabled:pointer-events-none"
+                >
+                  <i class="fas fa-copy text-[10px]"></i>
+                  <span>复制</span>
+                </button>
+                <button
+                  id="converter-download-btn"
+                  type="button"
+                  x-on:click="downloadConverterOutput()"
+                  x-bind:disabled="!converterOutput || !converterOutput.trim()"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors flex items-center gap-1 disabled:opacity-45 disabled:pointer-events-none"
+                >
+                  <i class="fas fa-file-arrow-down text-[10px]"></i>
+                  <span x-text="'下载 .' + getConverterTargetMeta().ext"></span>
+                </button>
+              </div>
+            </div>
+
+            <TextareaWithActions
+              id="converterOutputEditor"
+              name="converterOutputEditor"
+              rows={20}
+              model="converterOutput"
+              variant="mono"
+              cmMode="config"
+              cmConfigType="clash"
+              cmReadonly={true}
+              preserveLabelSpace={false}
+              textareaClass="min-h-[430px]"
+              placeholder="左侧输入任意节点或配置文件后，此处将即时离线生成目标配置或分享链接（零网络请求）…"
+            />
+          </div>
+        </div>
+      </section>
 
       {/* Enhanced Multi-Mode QR Code Modal */}
       <div

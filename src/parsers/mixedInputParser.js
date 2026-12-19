@@ -9,7 +9,7 @@ import { extractSourceDirectivesByLine } from './sourceDirectives.js';
 
 const URI_LINE_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
 const REMOTE_URL_RE = /^https?:\/\//i;
-const SURGE_PROXY_LINE_RE = /^[^=;{\[\r\n]+=\s*(ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i;
+const SURGE_PROXY_LINE_RE = /^(?:[^=;{\[\r\n]+=\s*(?:ss|shadowsocks|ssr|shadowsocksr|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,|(?:shadowsocks|vmess|trojan|http|socks5)\s*=\s*[^,\s]+:\d+\s*,)/i;
 const YAML_BLOCK_START_RE = /^(proxies\s*:|-\s+(name|type|server|tag)\s*:)/i;
 const SINGBOX_OUTBOUND_TYPES = new Set([
     'shadowsocks', 'vmess', 'vless', 'trojan', 'hysteria', 'hysteria2',

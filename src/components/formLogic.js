@@ -2,7 +2,7 @@ export const formLogicFn = (t) => {
     window.formData = function () {
         // Keep all local helpers as arrow functions so toString() remains browser-safe without esbuild __name helpers
         const URI_SCHEME_PREFIX_RE = new RegExp('^([a-z][a-z0-9+.-]*):' + '//', 'i');
-        const SURGE_ASSIGN_LOOKAHEAD_RE = /^[^=;{\[\r\n]+=\s*(?:ss|shadowsocks|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i;
+        const SURGE_ASSIGN_LOOKAHEAD_RE = /^(?:(?:shadowsocks|vmess|trojan|http|socks5)\s*=\s*[^=\r\n]+:|\s*[^=;{\[\r\n]+=\s*(?:ss|ssr|shadowsocks|shadowsocksr|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,)/i;
 
         const scanLinesWithComments = (rawText, options = {}) => {
             const mode = options.mode || 'mixed';
@@ -1650,6 +1650,24 @@ export const formLogicFn = (t) => {
             _lastSyncedConversionSignature: '',
             outputTab: 'links',
             linksStale: false,
+            activeWorkspace: 'hub',
+            showExtendedClientLinks: false,
+            converterInput: '',
+            converterOutput: '',
+            converterTarget: 'clash-meta',
+            converterPreviousConfigTarget: 'clash-meta',
+            converterScope: 'full',
+            converterDebounceTimer: null,
+            converterRunning: false,
+            converterSkippedExpanded: false,
+            converterStats: {
+                ok: false,
+                detectedFormat: '等待输入',
+                totalParsed: 0,
+                exportedCount: 0,
+                remoteUrlCount: 0,
+                skippedNodes: []
+            },
 
             init() {
                 if (window.APP_TRANSLATIONS) {
@@ -1692,6 +1710,32 @@ export const formLogicFn = (t) => {
                 this.localClashSecret = localStorage.getItem('xukerLocalClashSecret') || '';
                 const initialUrlParams = new URLSearchParams(window.location.search);
                 this.currentConfigId = initialUrlParams.get('configId') || '';
+
+                const resolveInitialWorkspace = () => {
+                    try {
+                        const path = (typeof window !== 'undefined' && window.location?.pathname) || '/';
+                        if (path === '/converter' || path.startsWith('/converter/')) return 'converter';
+                        if (path === '/rules' || path.startsWith('/rules/')) return 'rules';
+                        const tab = initialUrlParams.get('workspace') || initialUrlParams.get('tab');
+                        if (tab === 'converter' || tab === 'rules' || tab === 'hub') return tab;
+                    } catch (_) {}
+                    return (typeof window !== 'undefined' && window.INITIAL_WORKSPACE) || 'hub';
+                };
+                this.activeWorkspace = resolveInitialWorkspace();
+                if (this.activeWorkspace === 'rules') {
+                    this.showAdvanced = true;
+                }
+                const savedConverterTarget = localStorage.getItem('xukerConverterTarget');
+                if (savedConverterTarget) {
+                    this.converterTarget = savedConverterTarget;
+                    if (savedConverterTarget !== 'uri' && savedConverterTarget !== 'base64') {
+                        this.converterPreviousConfigTarget = savedConverterTarget;
+                    }
+                }
+                const savedConverterScope = localStorage.getItem('xukerConverterScope');
+                if (savedConverterScope === 'nodes' || savedConverterScope === 'full') {
+                    this.converterScope = savedConverterScope;
+                }
 
                 this.applyPredefinedRule();
 
@@ -1777,6 +1821,10 @@ export const formLogicFn = (t) => {
                     }
                 });
 
+                this.$watch('converterInput', () => {
+                    this.scheduleOfflineConvert();
+                });
+
                 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
                     window.addEventListener('custom-rules-changed', () => {
                         this.markSnapshotDirty();
@@ -1786,8 +1834,22 @@ export const formLogicFn = (t) => {
                         this.snapshotDrawerOpen = true;
                         this.loadSyncedSnapshots();
                     });
+                    window.addEventListener('xuker:workspace-changed', (e) => {
+                        const next = e?.detail?.workspace;
+                        if (next && next !== this.activeWorkspace) {
+                            this.switchWorkspace(next, false);
+                        }
+                    });
+                    window.addEventListener('xuker:converter-ready', () => {
+                        this.syncConverterOutputEditorMode();
+                        if ((this.converterInput || '').trim()) {
+                            this.runOfflineConvert();
+                        }
+                    });
                 }
 
+                this.syncConverterOutputEditorMode();
+                this.syncWorkspaceBadge();
                 this.loadLocalSnapshots();
                 if (typeof fetch === 'function') {
                     this.loadSyncedSnapshots();
@@ -2808,13 +2870,14 @@ export const formLogicFn = (t) => {
             },
 
             getClientSchemePrefix(fieldKey, variant = '') {
-                if (fieldKey === 'clash') {
+                if (fieldKey === 'clash' || fieldKey === 'clashLegacy') {
                     if (variant === 'mihomo') return 'mihomo://install-config?url=';
                     if (variant === 'flclash') return 'flclash://install-config?url=';
                     return 'clash://install-config?url=';
                 }
                 if (fieldKey === 'singbox') return 'sing-box://import-remote-profile?url=';
                 if (fieldKey === 'surge') return 'surge:///install-config?url=';
+                if (fieldKey === 'loon') return 'loon:' + '//import?nodelist=';
                 return '';
             },
 
@@ -3626,7 +3689,11 @@ export const formLogicFn = (t) => {
                         xray: origin + '/xray?' + queryString,
                         singbox: origin + '/singbox?' + queryString,
                         clash: origin + '/clash?' + queryString,
-                        surge: origin + '/surge?' + queryString
+                        clashLegacy: origin + '/clash?clash_kernel=legacy&' + queryString,
+                        surge: origin + '/surge?' + queryString,
+                        loon: origin + '/loon?' + queryString,
+                        quanx: origin + '/quanx?' + queryString,
+                        surfboard: origin + '/surfboard?' + queryString
                     };
                     this.outputTab = 'links';
                     this.linksStale = false;
@@ -3691,7 +3758,7 @@ export const formLogicFn = (t) => {
                         throw new Error(await response.text());
                     }
                     const returnedCode = (await response.text()).trim();
-                    const prefixMap = { auto: 'a', xray: 'x', singbox: 'b', clash: 'c', surge: 's' };
+                    const prefixMap = { auto: 'a', xray: 'x', singbox: 'b', clash: 'c', clashLegacy: 'k', surge: 's', loon: 'l', quanx: 'q', surfboard: 'f' };
                     if (this.generatedLinks === generated) {
                         this.shortenedLinks = Object.fromEntries(Object.entries(prefixMap).filter(([type]) => generated[type]).map(([type, prefix]) => [
                             type, `${origin}/${prefix}/${encodeURIComponent(returnedCode)}`
@@ -3699,8 +3766,9 @@ export const formLogicFn = (t) => {
                     }
                     this.customShortCode = returnedCode;
                     localStorage.setItem('customShortCode', returnedCode);
+                    const snapshotTargets = ['xray', 'singbox', 'clash', 'surge'].filter(k => Boolean(generated && generated[k]));
                     this.recordConversionSnapshot({
-                        linkTargets: Object.keys(generated || {}).filter(k => k !== 'auto'),
+                        linkTargets: snapshotTargets.length ? snapshotTargets : ['clash'],
                         shortCode: returnedCode,
                         shortened: true,
                         nodeCount: Number(this.previewData?.nodeCount) || 0
@@ -3742,7 +3810,7 @@ export const formLogicFn = (t) => {
                         throw new Error(await response.text());
                     }
                     const newCode = (await response.text()).trim();
-                    const prefixMap = { auto: 'a', xray: 'x', singbox: 'b', clash: 'c', surge: 's' };
+                    const prefixMap = { auto: 'a', xray: 'x', singbox: 'b', clash: 'c', clashLegacy: 'k', surge: 's', loon: 'l', quanx: 'q', surfboard: 'f' };
                     if (this.generatedLinks === generated) {
                         this.shortenedLinks = Object.fromEntries(Object.entries(prefixMap).filter(([type]) => generated[type]).map(([type, prefix]) => [
                             type, `${origin}/${prefix}/${encodeURIComponent(newCode)}`
@@ -3788,12 +3856,12 @@ export const formLogicFn = (t) => {
                         return false;
                     }
 
-                    const pathMatch = url.pathname.match(/^\/([abcxs])\/([a-zA-Z0-9_-]+)$/);
+                    const pathMatch = url.pathname.match(/^\/([abcxslqfk])\/([a-zA-Z0-9_-]+)$/);
                     if (pathMatch) {
                         return true;
                     }
 
-                    const fullMatch = url.pathname.match(/^\/(auto|singbox|clash|xray|surge)$/);
+                    const fullMatch = url.pathname.match(/^\/(auto|singbox|clash|xray|surge|loon|quanx|surfboard)$/);
                     if (fullMatch && url.search) {
                         return true;
                     }
@@ -3819,7 +3887,7 @@ export const formLogicFn = (t) => {
                         return;
                     }
 
-                    const shortMatch = urlToParse.pathname.match(/^\/([abcxs])\/([a-zA-Z0-9_-]+)$/);
+                    const shortMatch = urlToParse.pathname.match(/^\/([abcxslqfk])\/([a-zA-Z0-9_-]+)$/);
 
                     if (shortMatch) {
                         const response = await fetch(`/resolve?url=${encodeURIComponent(text)}`);
@@ -4079,6 +4147,10 @@ export const formLogicFn = (t) => {
             },
 
             markLinksStale() {
+                this.syncWorkspaceBadge();
+                if ((this.converterInput || '').trim()) {
+                    this.scheduleOfflineConvert();
+                }
                 if (this._restoringSnapshot) return;
                 if (this.generatedLinks) {
                     this.linksStale = true;
@@ -4597,6 +4669,388 @@ export const formLogicFn = (t) => {
                 }
                 this.emitHistoryState();
                 this.notify('已清空本机体检历史', 'info');
+            },
+
+            switchWorkspace(ws, pushHistory = true) {
+                const next = (ws === 'converter' || ws === 'rules') ? ws : 'hub';
+                this.activeWorkspace = next;
+                if (next === 'rules') {
+                    this.showAdvanced = true;
+                }
+                if (pushHistory && typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
+                    const nextPath = next === 'converter' ? '/converter' : (next === 'rules' ? '/rules' : '/');
+                    const search = (window.location && window.location.search) || '';
+                    if (window.location?.pathname !== nextPath) {
+                        window.history.pushState({ workspace: next }, '', nextPath + search);
+                    }
+                }
+                if (next === 'converter') {
+                    this.syncConverterOutputEditorMode();
+                    if ((this.converterInput || '').trim() && !(this.converterOutput || '').trim()) {
+                        this.runOfflineConvert();
+                    }
+                }
+                this.syncWorkspaceBadge();
+                if (typeof window !== 'undefined' && window.XukerEditor && typeof window.XukerEditor.refreshAllMeasures === 'function') {
+                    if (typeof requestAnimationFrame === 'function') {
+                        requestAnimationFrame(() => window.XukerEditor.refreshAllMeasures());
+                    } else {
+                        window.XukerEditor.refreshAllMeasures();
+                    }
+                }
+            },
+
+            getRulesCustomizationCount() {
+                let count = 0;
+                if (!this.dedupeNodes || !this.filterInfoNodes) count += 1;
+                if ((this.excludeNodes || '').trim()) count += 1;
+                if ((this.customUA || '').trim()) count += 1;
+                if (this.selectedPredefinedRule && this.selectedPredefinedRule !== 'balanced') count += 1;
+                if (this.groupByCountry) count += 1;
+                if (!this.includeAutoSelect) count += 1;
+                if (this.expandProviders) count += 1;
+                if (this.rulesetMirror && this.rulesetMirror !== 'gh-proxy') count += 1;
+                if (this.clientOnlyShortLink) count += 1;
+                if (this.currentConfigId || (this.configEditor && this.configEditor.trim())) count += 1;
+                if (this.enableClashUI) count += 1;
+                return count;
+            },
+
+            getActivePolicyPills() {
+                const pills = [];
+                if (this.clashMode === 'inline') {
+                    pills.push('内置零规则透传');
+                } else {
+                    const ruleNameMap = { minimal: '极简规则', balanced: '均衡规则', comprehensive: '全量规则' };
+                    const presetLabel = ruleNameMap[this.selectedPredefinedRule]
+                        || `自定义分流 (${Array.isArray(this.selectedRules) ? this.selectedRules.length : 0})`;
+                    pills.push(presetLabel);
+                }
+                pills.push(this.dedupeNodes ? '自动去重' : '保留重复');
+                if (this.filterInfoNodes) pills.push('过滤流量提示');
+                if ((this.excludeNodes || '').trim()) pills.push('排除词生效');
+                if (this.groupByCountry && this.clashMode !== 'inline') pills.push('按国家分组');
+                if (this.rulesetMirror && this.rulesetMirror !== 'gh-proxy' && this.clashMode !== 'inline') {
+                    pills.push(`镜像: ${this.rulesetMirror === 'github' ? 'GitHub直连' : (this.rulesetMirror === 'jsdelivr' ? 'jsDelivr' : '自定义')}`);
+                }
+                if (this.clientOnlyShortLink) pills.push('短链防探测');
+                if ((this.customUA || '').trim()) pills.push('全局UA覆盖');
+                if (this.currentConfigId) pills.push(`底包 #${this.currentConfigId}`);
+                return pills;
+            },
+
+            syncWorkspaceBadge() {
+                if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                    window.dispatchEvent(new CustomEvent('xuker:workspace-sync', {
+                        detail: {
+                            workspace: this.activeWorkspace,
+                            rulesCount: this.getRulesCustomizationCount()
+                        }
+                    }));
+                }
+            },
+
+            getConverterTargetList() {
+                return [
+                    { id: 'clash-meta', label: 'Clash Meta', badge: 'Mihomo', ext: 'yaml', editorMode: 'config', editorConfigType: 'clash' },
+                    { id: 'clash-legacy', label: 'Clash Legacy', badge: 'Premium', ext: 'yaml', editorMode: 'config', editorConfigType: 'clash' },
+                    { id: 'singbox', label: 'Sing-Box', badge: '1.12 JSON', ext: 'json', editorMode: 'config', editorConfigType: 'singbox' },
+                    { id: 'surge', label: 'Surge 5', badge: 'macOS/iOS', ext: 'conf', editorMode: 'config', editorConfigType: 'surge' },
+                    { id: 'loon', label: 'Loon', badge: 'iOS', ext: 'conf', editorMode: 'config', editorConfigType: 'loon' },
+                    { id: 'quanx', label: 'Quantumult X', badge: 'iOS', ext: 'conf', editorMode: 'config', editorConfigType: 'quanx' },
+                    { id: 'surfboard', label: 'Surfboard', badge: 'Android', ext: 'conf', editorMode: 'config', editorConfigType: 'surfboard' },
+                    { id: 'uri', label: 'URI 节点链接', badge: '通用', ext: 'txt', editorMode: 'mixed', editorConfigType: 'clash' },
+                    { id: 'base64', label: 'Base64 订阅', badge: '通用', ext: 'txt', editorMode: 'mixed', editorConfigType: 'clash' }
+                ];
+            },
+
+            getConverterTargetMeta(targetId = null) {
+                const id = targetId || this.converterTarget || 'clash-meta';
+                const list = this.getConverterTargetList();
+                return list.find(item => item.id === id) || list[0];
+            },
+
+            syncConverterOutputEditorMode() {
+                if (typeof window !== 'undefined' && window.XukerEditor && typeof window.XukerEditor.setMode === 'function') {
+                    const meta = this.getConverterTargetMeta();
+                    window.XukerEditor.setMode('converterOutputEditor', meta.editorMode, meta.editorConfigType);
+                }
+            },
+
+            async setConverterTarget(fmt, converterOverride = null) {
+                if (!fmt) return;
+                this.converterTarget = fmt;
+                if (fmt !== 'uri' && fmt !== 'base64') {
+                    this.converterPreviousConfigTarget = fmt;
+                }
+                if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+                    localStorage.setItem('xukerConverterTarget', fmt);
+                }
+                this.syncConverterOutputEditorMode();
+                return this.runOfflineConvert(converterOverride);
+            },
+
+            async setConverterScope(scope, converterOverride = null) {
+                const next = scope === 'nodes' ? 'nodes' : 'full';
+                this.converterScope = next;
+                if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+                    localStorage.setItem('xukerConverterScope', next);
+                }
+                return this.runOfflineConvert(converterOverride);
+            },
+
+            scheduleOfflineConvert() {
+                if (this.converterDebounceTimer) {
+                    clearTimeout(this.converterDebounceTimer);
+                    this.converterDebounceTimer = null;
+                }
+                if (!(this.converterInput || '').trim()) {
+                    this.converterOutput = '';
+                    this.converterSkippedExpanded = false;
+                    this.converterStats = {
+                        ok: false,
+                        detectedFormat: '等待输入',
+                        totalParsed: 0,
+                        exportedCount: 0,
+                        remoteUrlCount: 0,
+                        skippedNodes: []
+                    };
+                    return;
+                }
+                this.converterDebounceTimer = setTimeout(() => {
+                    this.runOfflineConvert();
+                }, 110);
+            },
+
+            async runOfflineConvert(converterOverride = null) {
+                const raw = typeof this.converterInput === 'string' ? this.converterInput : '';
+                if (!raw.trim()) {
+                    this.converterOutput = '';
+                    this.converterSkippedExpanded = false;
+                    this.converterStats = {
+                        ok: false,
+                        detectedFormat: '等待输入',
+                        totalParsed: 0,
+                        exportedCount: 0,
+                        remoteUrlCount: 0,
+                        skippedNodes: []
+                    };
+                    return this.converterStats;
+                }
+                const engine = converterOverride || (typeof window !== 'undefined' ? window.XukerConverter : null);
+                if (!engine || typeof engine.convert !== 'function') {
+                    this.converterOutput = '# 离线转换引擎正在加载中，请稍候…';
+                    return null;
+                }
+                this.converterRunning = true;
+                try {
+                    const res = await engine.convert(raw, {
+                        targetFormat: this.converterTarget,
+                        outputScope: this.converterScope,
+                        dedupe: this.dedupeNodes,
+                        filterInfoNodes: this.filterInfoNodes,
+                        exclude: this.excludeNodes,
+                        groupByCountry: this.groupByCountry,
+                        includeAutoSelect: this.includeAutoSelect,
+                        rulesetMirror: this.rulesetMirror,
+                        selectedRules: this.selectedRules
+                    });
+                    this.converterOutput = res.output || '';
+                    const skipped = Array.isArray(res.skippedNodes) ? res.skippedNodes : [];
+                    if (skipped.length === 0) {
+                        this.converterSkippedExpanded = false;
+                    }
+                    this.converterStats = {
+                        ok: Boolean(res.ok),
+                        detectedFormat: res.detectedFormat || '等待输入',
+                        totalParsed: Number(res.totalParsed) || 0,
+                        exportedCount: Number(res.exportedCount) || 0,
+                        remoteUrlCount: Number(res.remoteUrlCount) || 0,
+                        skippedNodes: skipped
+                    };
+                    return res;
+                } catch (err) {
+                    this.converterOutput = `# 离线转换异常：${err?.message || '未知错误'}`;
+                    this.converterStats = {
+                        ok: false,
+                        detectedFormat: '解析异常',
+                        totalParsed: 0,
+                        exportedCount: 0,
+                        remoteUrlCount: 0,
+                        skippedNodes: []
+                    };
+                    return null;
+                } finally {
+                    this.converterRunning = false;
+                }
+            },
+
+            async swapConverterDirection(converterOverride = null) {
+                const currentOut = (this.converterOutput || '').trim();
+                const isUriTarget = this.converterTarget === 'uri' || this.converterTarget === 'base64';
+                const nextTarget = isUriTarget
+                    ? (this.converterPreviousConfigTarget || 'clash-meta')
+                    : 'uri';
+                if (!isUriTarget) {
+                    this.converterPreviousConfigTarget = this.converterTarget;
+                }
+                if (currentOut && !currentOut.startsWith('# 离线转换') && !currentOut.startsWith('# 未识别') && !currentOut.startsWith('; 未识别')) {
+                    this.converterInput = currentOut;
+                }
+                if (this.converterDebounceTimer) {
+                    clearTimeout(this.converterDebounceTimer);
+                    this.converterDebounceTimer = null;
+                }
+                this.converterTarget = nextTarget;
+                if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+                    localStorage.setItem('xukerConverterTarget', nextTarget);
+                }
+                this.syncConverterOutputEditorMode();
+                return this.runOfflineConvert(converterOverride);
+            },
+
+            async importFromAggregatorToConverter(converterOverride = null) {
+                const activeNodes = Array.isArray(this.previewData?.nodes) ? this.previewData.nodes : [];
+                if (activeNodes.length > 0) {
+                    const pieces = [];
+                    const yamlItems = [];
+                    for (const nd of activeNodes) {
+                        const detail = formatNodeDetailFromPayloadLocal(nd, this.input);
+                        if (detail?.formats?.uri) {
+                            pieces.push(detail.formats.uri.trim());
+                        } else if (nd?.nodePayload?.clashObj) {
+                            yamlItems.push({ ...nd.nodePayload.clashObj, name: detail.name });
+                        } else if (detail?.formats?.raw) {
+                            pieces.push(detail.formats.raw.trim());
+                        }
+                    }
+                    if (yamlItems.length > 0) {
+                        const dumped = dumpClashYamlObjLocal({ proxies: yamlItems });
+                        if (dumped) pieces.push(dumped.trim());
+                    }
+                    const joined = pieces.filter(Boolean).join('\n');
+                    if (joined) {
+                        if (this.converterDebounceTimer) {
+                            clearTimeout(this.converterDebounceTimer);
+                            this.converterDebounceTimer = null;
+                        }
+                        this.converterInput = joined;
+                        this.switchWorkspace('converter');
+                        await this.runOfflineConvert(converterOverride);
+                        this.notify(`已从体检内存池零请求导入 ${activeNodes.length} 个节点`, 'success');
+                        return { ok: true, source: 'previewCache', count: activeNodes.length };
+                    }
+                }
+                const rawAggregator = (this.input || '').trim();
+                if (rawAggregator) {
+                    if (this.converterDebounceTimer) {
+                        clearTimeout(this.converterDebounceTimer);
+                        this.converterDebounceTimer = null;
+                    }
+                    this.converterInput = this.input;
+                    this.switchWorkspace('converter');
+                    await this.runOfflineConvert(converterOverride);
+                    this.notify('已将订阅聚合输入内容同步至离线格式互转', 'success');
+                    return { ok: true, source: 'input', count: this.converterStats.totalParsed };
+                }
+                this.notify('订阅聚合暂无可导入内容，请先输入节点或运行体检', 'info');
+                return { ok: false, source: 'empty', count: 0 };
+            },
+
+            async sendConverterToAggregator(converterOverride = null) {
+                const raw = (this.converterInput || '').trim();
+                if (!raw) {
+                    this.notify('请先在格式互转中输入节点或配置文件', 'info');
+                    return { ok: false };
+                }
+                let payloadToSend = raw;
+                const engine = converterOverride || (typeof window !== 'undefined' ? window.XukerConverter : null);
+                if (this.converterTarget === 'uri' && (this.converterOutput || '').trim() && this.converterStats?.ok) {
+                    payloadToSend = this.converterOutput.trim();
+                } else if (engine && typeof engine.convert === 'function') {
+                    const uriRes = await engine.convert(raw, {
+                        targetFormat: 'uri',
+                        outputScope: 'nodes',
+                        dedupe: this.dedupeNodes,
+                        filterInfoNodes: this.filterInfoNodes,
+                        exclude: this.excludeNodes
+                    });
+                    if (uriRes?.ok && (uriRes.output || '').trim()) {
+                        payloadToSend = uriRes.output.trim();
+                    }
+                }
+                this.input = payloadToSend;
+                this.switchWorkspace('hub');
+                this.notify('已送回「订阅聚合」，可一键体检或生成固定短链', 'success');
+                return { ok: true, payload: payloadToSend };
+            },
+
+            async fillConverterDemo(converterOverride = null) {
+                const sep = ':' + '//';
+                const demoLines = [
+                    '# 示例多协议混合节点（纯浏览器本地转换，零网络请求）',
+                    'vless' + sep + 'b8f19c1a-4c32-4e7b-9d11-3a2b1c0d9e8f@198.51.100.11:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=cdn-edge&fp=chrome&pbk=c29tZXB1YmxpY2tleXZhbHVlMTIzNDU2Nzg5MDEyMzQ&sid=6ba85179e30d4fc2&type=tcp#JP_Tokyo_Reality_01',
+                    'hysteria2' + sep + 'demo-pass-2026@198.51.100.22:8443?sni=hk-bgp-node&insecure=0#HK_BGP_Hy2',
+                    'trojan' + sep + 'trojan-secret-key@198.51.100.33:443?security=tls&sni=sg-core-node&type=ws&path=%2Fws#SG_Core_Trojan',
+                    'ss' + sep + 'YWVzLTI1Ni1nY206c3MtcGFzc3dvcmQtMjAyNg@198.51.100.44:8388#US_LAX_SS'
+                ];
+                if (this.converterDebounceTimer) {
+                    clearTimeout(this.converterDebounceTimer);
+                    this.converterDebounceTimer = null;
+                }
+                this.converterInput = demoLines.join('\n');
+                return this.runOfflineConvert(converterOverride);
+            },
+
+            clearConverter() {
+                if (this.converterDebounceTimer) {
+                    clearTimeout(this.converterDebounceTimer);
+                    this.converterDebounceTimer = null;
+                }
+                this.converterInput = '';
+                this.converterOutput = '';
+                this.converterSkippedExpanded = false;
+                this.converterStats = {
+                    ok: false,
+                    detectedFormat: '等待输入',
+                    totalParsed: 0,
+                    exportedCount: 0,
+                    remoteUrlCount: 0,
+                    skippedNodes: []
+                };
+            },
+
+            async copyConverterOutput() {
+                const text = (this.converterOutput || '').trim();
+                if (!text) {
+                    this.notify('暂无可复制的转换结果', 'info');
+                    return false;
+                }
+                if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(text);
+                }
+                this.notify('已复制转换结果到剪贴板', 'success');
+                return true;
+            },
+
+            downloadConverterOutput() {
+                const text = (this.converterOutput || '').trim();
+                if (!text || typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof document === 'undefined') {
+                    this.notify('暂无可下载的转换结果', 'info');
+                    return false;
+                }
+                const meta = this.getConverterTargetMeta();
+                const blob = new Blob([this.converterOutput], { type: 'text/plain;charset=utf-8' });
+                const blobUrl = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = blobUrl;
+                link.download = `xuker-${meta.id}.${meta.ext}`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                setTimeout(() => URL.revokeObjectURL(blobUrl), 500);
+                this.notify(`已离线导出 xuker-${meta.id}.${meta.ext}`, 'success');
+                return true;
             }
         }
     }
