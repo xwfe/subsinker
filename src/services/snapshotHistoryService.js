@@ -4,6 +4,7 @@ import {
     decompressSnapshotPayload,
     computePayloadFingerprint
 } from '../utils/snapshotCompression.js';
+import { compactMixedInput, compactExcludeRules } from '../utils/commentProcessor.js';
 import { InvalidPayloadError, MissingDependencyError } from './errors.js';
 
 const SNAPSHOT_INDEX_KEY = 'xuker:snapshots:index:v1';
@@ -34,6 +35,9 @@ function sanitizeConfigSnapshot(rawConfig = {}) {
         selectedRules: Array.isArray(rawConfig.selectedRules) ? rawConfig.selectedRules.map(String) : [],
         selectedPredefinedRule: typeof rawConfig.selectedPredefinedRule === 'string' ? rawConfig.selectedPredefinedRule : 'balanced',
         customRules: Array.isArray(rawConfig.customRules) ? rawConfig.customRules : [],
+        ...(typeof rawConfig.customRulesJson === 'string' && rawConfig.customRulesJson.trim() && rawConfig.customRulesJson.trim() !== '[]'
+            ? { customRulesJson: rawConfig.customRulesJson }
+            : {}),
         groupByCountry: Boolean(rawConfig.groupByCountry),
         includeAutoSelect: rawConfig.includeAutoSelect !== false,
         expandProviders: Boolean(rawConfig.expandProviders),
@@ -49,7 +53,7 @@ function sanitizeConfigSnapshot(rawConfig = {}) {
 }
 
 function buildEffectiveLinkDescriptor(input, config, linkTargets) {
-    const normalizedInput = String(input || '').replace(/\r\n/g, '\n').trim();
+    const normalizedInput = compactMixedInput(String(input || '')) || String(input || '').replace(/\r\n/g, '\n').trim();
     const normalizedTargets = [...linkTargets].sort();
     const base = {
         input: normalizedInput,
@@ -57,7 +61,7 @@ function buildEffectiveLinkDescriptor(input, config, linkTargets) {
         clashMode: config.clashMode,
         dedupeNodes: config.dedupeNodes,
         filterInfoNodes: config.filterInfoNodes,
-        excludeNodes: String(config.excludeNodes || '').replace(/\r\n/g, '\n').trim(),
+        excludeNodes: compactExcludeRules(String(config.excludeNodes || '')),
         ...(config.clientOnlyShortLink ? { clientOnlyShortLink: true } : {})
     };
     if (config.clashMode !== 'inline') {
@@ -195,13 +199,19 @@ export class SnapshotHistoryService {
             const hasNewCounts = (nodeCount > 0 && nodeCount !== existing.nodeCount)
                 || (sourceCount > 0 && sourceCount !== existing.sourceCount);
             const existingStored = await kv.get(itemKey);
+            const compressed = await compressSnapshotPayload(serializedPayload);
 
-            // Zero-write fast path: identical link is already at the top with no new metadata and valid KV payload.
-            if (existingIdx === 0 && !hasNewShortMeta && !hasNewCounts && existingStored && !this.ttlSeconds) {
+            // Zero-write fast path: identical link & identical compressed snapshot text already at top.
+            if (
+                existingIdx === 0 &&
+                !hasNewShortMeta &&
+                !hasNewCounts &&
+                existingStored &&
+                existingStored === compressed.encoded &&
+                !this.ttlSeconds
+            ) {
                 return { ...existing, deduped: true };
             }
-
-            const compressed = await compressSnapshotPayload(serializedPayload);
             const record = {
                 ...existing,
                 createdAt: existingIdx === 0 && !hasNewShortMeta ? existing.createdAt : now,

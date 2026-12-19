@@ -81,7 +81,12 @@ export function splitMixedInput(input) {
         const rawLine = rawLines[idx];
         const lineNo = idx + 1;
         const line = rawLine.trim();
-        if (!line) continue;
+        if (!line) {
+            if (directiveIndex.byLine.has(lineNo)) {
+                flushYamlBuffer();
+            }
+            continue;
+        }
 
         if (URI_LINE_RE.test(line)) {
             flushYamlBuffer();

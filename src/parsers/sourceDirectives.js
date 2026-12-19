@@ -204,7 +204,7 @@ export function extractSourceDirectivesByLine(rawInput) {
         for (const tok of tokens) {
             if (tok.type === 'code' && tok.text.trim().length > 0) {
                 hasCode = true;
-            } else if (tok.type === 'comment') {
+            } else if (tok.type === 'comment' && tok.kind !== 'block') {
                 const parsed = parseDirectivesFromCommentText(tok.text);
                 if (parsed) {
                     directives = mergeDirectives(directives, parsed);

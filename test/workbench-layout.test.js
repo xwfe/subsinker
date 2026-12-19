@@ -188,8 +188,16 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
         expect(data.generatedLinks).not.toBeNull();
         expect(snapshotPostCount).toBe(1);
 
-        // 4. Editing input or switching clashMode MUST NOT close previewData or generatedLinks!
-        data.input = `${multiInput}\n# user comment`;
+        // 4a. Pure comment or blank-line edits MUST be ignored by previewStale & linksStale!
+        data.input = `${multiInput}\n# user comment\n/* archived note */`;
+        watchers.get('input')(data.input);
+        expect(data.previewData).not.toBeNull();
+        expect(data.previewStale).toBe(false);
+        expect(data.generatedLinks).not.toBeNull();
+        expect(data.linksStale).toBe(false);
+
+        // 4b. Editing active node content marks stale WITHOUT closing previewData or generatedLinks!
+        data.input = `${data.input}\n${line2}#extra`;
         watchers.get('input')(data.input);
         expect(data.previewData).not.toBeNull();
         expect(data.previewStale).toBe(true);

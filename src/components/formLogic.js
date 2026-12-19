@@ -1021,6 +1021,251 @@ export const formLogicFn = (t) => {
             return body ? `${marker} ${body}` : '';
         };
 
+        const BOOLEAN_FLAG_DIRECTIVE_KEYS = new Set([
+            'redirect', 'follow-redirect', 'follow_redirect',
+            'passthrough', 'provider',
+            'dialer-copy', 'dialer_copy', 'relay-copy', 'relay_copy'
+        ]);
+
+        const extractDirectiveTokensFromCommentsLocal = (commentTokens) => {
+            const found = [];
+            if (!Array.isArray(commentTokens) || commentTokens.length === 0) return found;
+            const re = /(?:^|[\s,;])@([A-Za-z][A-Za-z0-9_-]*)(?:=((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;]+)))?/g;
+            for (const tok of commentTokens) {
+                if (!tok || tok.kind === 'block') continue;
+                const raw = tok.text || '';
+                if (!raw || !raw.includes('@')) continue;
+                const body = raw
+                    .replace(/^\s*(?:\/\*+|\/\/+|#+|;+)\s*/, '')
+                    .replace(/\s*\*+\/\s*$/, '');
+                re.lastIndex = 0;
+                let m;
+                while ((m = re.exec(body)) !== null) {
+                    const key = String(m[1] || '');
+                    const lower = key.toLowerCase();
+                    if (!RECOGNIZED_SOURCE_DIRECTIVE_KEYS.has(lower)) continue;
+                    if (m[2] === undefined && !BOOLEAN_FLAG_DIRECTIVE_KEYS.has(lower)) continue;
+                    found.push(m[2] !== undefined ? `@${key}=${m[2]}` : `@${key}`);
+                }
+            }
+            return found;
+        };
+
+        const compactMixedInputWithLineMapLocal = (rawText) => {
+            if (!rawText || typeof rawText !== 'string') {
+                return { compacted: '', lineMap: [] };
+            }
+            const { lines } = scanLinesWithComments(rawText, { mode: 'mixed' });
+            if (lines.length === 0) {
+                return { compacted: '', lineMap: [] };
+            }
+
+            const lineInfos = lines.map(({ tokens }, idx) => {
+                let acc = '';
+                let removedComment = false;
+                const commentTokens = [];
+                for (const tok of tokens) {
+                    if (tok.type !== 'code') {
+                        removedComment = true;
+                        commentTokens.push(tok);
+                        continue;
+                    }
+                    let chunk = tok.text;
+                    if ((acc.endsWith(' ') || (acc === '' && removedComment)) && chunk.startsWith(' ')) {
+                        chunk = chunk.slice(1);
+                    }
+                    acc += chunk;
+                }
+                const codePart = acc.replace(/[ \t]+$/, '');
+                const dirTokens = extractDirectiveTokensFromCommentsLocal(commentTokens);
+                const hasCode = codePart.trim().length > 0;
+                const isBlank = tokens.length === 0 || tokens.every(t => !t.text.trim());
+                return {
+                    rawLine: idx + 1,
+                    codePart,
+                    dirTokens,
+                    hasCode,
+                    isBlank
+                };
+            });
+
+            const hasAnyDirectives = lineInfos.some(info => info.dirTokens.length > 0);
+            const activeCodeLines = lineInfos.filter(info => info.hasCode);
+            if (activeCodeLines.length === 0) {
+                return { compacted: '', lineMap: [] };
+            }
+
+            if (!hasAnyDirectives) {
+                const firstTrimmed = activeCodeLines[0].codePart.trim();
+                const lastTrimmed = activeCodeLines[activeCodeLines.length - 1].codePart.trim();
+                if (
+                    (firstTrimmed.startsWith('{') && lastTrimmed.endsWith('}')) ||
+                    (firstTrimmed.startsWith('[') && lastTrimmed.endsWith(']'))
+                ) {
+                    try {
+                        const jsonCleaned = stripJsoncComments(rawText);
+                        const parsed = JSON.parse(jsonCleaned);
+                        if (parsed && typeof parsed === 'object') {
+                            return {
+                                compacted: JSON.stringify(parsed),
+                                lineMap: [{
+                                    startLine: activeCodeLines[0].rawLine,
+                                    endLine: activeCodeLines[activeCodeLines.length - 1].rawLine
+                                }]
+                            };
+                        }
+                    } catch {
+                        // Fall through to line-level compaction
+                    }
+                }
+            }
+
+            const outLines = [];
+            const lineMap = [];
+            let pendingDirs = [];
+
+            for (const info of lineInfos) {
+                if (info.isBlank) {
+                    pendingDirs = [];
+                    continue;
+                }
+                if (!info.hasCode) {
+                    if (info.dirTokens.length > 0) {
+                        pendingDirs.push(...info.dirTokens);
+                    }
+                    continue;
+                }
+
+                const trimmed = info.codePart.trim();
+                const isStandaloneSingleLine =
+                    URI_SCHEME_PREFIX_RE.test(trimmed) ||
+                    SURGE_ASSIGN_LOOKAHEAD_RE.test(trimmed) ||
+                    (trimmed.startsWith('{') && trimmed.replace(/,\s*$/, '').endsWith('}'));
+                const isIndentedContinuation = /^\s+\S/.test(info.codePart) && !isStandaloneSingleLine;
+                const cleanCode = isStandaloneSingleLine ? trimmed : info.codePart;
+
+                if (!isIndentedContinuation) {
+                    const combinedDirs = [...pendingDirs, ...info.dirTokens];
+                    pendingDirs = [];
+                    if (combinedDirs.length > 0) {
+                        outLines.push(`# ${combinedDirs.join(' ')}`);
+                        lineMap.push({ startLine: info.rawLine, endLine: info.rawLine });
+                    }
+                    outLines.push(cleanCode);
+                    lineMap.push({ startLine: info.rawLine, endLine: info.rawLine });
+                } else {
+                    const inlineSuffix = info.dirTokens.length > 0 ? ` # ${info.dirTokens.join(' ')}` : '';
+                    outLines.push(`${cleanCode}${inlineSuffix}`);
+                    lineMap.push({ startLine: info.rawLine, endLine: info.rawLine });
+                }
+            }
+
+            return {
+                compacted: outLines.join('\n'),
+                lineMap
+            };
+        };
+
+        const compactExcludeRulesLocal = (rawExclude) => {
+            if (!rawExclude || typeof rawExclude !== 'string') return '';
+            const stripped = stripCommentsPreservingLines(rawExclude, { mode: 'exclude' });
+            const seen = new Set();
+            const out = [];
+            for (const line of stripped.split(/\r?\n/)) {
+                const trimmed = line.trim();
+                if (!trimmed || seen.has(trimmed)) continue;
+                seen.add(trimmed);
+                out.push(trimmed);
+            }
+            return out.join('\n');
+        };
+
+        const compactYamlTextLocal = (rawYaml) => {
+            if (!rawYaml || typeof rawYaml !== 'string') return '';
+            const stripped = stripCommentsPreservingLines(rawYaml, { mode: 'mixed' });
+            const nonBlank = stripped
+                .split(/\r?\n/)
+                .map(line => line.replace(/[ \t]+$/, ''))
+                .filter(line => line.trim().length > 0)
+                .join('\n');
+            if (!nonBlank) return '';
+            if (typeof window !== 'undefined' && window.jsyaml?.load && window.jsyaml?.dump) {
+                try {
+                    const parsed = window.jsyaml.load(nonBlank);
+                    if (parsed && typeof parsed === 'object') {
+                        return window.jsyaml.dump(parsed, { noRefs: true, lineWidth: -1 }).trim();
+                    }
+                } catch {
+                    // Keep stripped non-blank YAML when syntax is incomplete
+                }
+            }
+            return nonBlank;
+        };
+
+        const compactBaseConfigForCompareLocal = (rawConfig, configType) => {
+            if (!rawConfig || typeof rawConfig !== 'string') return '';
+            const trimmed = rawConfig.trim();
+            if (!trimmed) return '';
+            if (configType === 'clash') {
+                return compactYamlTextLocal(rawConfig);
+            }
+            if (configType === 'surge') {
+                try {
+                    const { configObject } = parseSurgeConfigInput(rawConfig);
+                    return JSON.stringify(configObject);
+                } catch {
+                    return compactYamlTextLocal(rawConfig);
+                }
+            }
+            try {
+                const parsed = JSON.parse(stripJsoncComments(rawConfig));
+                return JSON.stringify(parsed);
+            } catch {
+                return stripJsoncComments(rawConfig).replace(/\s+/g, '');
+            }
+        };
+
+        const attachAndRemapPreviewLineNumbersLocal = (previewObj, lineMap) => {
+            if (!previewObj || typeof previewObj !== 'object' || !Array.isArray(lineMap) || lineMap.length === 0) {
+                return previewObj;
+            }
+            const mapStart = (ln) => {
+                const n = Number(ln) || 0;
+                return (n >= 1 && n <= lineMap.length) ? lineMap[n - 1].startLine : n;
+            };
+            const mapEnd = (ln, fallbackStart) => {
+                const n = Number(ln) || 0;
+                if (n >= 1 && n <= lineMap.length) return lineMap[n - 1].endLine;
+                return n || fallbackStart;
+            };
+            const remapItem = (item) => {
+                if (!item || typeof item !== 'object' || !item.startLine) return;
+                if (!item._compactStartLine) {
+                    item._compactStartLine = item.startLine;
+                    item._compactEndLine = item.endLine || item.startLine;
+                }
+                const rawStart = mapStart(item._compactStartLine);
+                const rawEnd = Math.max(rawStart, mapEnd(item._compactEndLine, rawStart));
+                item.startLine = rawStart;
+                item.endLine = rawEnd;
+            };
+            if (Array.isArray(previewObj.sources)) {
+                for (const src of previewObj.sources) {
+                    remapItem(src);
+                    if (Array.isArray(src.nodes)) {
+                        for (const nd of src.nodes) remapItem(nd);
+                    }
+                    if (Array.isArray(src.baseNodes)) {
+                        for (const nd of src.baseNodes) remapItem(nd);
+                    }
+                }
+            }
+            if (Array.isArray(previewObj.nodes)) {
+                for (const nd of previewObj.nodes) remapItem(nd);
+            }
+            return previewObj;
+        };
+
         const parseLocalDirectivesForLine = (rawText, targetLine) => {
             const parsed = createEmptySourcePolicyDraft();
             if (!rawText || typeof rawText !== 'string') return parsed;
@@ -1648,6 +1893,10 @@ export const formLogicFn = (t) => {
             preSnapshotDraft: null,
             _restoringSnapshot: false,
             _lastSyncedConversionSignature: '',
+            _lastEffectiveInput: '',
+            _lastEffectiveExclude: '',
+            _lastEffectiveBaseConfig: '',
+            _lastEffectiveConverterInput: '',
             outputTab: 'links',
             linksStale: false,
             activeWorkspace: 'hub',
@@ -1738,24 +1987,45 @@ export const formLogicFn = (t) => {
                 }
 
                 this.applyPredefinedRule();
+                this._lastEffectiveInput = compactMixedInputWithLineMapLocal(this.input || '').compacted;
+                this._lastEffectiveExclude = compactExcludeRulesLocal(this.excludeNodes || '');
+                this._lastEffectiveBaseConfig = compactBaseConfigForCompareLocal(this.configEditor || '', this.configType);
+                this._lastEffectiveConverterInput = compactMixedInputWithLineMapLocal(this.converterInput || '').compacted;
 
                 this.$watch('input', val => {
-                    this.validationMessage = '';
-                    this.nodeSourceCache = {};
                     localStorage.setItem('inputTextarea', val);
                     if (this._restoringSnapshot) {
+                        this._lastEffectiveInput = compactMixedInputWithLineMapLocal(val || '').compacted;
                         this.nodeDelayMap = {};
                         return;
                     }
                     this.markSnapshotDirty();
-                    this.markLinksStale();
+                    const nextCompacted = compactMixedInputWithLineMapLocal(val || '');
                     if (this._suppressPreviewClear) {
                         this._suppressPreviewClear = false;
+                        this._lastEffectiveInput = nextCompacted.compacted;
+                        this.validationMessage = '';
+                        this.nodeSourceCache = {};
+                        this.markLinksStale();
                         return;
                     }
+                    // Pure comment / blank-line / whitespace edits do NOT invalidate preview, links, shortlinks, or caches
+                    if (nextCompacted.compacted === this._lastEffectiveInput) {
+                        if (this.previewData && nextCompacted.lineMap.length > 0) {
+                            attachAndRemapPreviewLineNumbersLocal(this.previewData, nextCompacted.lineMap);
+                        }
+                        if (this._cachedPreviewBase && nextCompacted.lineMap.length > 0) {
+                            attachAndRemapPreviewLineNumbersLocal(this._cachedPreviewBase, nextCompacted.lineMap);
+                        }
+                        return;
+                    }
+                    this._lastEffectiveInput = nextCompacted.compacted;
+                    this.validationMessage = '';
+                    this.nodeSourceCache = {};
+                    this.markLinksStale();
                     this.markPreviewStale();
                     this.nodeDelayMap = {};
-                    this.handleInputChange(val);
+                    this.handleInputChange(nextCompacted.compacted);
                 });
                 this.$watch('showAdvanced', val => localStorage.setItem('advancedToggle', val));
                 this.$watch('clashMode', val => {
@@ -1780,11 +2050,21 @@ export const formLogicFn = (t) => {
                 this.$watch('customUA', val => { this.nodeSourceCache = {}; localStorage.setItem('userAgent', val); this.markSnapshotDirty(); this.markLinksStale(); this.markPreviewStale(); });
                 this.$watch('configEditor', val => {
                     localStorage.setItem('configEditor', val);
-                    this.resetConfigValidation();
+                    if (this._restoringSnapshot) {
+                        this._lastEffectiveBaseConfig = compactBaseConfigForCompareLocal(val || '', this.configType);
+                        return;
+                    }
                     this.markSnapshotDirty();
+                    const nextEffectiveCfg = compactBaseConfigForCompareLocal(val || '', this.configType);
+                    if (nextEffectiveCfg === this._lastEffectiveBaseConfig) {
+                        return;
+                    }
+                    this._lastEffectiveBaseConfig = nextEffectiveCfg;
+                    this.resetConfigValidation();
                 });
                 this.$watch('configType', val => {
                     localStorage.setItem('configType', val);
+                    this._lastEffectiveBaseConfig = compactBaseConfigForCompareLocal(this.configEditor || '', val);
                     this.resetConfigValidation();
                     this.markSnapshotDirty();
                     if (typeof window !== 'undefined' && window.XukerEditor) {
@@ -1814,14 +2094,34 @@ export const formLogicFn = (t) => {
                 });
                 this.$watch('excludeNodes', val => {
                     localStorage.setItem('xukerExcludeNodes', val);
+                    if (this._restoringSnapshot) {
+                        this._lastEffectiveExclude = compactExcludeRulesLocal(val || '');
+                        return;
+                    }
                     this.markSnapshotDirty();
+                    const nextEffectiveExclude = compactExcludeRulesLocal(val || '');
+                    if (nextEffectiveExclude === this._lastEffectiveExclude) {
+                        return;
+                    }
+                    this._lastEffectiveExclude = nextEffectiveExclude;
                     this.markLinksStale();
                     if (!this.recomputePreviewFromCache()) {
                         this.markPreviewStale();
                     }
                 });
 
-                this.$watch('converterInput', () => {
+                this.$watch('converterInput', (val) => {
+                    const raw = typeof val === 'string' ? val : '';
+                    if (!raw.trim()) {
+                        this._lastEffectiveConverterInput = '';
+                        this.scheduleOfflineConvert();
+                        return;
+                    }
+                    const nextEffectiveConv = compactMixedInputWithLineMapLocal(raw).compacted;
+                    if (nextEffectiveConv === this._lastEffectiveConverterInput && ((this.converterOutput || '').trim() || !nextEffectiveConv)) {
+                        return;
+                    }
+                    this._lastEffectiveConverterInput = nextEffectiveConv;
                     this.scheduleOfflineConvert();
                 });
 
@@ -2209,18 +2509,27 @@ export const formLogicFn = (t) => {
 
             async previewNodes(preserveTableState = false) {
                 if (!this.input || !this.input.trim()) return;
+                const { compacted: cleanConfig, lineMap } = compactMixedInputWithLineMapLocal(this.input);
+                if (!cleanConfig) {
+                    this.validationMessage = '当前输入仅包含注释，请至少取消注释或输入一条有效订阅/节点。';
+                    this.notify(this.validationMessage, 'error');
+                    return;
+                }
+                const cleanExclude = compactExcludeRulesLocal(this.excludeNodes);
+                this._lastEffectiveInput = cleanConfig;
+                this._lastEffectiveExclude = cleanExclude;
                 this.previewLoading = true;
                 try {
                     const response = await fetch('/api/preview', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            config: this.input,
+                            config: cleanConfig,
                             mode: this.clashMode,
                             ua: this.customUA,
                             dedupe: this.dedupeNodes,
                             filterInfoNodes: this.filterInfoNodes,
-                            exclude: this.excludeNodes,
+                            exclude: cleanExclude,
                             includeNodePayloads: true
                         })
                     });
@@ -2234,7 +2543,7 @@ export const formLogicFn = (t) => {
                     if (!response.ok) {
                         throw new Error(await response.text());
                     }
-                    const freshData = await response.json();
+                    const freshData = attachAndRemapPreviewLineNumbersLocal(await response.json(), lineMap);
                     this.previewData = freshData;
                     this._cachedPreviewBase = buildPreviewCacheBaseLocal(freshData);
                     this.previewStale = false;
@@ -2381,7 +2690,7 @@ export const formLogicFn = (t) => {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            config: this.input,
+                            config: compactMixedInputWithLineMapLocal(this.input).compacted,
                             mode: this.clashMode,
                             ua: this.customUA,
                             sourceIndex: sIdx,
@@ -2971,7 +3280,7 @@ export const formLogicFn = (t) => {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
-                                config: this.input,
+                                config: compactMixedInputWithLineMapLocal(this.input).compacted,
                                 mode: this.clashMode,
                                 ua: this.customUA,
                                 sourceIndex: sIdx,
@@ -3346,7 +3655,7 @@ export const formLogicFn = (t) => {
                         const { configObject } = parseSurgeConfigInput(this.configEditor);
                         payloadContent = JSON.stringify(configObject);
                     } else if (this.configType === 'clash') {
-                        payloadContent = stripCommentsPreservingLines(this.configEditor);
+                        payloadContent = compactYamlTextLocal(this.configEditor);
                     } else {
                         const parsed = JSON.parse(stripJsoncComments(this.configEditor));
                         payloadContent = JSON.stringify(parsed);
@@ -3515,6 +3824,9 @@ export const formLogicFn = (t) => {
                 this.activeSnapshot = null;
                 this.preSnapshotDraft = null;
                 this._lastSyncedConversionSignature = '';
+                this._lastEffectiveInput = '';
+                this._lastEffectiveExclude = '';
+                this._lastEffectiveBaseConfig = '';
                 this.showAdvanced = false;
                 this.previewClashConfigOpen = false;
 
@@ -3590,16 +3902,18 @@ export const formLogicFn = (t) => {
                 this.validationMessage = '';
                 this.shortenedLinks = null;
                 const rawTrimmed = (this.input || '').trim();
-                const activeInput = stripCommentsPreservingLines(this.input || '').trim();
-                if (rawTrimmed && !activeInput) {
+                const cleanConfig = compactMixedInputWithLineMapLocal(this.input || '').compacted;
+                if (rawTrimmed && !cleanConfig) {
                     this.validationMessage = '当前输入仅包含注释，请至少取消注释或输入一条有效订阅/节点。';
                     this.notify(this.validationMessage, 'error');
                     return;
                 }
+                const cleanExclude = compactExcludeRulesLocal(this.excludeNodes || '');
+                this._lastEffectiveInput = cleanConfig;
+                this._lastEffectiveExclude = cleanExclude;
                 this.loading = true;
                 try {
                     if (this.clashMode !== 'custom' && this.clashMode !== 'standard') {
-                        const input = this.input;
                         const mode = this.clashMode;
                         let result;
                         if (this.previewData && !this.previewStale && Number(this.previewData.nodeCount) > 0) {
@@ -3612,12 +3926,12 @@ export const formLogicFn = (t) => {
                             const response = await fetch('/clash/validate', {
                                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({
-                                    config: input,
+                                    config: cleanConfig,
                                     mode,
                                     ua: this.customUA,
                                     dedupe: this.dedupeNodes,
                                     filterInfoNodes: this.filterInfoNodes,
-                                    exclude: this.excludeNodes
+                                    exclude: cleanExclude
                                 })
                             });
                             if (response.status === 401) {
@@ -3630,13 +3944,13 @@ export const formLogicFn = (t) => {
                             if (!response.ok) throw new Error(await response.text());
                             result = await response.json();
                         }
-                        if (this.input !== input || this.clashMode !== mode) return;
+                        if (compactMixedInputWithLineMapLocal(this.input || '').compacted !== cleanConfig || this.clashMode !== mode) return;
                         this.validationMessage = `${result.nodeCount} 个有效节点。${(result.warnings || []).join(' ')}`;
-                        const params = new URLSearchParams({ config: input, clash_mode: mode });
+                        const params = new URLSearchParams({ config: cleanConfig, clash_mode: mode });
                         if (this.customUA && this.customUA.trim()) params.set('ua', this.customUA.trim());
                         if (!this.dedupeNodes) params.set('dedupe', 'false');
                         if (this.filterInfoNodes) params.set('filter_info_nodes', 'true');
-                        if (this.excludeNodes && this.excludeNodes.trim()) params.set('exclude', this.excludeNodes.trim());
+                        if (cleanExclude) params.set('exclude', cleanExclude);
                         if (this.clientOnlyShortLink) params.set('client_only', 'true');
                         this.generatedLinks = {
                             clash: `${window.location.origin}/clash?${params}`
@@ -3656,7 +3970,7 @@ export const formLogicFn = (t) => {
 
                     const origin = window.location.origin;
                     const params = new URLSearchParams();
-                    params.append('config', this.input);
+                    params.append('config', cleanConfig);
                     if (this.customUA && this.customUA.trim()) {
                         params.append('ua', this.customUA.trim());
                     }
@@ -3668,7 +3982,7 @@ export const formLogicFn = (t) => {
                     if (this.expandProviders) params.append('expand_providers', 'true');
                     if (!this.dedupeNodes) params.set('dedupe', 'false');
                     if (this.filterInfoNodes) params.set('filter_info_nodes', 'true');
-                    if (this.excludeNodes && this.excludeNodes.trim()) params.set('exclude', this.excludeNodes.trim());
+                    if (cleanExclude) params.set('exclude', cleanExclude);
                     if (this.rulesetMirror && this.rulesetMirror !== 'gh-proxy') params.set('ruleset_mirror', this.rulesetMirror.trim());
                     if (this.clientOnlyShortLink) params.set('client_only', 'true');
                     if (this.enableClashUI) params.append('enable_clash_ui', 'true');
@@ -4002,6 +4316,8 @@ export const formLogicFn = (t) => {
             },
 
             captureWorkspaceState() {
+                const rawRulesEl = typeof document !== 'undefined' ? document.getElementById('customRulesJson') : null;
+                const rawCustomRulesJson = rawRulesEl && typeof rawRulesEl.value === 'string' ? rawRulesEl.value : '';
                 return {
                     input: this.input || '',
                     config: {
@@ -4014,6 +4330,9 @@ export const formLogicFn = (t) => {
                         selectedRules: Array.isArray(this.selectedRules) ? [...this.selectedRules] : [],
                         selectedPredefinedRule: this.selectedPredefinedRule || 'balanced',
                         customRules: this.getCurrentCustomRules(),
+                        ...(rawCustomRulesJson.trim() && rawCustomRulesJson.trim() !== '[]'
+                            ? { customRulesJson: rawCustomRulesJson }
+                            : {}),
                         groupByCountry: Boolean(this.groupByCountry),
                         includeAutoSelect: Boolean(this.includeAutoSelect),
                         expandProviders: Boolean(this.expandProviders),
@@ -4084,9 +4403,16 @@ export const formLogicFn = (t) => {
                     localStorage.setItem('customShortCode', this.customShortCode);
                 }
 
+                this._lastEffectiveInput = compactMixedInputWithLineMapLocal(this.input).compacted;
+                this._lastEffectiveExclude = compactExcludeRulesLocal(this.excludeNodes);
+                this._lastEffectiveBaseConfig = compactBaseConfigForCompareLocal(this.configEditor, this.configType);
+
                 if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
                     window.dispatchEvent(new CustomEvent('restore-custom-rules', {
-                        detail: { rules: Array.isArray(cfg.customRules) ? cfg.customRules : [] }
+                        detail: {
+                            rules: Array.isArray(cfg.customRules) ? cfg.customRules : [],
+                            rawJson: typeof cfg.customRulesJson === 'string' ? cfg.customRulesJson : ''
+                        }
                     }));
                 }
                 if (typeof window !== 'undefined' && window.location && window.history?.replaceState) {
@@ -4351,7 +4677,8 @@ export const formLogicFn = (t) => {
                 const effectiveLinksKey = sortedTargets
                     .map((k) => `${k}:${(this.generatedLinks && this.generatedLinks[k]) || ''}`)
                     .join('|');
-                const conversionSignature = `${effectiveLinksKey}||short:${shortened ? shortCode : ''}`;
+                const rawTextSig = quickFingerprint(`${state.input}\0${state.config.excludeNodes}\0${state.config.configEditor}\0${state.config.customRulesJson || ''}`);
+                const conversionSignature = `${effectiveLinksKey}||short:${shortened ? shortCode : ''}||raw:${rawTextSig}`;
                 if (conversionSignature && this._lastSyncedConversionSignature === conversionSignature) {
                     const existingSynced = (this.syncedSnapshots || [])[0];
                     if (existingSynced) return existingSynced;

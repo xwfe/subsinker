@@ -308,6 +308,7 @@ export const CustomRules = (props) => {
             jsonContent: '[]',
             jsonError: null,
             jsonValid: false,
+            _lastRulesSig: '[]',
 
             init() {
               const notifyParentChanged = () => {
@@ -317,9 +318,12 @@ export const CustomRules = (props) => {
               };
 
               this.$watch('rules', (value) => {
+                const nextSig = JSON.stringify(Array.isArray(value) ? value : []);
                 if (this.mode === 'form') {
                   this.jsonContent = JSON.stringify(value, null, 2);
                 }
+                if (nextSig === this._lastRulesSig) return;
+                this._lastRulesSig = nextSig;
                 notifyParentChanged();
               });
 
@@ -329,11 +333,16 @@ export const CustomRules = (props) => {
                     const cleaned = stripRuleJsonComments(value).trim();
                     const parsed = JSON.parse(cleaned || '[]');
                     if (Array.isArray(parsed)) {
-                      this.rules = parsed;
+                      const nextSig = JSON.stringify(parsed);
                       this.jsonError = null;
                       this.jsonValid = true;
-                      notifyParentChanged();
                       setTimeout(() => this.jsonValid = false, 3000);
+                      if (nextSig === this._lastRulesSig) {
+                        return;
+                      }
+                      this._lastRulesSig = nextSig;
+                      this.rules = parsed;
+                      notifyParentChanged();
                     } else {
                       this.jsonError = '${t('mustBeArray')}';
                     }
@@ -345,9 +354,12 @@ export const CustomRules = (props) => {
 
               window.addEventListener('restore-custom-rules', (event) => {
                 if (event.detail && Array.isArray(event.detail.rules)) {
+                  this._lastRulesSig = JSON.stringify(event.detail.rules);
                   this.rules = event.detail.rules;
-                  this.jsonContent = JSON.stringify(event.detail.rules, null, 2);
-                  this.mode = event.detail.rules.length > 0 ? 'json' : 'form';
+                  this.jsonContent = typeof event.detail.rawJson === 'string' && event.detail.rawJson.trim()
+                    ? event.detail.rawJson
+                    : JSON.stringify(event.detail.rules, null, 2);
+                  this.mode = (event.detail.rules.length > 0 || (typeof event.detail.rawJson === 'string' && event.detail.rawJson.trim() && event.detail.rawJson.trim() !== '[]')) ? 'json' : 'form';
                 }
               });
             },

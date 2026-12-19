@@ -11,7 +11,7 @@ import { QuantumultXConfigBuilder } from '../builders/QuantumultXConfigBuilder.j
 import { SurfboardConfigBuilder } from '../builders/SurfboardConfigBuilder.js';
 import { PREDEFINED_RULE_SETS } from '../config/index.js';
 import { encodeBase64 } from '../utils.js';
-import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
+import { stripCommentsPreservingLines, compactMixedInput, compactExcludeRules } from '../utils/commentProcessor.js';
 import { TARGET_FORMAT_SPECS, isProtocolSupportedByTarget } from '../utils/clientDetector.js';
 
 function detectInputFormatLabel(rawText, segments = []) {
@@ -80,15 +80,15 @@ export async function convertOffline(inputText, options = {}) {
     const outputScope = options.outputScope === 'nodes' ? 'nodes' : 'full';
     const dedupe = options.dedupe !== false;
     const filterInfoNodes = Boolean(options.filterInfoNodes);
-    const exclude = typeof options.exclude === 'string' ? options.exclude.trim() : '';
+    const exclude = compactExcludeRules(typeof options.exclude === 'string' ? options.exclude : '');
     const groupByCountry = Boolean(options.groupByCountry);
     const includeAutoSelect = options.includeAutoSelect !== false;
     const rulesetMirror = options.rulesetMirror || 'gh-proxy';
     const lang = options.lang || 'zh-CN';
     const selectedRules = resolveSelectedRulesInput(options.selectedRules);
 
-    const raw = typeof inputText === 'string' ? inputText : '';
-    if (!raw.trim()) {
+    const raw = compactMixedInput(typeof inputText === 'string' ? inputText : '');
+    if (!raw) {
         return {
             ok: true,
             targetFormat,

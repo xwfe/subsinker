@@ -1,5 +1,5 @@
 const URI_SCHEME_PREFIX_RE = /^([a-z][a-z0-9+.-]*):\/\//i;
-const SURGE_ASSIGN_LOOKAHEAD_RE = /^[^=;{\[\r\n]+=\s*(?:ss|shadowsocks|ssr|shadowsocksr|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,/i;
+const SURGE_ASSIGN_LOOKAHEAD_RE = /^(?:(?:shadowsocks|vmess|trojan|http|socks5)\s*=\s*[^=\r\n]+:|\s*[^=;{\[\r\n]+=\s*(?:ss|shadowsocks|ssr|shadowsocksr|vmess|trojan|tuic|hysteria2|hy2|socks5|socks5-tls|http|https|snell)\s*,)/i;
 
 /**
  * Tokenize multi-line editor input into per-line `code` and `comment` spans.
@@ -266,4 +266,199 @@ export function stripJsoncComments(rawText) {
         i += 1;
     }
     return out;
+}
+
+const COMPACT_RECOGNIZED_DIRECTIVE_KEYS = new Set([
+    'ua', 'user-agent', 'user_agent',
+    'name', 'alias', 'tag',
+    'prefix', 'suffix',
+    'include', 'filter',
+    'exclude', 'exclude-filter', 'exclude_filter',
+    'redirect', 'follow-redirect', 'follow_redirect',
+    'passthrough', 'provider', 'mode',
+    'headers', 'header',
+    'dialer', 'dialer-proxy', 'dialer_proxy', 'relay', 'detour',
+    'dialer-copy', 'dialer_copy', 'relay-copy', 'relay_copy'
+]);
+
+const COMPACT_BOOLEAN_FLAG_DIRECTIVES = new Set([
+    'redirect', 'follow-redirect', 'follow_redirect',
+    'passthrough', 'provider',
+    'dialer-copy', 'dialer_copy', 'relay-copy', 'relay_copy'
+]);
+
+function extractDirectiveTokensFromComments(commentTokens) {
+    const found = [];
+    if (!Array.isArray(commentTokens) || commentTokens.length === 0) return found;
+    const re = /(?:^|[\s,;])@([A-Za-z][A-Za-z0-9_-]*)(?:=((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;]+)))?/g;
+    for (const tok of commentTokens) {
+        if (!tok || tok.kind === 'block') continue;
+        const raw = tok.text || '';
+        if (!raw || !raw.includes('@')) continue;
+        const body = raw
+            .replace(/^\s*(?:\/\*+|\/\/+|#+|;+)\s*/, '')
+            .replace(/\s*\*+\/\s*$/, '');
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(body)) !== null) {
+            const key = String(m[1] || '');
+            const lower = key.toLowerCase();
+            if (!COMPACT_RECOGNIZED_DIRECTIVE_KEYS.has(lower)) continue;
+            if (m[2] === undefined && !COMPACT_BOOLEAN_FLAG_DIRECTIVES.has(lower)) continue;
+            found.push(m[2] !== undefined ? `@${key}=${m[2]}` : `@${key}`);
+        }
+    }
+    return found;
+}
+
+/**
+ * Strip all pure comments (`#`, `//`, `;`, `/* ... *\/`), blank lines, trailing whitespace,
+ * and orphaned `@directives`, while preserving active code, recognized per-source `@directives`,
+ * minifying whole-document JSONC configs, and building a 1-based `lineMap` back to raw editor lines.
+ */
+export function compactMixedInputWithLineMap(rawText) {
+    if (!rawText || typeof rawText !== 'string') {
+        return { compacted: '', lineMap: [] };
+    }
+    const { lines } = scanLinesWithComments(rawText, { mode: 'mixed' });
+    if (lines.length === 0) {
+        return { compacted: '', lineMap: [] };
+    }
+
+    const lineInfos = lines.map(({ tokens }, idx) => {
+        let acc = '';
+        let removedComment = false;
+        const commentTokens = [];
+        for (const tok of tokens) {
+            if (tok.type !== 'code') {
+                removedComment = true;
+                commentTokens.push(tok);
+                continue;
+            }
+            let chunk = tok.text;
+            if ((acc.endsWith(' ') || (acc === '' && removedComment)) && chunk.startsWith(' ')) {
+                chunk = chunk.slice(1);
+            }
+            acc += chunk;
+        }
+        const codePart = acc.replace(/[ \t]+$/, '');
+        const dirTokens = extractDirectiveTokensFromComments(commentTokens);
+        const hasCode = codePart.trim().length > 0;
+        const isBlank = tokens.length === 0 || tokens.every(t => !t.text.trim());
+        return {
+            rawLine: idx + 1,
+            codePart,
+            dirTokens,
+            hasCode,
+            isBlank
+        };
+    });
+
+    const hasAnyDirectives = lineInfos.some(info => info.dirTokens.length > 0);
+    const activeCodeLines = lineInfos.filter(info => info.hasCode);
+    if (activeCodeLines.length === 0) {
+        return { compacted: '', lineMap: [] };
+    }
+
+    // Whole-document JSON/JSONC fast path: minify multi-line Sing-Box JSONC into a single compact line
+    if (!hasAnyDirectives) {
+        const firstTrimmed = activeCodeLines[0].codePart.trim();
+        const lastTrimmed = activeCodeLines[activeCodeLines.length - 1].codePart.trim();
+        if (
+            (firstTrimmed.startsWith('{') && lastTrimmed.endsWith('}')) ||
+            (firstTrimmed.startsWith('[') && lastTrimmed.endsWith(']'))
+        ) {
+            try {
+                const jsonCleaned = stripJsoncComments(rawText);
+                const parsed = JSON.parse(jsonCleaned);
+                if (parsed && typeof parsed === 'object') {
+                    return {
+                        compacted: JSON.stringify(parsed),
+                        lineMap: [{
+                            startLine: activeCodeLines[0].rawLine,
+                            endLine: activeCodeLines[activeCodeLines.length - 1].rawLine
+                        }]
+                    };
+                }
+            } catch {
+                // Not a standalone JSONC document; fall through to line-level compaction.
+            }
+        }
+    }
+
+    const outLines = [];
+    const lineMap = [];
+    let pendingDirs = [];
+
+    for (const info of lineInfos) {
+        if (info.isBlank) {
+            pendingDirs = [];
+            continue;
+        }
+        if (!info.hasCode) {
+            if (info.dirTokens.length > 0) {
+                pendingDirs.push(...info.dirTokens);
+            }
+            continue;
+        }
+
+        const trimmed = info.codePart.trim();
+        const isStandaloneSingleLine =
+            URI_SCHEME_PREFIX_RE.test(trimmed) ||
+            SURGE_ASSIGN_LOOKAHEAD_RE.test(trimmed) ||
+            (trimmed.startsWith('{') && trimmed.replace(/,\s*$/, '').endsWith('}'));
+        const isIndentedContinuation = /^\s+\S/.test(info.codePart) && !isStandaloneSingleLine;
+        const cleanCode = isStandaloneSingleLine ? trimmed : info.codePart;
+
+        if (!isIndentedContinuation) {
+            const combinedDirs = [...pendingDirs, ...info.dirTokens];
+            pendingDirs = [];
+            if (combinedDirs.length > 0) {
+                outLines.push(`# ${combinedDirs.join(' ')}`);
+                lineMap.push({ startLine: info.rawLine, endLine: info.rawLine });
+            }
+            outLines.push(cleanCode);
+            lineMap.push({ startLine: info.rawLine, endLine: info.rawLine });
+        } else {
+            const inlineSuffix = info.dirTokens.length > 0 ? ` # ${info.dirTokens.join(' ')}` : '';
+            outLines.push(`${cleanCode}${inlineSuffix}`);
+            lineMap.push({ startLine: info.rawLine, endLine: info.rawLine });
+        }
+    }
+
+    return {
+        compacted: outLines.join('\n'),
+        lineMap
+    };
+}
+
+export function compactMixedInput(rawText) {
+    return compactMixedInputWithLineMap(rawText).compacted;
+}
+
+/**
+ * Strip all comments and blank lines from exclude rules and deduplicate identical lines.
+ */
+export function compactExcludeRules(rawExclude) {
+    if (!rawExclude || typeof rawExclude !== 'string') return '';
+    const stripped = stripCommentsPreservingLines(rawExclude, { mode: 'exclude' });
+    const seen = new Set();
+    const out = [];
+    for (const line of stripped.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || seen.has(trimmed)) continue;
+        seen.add(trimmed);
+        out.push(trimmed);
+    }
+    return out.join('\n');
+}
+
+export function compactYamlText(rawYaml) {
+    if (!rawYaml || typeof rawYaml !== 'string') return '';
+    const stripped = stripCommentsPreservingLines(rawYaml, { mode: 'mixed' });
+    return stripped
+        .split(/\r?\n/)
+        .map(line => line.replace(/[ \t]+$/, ''))
+        .filter(line => line.trim().length > 0)
+        .join('\n');
 }
