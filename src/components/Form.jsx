@@ -2413,7 +2413,7 @@ export const Form = (props) => {
         {/* Side-by-Side Dual CodeMirror 6 Panes */}
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
           {/* Left Input Pane */}
-          <div class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] flex flex-col gap-3">
+          <div class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] flex flex-col gap-3 min-w-0">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2 min-w-0">
                 <span class="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">输入源（链接或配置）</span>
@@ -2456,13 +2456,13 @@ export const Form = (props) => {
               variant="mono"
               cmMode="mixed"
               preserveLabelSpace={false}
-              textareaClass="min-h-[430px]"
+              textareaClass="h-[440px] sm:h-[480px] !resize-none"
               placeholder="在此粘贴任意节点分享链接（VLESS / VMess / Hy2 / Trojan / SS / SSR / TUIC / WG / AnyTLS）、Base64 文本，或完整的 Clash YAML / Sing-Box JSON / Surge / Loon / Quantumult X 配置文件…"
             />
           </div>
 
           {/* Right Output Pane */}
-          <div class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] flex flex-col gap-3">
+          <div class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] flex flex-col gap-3 min-w-0">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2 min-w-0">
                 <span class="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">转换结果（只读预览）</span>
@@ -2511,7 +2511,7 @@ export const Form = (props) => {
               cmConfigType="clash"
               cmReadonly={true}
               preserveLabelSpace={false}
-              textareaClass="min-h-[430px]"
+              textareaClass="h-[440px] sm:h-[480px] !resize-none"
               placeholder="左侧输入任意节点或配置文件后，此处将即时离线生成目标配置或分享链接（零网络请求）…"
             />
           </div>

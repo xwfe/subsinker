@@ -78,6 +78,8 @@ describe('Three-workspace architecture, extended client targets & 100% offline b
         expect(convHtml).toContain('window.INITIAL_WORKSPACE = "converter"');
         expect(convHtml).toContain("appData('converter')");
         expect(convHtml).toContain('max-w-7xl mx-auto');
+        expect((convHtml.match(/h-\[440px\] sm:h-\[480px\] !resize-none/g) || []).length).toBe(2);
+        expect(convHtml).toContain('overscroll-behavior: contain;');
 
         const rulesRes = await publicApp.request(appUrl('/rules'));
         expect(rulesRes.status).toBe(200);

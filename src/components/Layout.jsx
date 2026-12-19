@@ -116,8 +116,16 @@ export const Layout = (props) => {
             background-color: rgba(148, 163, 184, 0.35);
             border-radius: 9999px;
           }
+          .xuker-cm-shell > [data-cm-mount],
           .xuker-cm-shell .cm-editor {
             height: 100%;
+            max-height: 100%;
+          }
+          .xuker-cm-shell .cm-scroller {
+            min-height: 0;
+            max-height: 100%;
+            overflow: auto !important;
+            overscroll-behavior: contain;
           }
 
           [x-cloak] { display: none !important; }

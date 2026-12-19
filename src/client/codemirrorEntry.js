@@ -570,11 +570,13 @@ function buildThemeExtension(isDark) {
     const theme = EditorView.theme({
         '&': {
             height: '100%',
+            maxHeight: '100%',
             fontSize: '13px',
             backgroundColor: 'transparent',
             color: isDark ? '#e2e8f0' : '#0f172a'
         },
         '.cm-scroller': {
+            minHeight: '0',
             overflow: 'auto',
             fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace",
             lineHeight: '1.62'
