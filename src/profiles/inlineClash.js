@@ -8,6 +8,9 @@ import {
     sliceClashYamlSections,
     stripNonStandardYamlCommentsFast
 } from '../parsers/subscription/subscriptionContentParser.js';
+import {
+    expandNestedClashProviders
+} from '../parsers/subscription/nestedProviderExpander.js';
 import { decodeBase64, parseCountryFromNodeName } from '../utils.js';
 import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
 import {
@@ -220,7 +223,8 @@ function normalizeClashProxyCandidate(candidate) {
     return parsed ? converter.convertProxy(parsed) : null;
 }
 
-async function parseNodes(text) {
+async function parseNodes(text, context = {}) {
+    const depth = Number(context?.depth) || 0;
     const slicedInitial = sliceClashYamlSections(text);
     let content = stripNonStandardYamlCommentsFast(slicedInitial).trim();
     // Decode the envelope, never percent-decode an entire URI (passwords may
@@ -237,16 +241,48 @@ async function parseNodes(text) {
         try { object = yaml.load(content); } catch { /* URI lists are not YAML. */ }
     }
     if (object && typeof object === 'object' && !Array.isArray(object)) {
+        const upstreamGroupNames = new Set(
+            (Array.isArray(object['proxy-groups']) ? object['proxy-groups'] : [])
+                .map(g => (g && typeof g.name === 'string' ? g.name.trim() : ''))
+                .filter(Boolean)
+        );
         if (object['proxy-providers'] && Object.keys(object['proxy-providers']).length) {
-            throw new InvalidConfigError('不自动递归拉取嵌套 Provider；请改用直接包含节点的订阅。');
+            if (depth > 0) {
+                throw new InvalidConfigError('嵌套 Provider 超过单层展开上限（禁止多层递归）。');
+            }
+            const nestedRes = await expandNestedClashProviders(object, {
+                parentUrl: context?.parentUrl || '',
+                userAgent: context?.userAgent || DEFAULT_UPSTREAM_USER_AGENT,
+                directives: context?.directives || null,
+                allowCrossOrigin: Boolean(context?.directives?.expandProviders),
+                maxNodes: MAX_NODES,
+                customFetcher: async (childUrl, fetchMeta) => readSource(childUrl, {
+                    userAgent: fetchMeta.userAgent,
+                    directives: {
+                        ...(fetchMeta.headers ? { headers: fetchMeta.headers } : {}),
+                        ...(fetchMeta.redirect === 'follow' ? { redirect: 'follow' } : {})
+                    }
+                })
+            });
+            if (nestedRes.blockedCrossOriginCount > 0) {
+                throw new InvalidConfigError('上游包含跨域名嵌套 Provider，默认已拦截；若确属可信源，请在该源添加 @expand-providers 指令。');
+            }
+            if (nestedRes.unsafeUrlCount > 0 && nestedRes.proxies.length === 0 && (!Array.isArray(object.proxies) || object.proxies.length === 0)) {
+                throw new InvalidConfigError('上游嵌套 Provider 地址非安全公网 HTTPS 域名，已拒绝拉取。');
+            }
+            const directProxies = Array.isArray(object.proxies) ? object.proxies : [];
+            const convertedNested = nestedRes.proxies.map(p => converter.convertProxy(p)).filter(Boolean);
+            return {
+                raw: [...directProxies, ...convertedNested],
+                upstreamGroupNames,
+                nestedUserinfos: nestedRes.userinfos || []
+            };
         }
         if (Array.isArray(object.proxies)) {
-            const upstreamGroupNames = new Set(
-                (Array.isArray(object['proxy-groups']) ? object['proxy-groups'] : [])
-                    .map(g => (g && typeof g.name === 'string' ? g.name.trim() : ''))
-                    .filter(Boolean)
-            );
             return { raw: object.proxies, upstreamGroupNames };
+        }
+        if (Array.isArray(object.payload)) {
+            return { raw: object.payload, upstreamGroupNames };
         }
         const single = normalizeClashProxyCandidate(object);
         if (single) return { raw: [single], upstreamGroupNames: new Set() };
@@ -286,8 +322,8 @@ async function parseNodes(text) {
     return { raw: nodes.filter(Boolean), upstreamGroupNames: new Set() };
 }
 
-async function normalizeSource(text) {
-    const { raw, upstreamGroupNames } = await parseNodes(text);
+async function normalizeSource(text, context = {}) {
+    const { raw, upstreamGroupNames, nestedUserinfos = [] } = await parseNodes(text, context);
     if (!raw.length) {
         throw new InvalidConfigError('来源未返回任何节点（响应为空或订阅已失效）。');
     }
@@ -349,7 +385,7 @@ async function normalizeSource(text) {
             throw new InvalidConfigError('节点依赖未展开的前置组或不存在的节点，不能安全转换为纯节点配置。');
         }
     }
-    return { proxies, strippedGroupDialers };
+    return { proxies, strippedGroupDialers, nestedUserinfos };
 }
 
 function filterBatchPreservingDialerTargets(batch, filterOptions) {
@@ -592,7 +628,15 @@ async function runInlineCollection(input, {
                     effectiveUa = fetched.effectiveUa;
                     subscriptionUserinfo = fetched.subscriptionUserinfo;
                 }
-                const { proxies: normalizedProxies, strippedGroupDialers } = await normalizeSource(text);
+                const { proxies: normalizedProxies, strippedGroupDialers, nestedUserinfos } = await normalizeSource(text, {
+                    parentUrl: remote ? seg.raw : '',
+                    userAgent: effectiveUa || userAgent,
+                    directives,
+                    depth: 0
+                });
+                if (!subscriptionUserinfo && Array.isArray(nestedUserinfos) && nestedUserinfos.length > 0) {
+                    subscriptionUserinfo = aggregateSubscriptionUserinfos(nestedUserinfos)?.header || nestedUserinfos[0];
+                }
                 const { proxies } = applyPerSourceTransforms(normalizedProxies, directives, {
                     sourceName: directives?.name || `#${index}`,
                     getName: (p) => p?.name,

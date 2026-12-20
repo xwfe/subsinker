@@ -32,8 +32,9 @@
      - `@include="香港|日本|IEPL"`、`@exclude="倍率|测试"`（单源正则保留/排除，不影响其他机场订阅）；
      - `@dialer="🇭🇰 香港专线 01"` 与 `@dialer-copy`（**跨源链式落地代理**：将该源节点挂载到任意其他源节点或策略组之后作为落地出口，自动转换为 Clash `dialer-proxy`、Sing-Box `detour` 与 Surge `underlying-proxy`；加 `@dialer-copy` 时同时保留原始直连节点与 `[链式]` 克隆节点；若前置中转源失联或被目标客户端跳过，服务端自动安全剔除对应链式节点以防直连暴露真实本机 IP）；
      - `@redirect=follow`（允许该源最多 3 跳 HTTPS 3xx 重定向跟随，且每一跳均执行公网域名与防内网 SSRF 校验；若机场已迁移域名，节点体检支持一键替换为 3xx 指向的新地址并自动注释保留原地址）；
+     - `@expand-providers`（**单层嵌套 `proxy-providers` 安全展开**：部分上游机场返回的 Clash YAML 顶层 `proxies` 为空，而将节点放在 `proxy-providers` 中；Xuker 默认对**与父订阅完全同域名**的公网 HTTPS `type: http` 及 `type: inline` 子订阅自动执行 `depth = 1` 单层展开，并按 `proxy-groups[].use` 引用顺序优先提取、完整应用 `filter` / `exclude-filter` / `override`；若子订阅位于不同 CDN 域名，勾选或声明 `@expand-providers` 即可在通过防 SSRF 校验并**自动剥离父源自定义 `@headers` 防跨站泄密**的前提下安全展开，同时严格禁止 `depth > 1` 套娃递归）；
      - `@passthrough=provider`（当机场开启 Cloudflare Bot Fight 封禁 Worker 机房 IP 导致改 UA 仍 403 时，在 `custom` Clash 配置中生成携带独立 `header.User-Agent` / `filter` / `override` 含 `dialer-proxy` 的原生 `proxy-providers`，交由本机 Clash 客户端直连拉取）；
-     - `@headers="X-Custom-Token: xxx"`（单源自定义安全请求头，自动剥离 `Host`/`Cookie`/`CF-*` 等敏感或逐跳头，且 `/api/preview` 仅回显键名绝不泄露密钥值）。
+     - `@headers="X-Custom-Token: xxx"`（单源自定义安全请求头，自动剥离 `Host`/`Cookie`/`CF-*` 等敏感或逐跳头，跨域名跳转或跨域名嵌套子订阅时自动隔离剥离，且 `/api/preview` 仅回显键名绝不泄露密钥值）。
    - **第 2 层 · 全局拉取、命名模板与客户端自动更新周期（体检与所有输出模式共用）**：「全局默认拉取头」默认采用 `clash.meta`（绝不向上游机场透传浏览器 `Mozilla/5.0` UA）；全局 `replace`（正则/字面量替换）与 `rename`（变量命名模板）在跨源去重后统一执行，保证 `$Index` 与 `$DupIndex` 连续无断号；配置 `update_interval=<小时数>`（`1..8760`）后，`/clash`（含 `inline` 与 `custom`）自动返回标准 `profile-update-interval` 响应头，`/surge` 与 `/surfboard` 同步写入 `#!MANAGED-CONFIG interval=<秒>`。
    - **第 3 层 · 输出封装、无状态镜像加速与一链通分发**：「四端分流规则与底包定制」仅作用于 `custom` 四端输出格式封装（支持通过「规则集下载镜像加速 `ruleset_mirror`」无状态切换 `gh-proxy`、`jsDelivr` 或 `GitHub Raw` 直连，并支持 `/auto` · `/a/:code` 自适应一链分发四端配置）；表单最底部保留危险红色**「重置」**按钮与全页唯一的**「生成订阅」**主按钮。
 
@@ -64,10 +65,10 @@
 - **跨日期零冗余去重**：
   - **操作历史去重**：服务端基于实际生成的有效订阅参数计算全局 SHA-256 指纹（跨所有日期检索），多次生成相同订阅链接时直接复用已有历史记录且零重复写入 KV；前端同一会话重复点击「生成订阅」时直接短路跳过网络请求；
   - **短链与底包去重**：`/shorten-v2` 对规范化查询串建立 SHA-256 反向索引，重复为同一订阅生成随机短链时直接返回已有安全短码（零新增 KV Key）；`/config` 对规范化后的底包配置同样按哈希复用已有 `configId`。
-- **完整还原与醒目状态指示**：点击任意记录的「还原记录」将一次性恢复输入源与全部配置项，并在工作台顶部展示高可见度的琥珀色「当前为历史还原」状态横幅；支持「采用此记录继续编辑」或「退出还原」（回退到还原前的工作区草稿）。
+- **只读 Diff 差异预览防误覆盖 + 完整还原状态指示**：当工作区存在未保存改动时，点击历史记录的「还原记录」（或直接点击「对比」按钮），以及在「规则与底包」中覆盖已保存的基础配置模板前，系统会弹出**只读行级 Diff 与策略变更摘要对比框**，确认无误后再应用变更；还原后在工作台顶部展示高可见度的琥珀色「当前为历史还原」状态横幅，支持「采用此记录继续编辑」或「退出还原」（回退到还原前的工作区草稿）。
 
 ## Cloudflare Workers 免费版 `<10ms CPU` 与安全约束
 
-- **零分配 YAML 规则切片与 Isolate 缓存**：针对携带 8,000+ 行 `rules:` / `rule-providers:` 的大型机场 Clash YAML，服务端在 `js-yaml` 解析前自动剥离未使用的庞大规则段，结合模块级预编译地区正则、`WeakMap` 指纹记忆化与同 Isolate 45 秒短时上游抓取去重缓存，将单次请求 CPU 稳定控制在 Cloudflare Workers Free 计划的 **10ms CPU 预算**以内（彻底避免 `Error 1102: Worker exceeded resource limits`）。
-- **公网域名与防 SSRF 校验**：远程订阅来源必须使用公网域名（`inline` 模式强制公网 HTTPS 且默认拒绝 3xx 重定向与嵌套 `proxy-providers`；显式声明 `@redirect=follow` 时最多允许 3 跳且逐跳强制校验公网 HTTPS 与防内网 SSRF），全模式均拦截本机回环、局域网/保留 IP 段与 URL 内嵌账号密码。
+- **零分配 YAML 规则切片与 Isolate 缓存**：针对携带 8,000+ 行 `rules:` / `rule-providers:` 的大型机场 Clash YAML，服务端在 `js-yaml` 解析前自动剥离未使用的庞大规则段（仅在顶层无 `proxies:` 且存在 `proxy-providers:` 时定向保留必要引用段），结合模块级预编译地区正则、`WeakMap` 指纹记忆化与同 Isolate 45 秒短时上游抓取去重缓存，将单次请求 CPU 稳定控制在 Cloudflare Workers Free 计划的 **10ms CPU 预算**以内（彻底避免 `Error 1102: Worker exceeded resource limits`）。
+- **公网域名、同源隔离与防 SSRF 校验**：远程订阅来源必须使用公网域名（`inline` 模式强制公网 HTTPS 且默认拒绝 3xx 重定向与跨域名嵌套 `proxy-providers`；同域名嵌套 `proxy-providers` 自动限制在 `depth = 1` 且最多 8 个子源，跨域名子源需显式开启 `@expand-providers` 且强制剥离自定义 `@headers`；显式声明 `@redirect=follow` 时最多允许 3 跳且逐跳强制校验公网 HTTPS 与防内网 SSRF），全模式均拦截本机回环、局域网/保留 IP 段与 URL 内嵌账号密码。
 - **容量边界与内存态密钥隔离**：单次最多合并 24 个远程订阅源、合计 4000 个有效节点，`inline` 单源响应上限为 2 MiB。`/api/preview` 默认调用保持严格脱敏；工作台体检显式请求 `includeNodePayloads: true` 返回的多格式节点载荷仅暂存于浏览器 JS 运行时内存中供零请求查看源码、渲染单节点二维码与本地过滤重算使用，写入浏览器 `localStorage` 的本机体检快照仅保存编辑器输入与统计计数，绝不落盘解析后的明文节点密码。

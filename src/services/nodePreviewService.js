@@ -8,6 +8,10 @@ import {
     sliceClashYamlSections,
     stripNonStandardYamlCommentsFast
 } from '../parsers/subscription/subscriptionContentParser.js';
+import {
+    expandNestedClashProviders,
+    tryLoadClashYamlWithProviders
+} from '../parsers/subscription/nestedProviderExpander.js';
 import { proxyToUri } from '../parsers/proxyToUri.js';
 import { decodeBase64, parseCountryFromNodeName } from '../utils.js';
 import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
@@ -402,13 +406,31 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
         }
     }
 
-    const collectRemoteRecords = async (content, sourceUa) => {
+    const collectRemoteRecords = async (content, sourceUa, parentUrl = '', segDirectives = null) => {
         const records = [];
         const doc = parseSubscriptionContent(content);
+        const providerDoc = content.includes('proxy-providers') ? tryLoadClashYamlWithProviders(content) : null;
         if (doc && typeof doc === 'object' && doc.type) {
             for (const p of doc.proxies || []) {
                 records.push({ proxy: p, rawUri: null });
             }
+        }
+        if (providerDoc) {
+            const nestedRes = await expandNestedClashProviders(providerDoc, {
+                parentUrl,
+                userAgent: sourceUa,
+                directives: segDirectives,
+                allowCrossOrigin: Boolean(segDirectives?.expandProviders)
+            });
+            for (const ui of nestedRes.userinfos || []) {
+                collectedUserinfos.push(ui);
+            }
+            for (const p of nestedRes.proxies || []) {
+                records.push({ proxy: p, rawUri: null });
+            }
+            return records;
+        }
+        if (doc && typeof doc === 'object' && doc.type) {
             return records;
         }
         for (const rSeg of splitMixedInput(content)) {
@@ -455,7 +477,7 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
                 if (fetched.subscriptionUserinfo) {
                     collectedUserinfos.push(fetched.subscriptionUserinfo);
                 }
-                const remoteRecs = await collectRemoteRecords(fetched.content, sourceUa);
+                const remoteRecs = await collectRemoteRecords(fetched.content, fetched.effectiveUa || sourceUa, fetched.url || seg.raw, segDirectives);
                 pushCandidatesWithDirectives(remoteRecs, segDirectives);
             } catch {
                 logger?.warn?.('拉取远程订阅生成 /xray 失败');
@@ -486,7 +508,7 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
                     if (fetched.subscriptionUserinfo) {
                         collectedUserinfos.push(fetched.subscriptionUserinfo);
                     }
-                    const remoteRecs = await collectRemoteRecords(fetched.content, sourceUa);
+                    const remoteRecs = await collectRemoteRecords(fetched.content, fetched.effectiveUa || sourceUa, fetched.url || nestedUrl, segDirectives);
                     pushCandidatesWithDirectives(remoteRecs, segDirectives);
                 } catch {
                     logger?.warn?.('拉取嵌套远程订阅生成 /xray 失败');
@@ -656,6 +678,11 @@ export async function buildNodePreview(inputString, {
             }
 
             const segCandidates = [];
+            let blockedCrossOriginProviders = 0;
+            let unsafeNestedProviders = 0;
+            const providerDoc = fetched.content.includes('proxy-providers')
+                ? tryLoadClashYamlWithProviders(fetched.content)
+                : null;
             const parsed = parseSubscriptionContent(fetched.content, {
                 proxiesOnly: true,
                 includeRawProxies: withPayloads
@@ -677,7 +704,7 @@ export async function buildNodePreview(inputString, {
                     }
                     segCandidates.push(p);
                 }
-            } else {
+            } else if (!providerDoc) {
                 for (const rSeg of splitMixedInput(fetched.content)) {
                     if (rSeg.kind === 'remote') continue;
                     const localRes = await parseLocalSegment(rSeg, sourceUa);
@@ -692,6 +719,32 @@ export async function buildNodePreview(inputString, {
                         }
                         segCandidates.push(p);
                     }
+                }
+            }
+            if (providerDoc) {
+                const nestedRes = await expandNestedClashProviders(providerDoc, {
+                    parentUrl: fetched.url || seg.raw,
+                    userAgent: fetched.effectiveUa || sourceUa,
+                    directives: segDirectives,
+                    allowCrossOrigin: Boolean(segDirectives?.expandProviders),
+                    includeRawProxies: withPayloads
+                });
+                blockedCrossOriginProviders = nestedRes.blockedCrossOriginCount || 0;
+                unsafeNestedProviders = nestedRes.unsafeUrlCount || 0;
+                if (!fetched.subscriptionUserinfo && nestedRes.userinfos?.length > 0) {
+                    fetched.subscriptionUserinfo = aggregateSubscriptionUserinfos(nestedRes.userinfos)?.header || nestedRes.userinfos[0];
+                }
+                for (let npIdx = 0; npIdx < nestedRes.proxies.length; npIdx++) {
+                    const np = nestedRes.proxies[npIdx];
+                    if (withPayloads && np && typeof np === 'object') {
+                        np[RAW_PROXY_META_SYM] = {
+                            origName: String(np.tag || np.name || '').trim(),
+                            rawClash: nestedRes.rawProxies?.[npIdx] || null,
+                            rawLine: '',
+                            rawLabel: '嵌套 Provider 节点'
+                        };
+                    }
+                    segCandidates.push(np);
                 }
             }
             if (segCandidates.length > 4000) {
@@ -722,7 +775,11 @@ export async function buildNodePreview(inputString, {
                     ? '单源过滤后无剩余节点'
                     : (segCandidates.length > 0
                         ? '来源返回的节点格式无效或缺少必填连接参数。'
-                        : '来源未返回任何节点（响应为空或订阅已失效）。');
+                        : (blockedCrossOriginProviders > 0
+                            ? '上游包含跨域名嵌套 proxy-providers，请展开此源勾选「允许展开跨域名嵌套 Provider (@expand-providers)」'
+                            : (unsafeNestedProviders > 0
+                                ? '上游嵌套 proxy-providers 地址非安全公网 HTTPS 域名，已拦截'
+                                : '来源未返回任何节点（响应为空或订阅已失效）。')));
                 warnings.push(`来源 ${index}（远程订阅）：${reason}`);
                 sources.push(finalizeSourceReport({
                     index,

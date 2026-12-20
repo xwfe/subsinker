@@ -755,7 +755,7 @@ export function createApp(bindings = {}) {
         }
     });
 
-    return withPrivateAccess(app, runtime.config);
+    return withPrivateAccess(app, runtime.config, runtime.kv);
 }
 
 function extractQueryFilterOptions(req) {

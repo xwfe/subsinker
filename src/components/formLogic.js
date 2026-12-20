@@ -944,6 +944,7 @@ export const formLogicFn = (t) => {
             'dialer-copy', 'dialer_copy', 'relay-copy', 'relay_copy',
             'redirect', 'follow-redirect', 'follow_redirect',
             'passthrough', 'mode',
+            'expand-providers', 'expand_providers',
             'header', 'headers'
         ]);
 
@@ -959,7 +960,8 @@ export const formLogicFn = (t) => {
             dialer: '',
             dialerCopy: false,
             redirect: false,
-            passthrough: false
+            passthrough: false,
+            expandProviders: false
         });
 
         const unquoteDirectiveVal = (rawVal) => {
@@ -1027,6 +1029,7 @@ export const formLogicFn = (t) => {
         const BOOLEAN_FLAG_DIRECTIVE_KEYS = new Set([
             'redirect', 'follow-redirect', 'follow_redirect',
             'passthrough', 'provider',
+            'expand-providers', 'expand_providers',
             'dialer-copy', 'dialer_copy', 'relay-copy', 'relay_copy'
         ]);
 
@@ -1319,6 +1322,9 @@ export const formLogicFn = (t) => {
                     } else if (key === 'passthrough') {
                         const norm = val.trim().toLowerCase();
                         parsed.passthrough = !hasVal || norm === 'provider' || norm === 'direct' || norm === 'true' || norm === '1';
+                    } else if (key === 'expand-providers' || key === 'expand_providers') {
+                        const norm = val.trim().toLowerCase();
+                        parsed.expandProviders = !hasVal || norm === 'true' || norm === '1' || norm === 'yes' || norm === 'on';
                     } else if (key === 'mode' && (val.trim().toLowerCase() === 'passthrough' || val.trim().toLowerCase() === 'provider')) {
                         parsed.passthrough = true;
                     }
@@ -1387,6 +1393,7 @@ export const formLogicFn = (t) => {
             }
             if (draft?.redirect) parts.push('@redirect=follow');
             if (draft?.passthrough) parts.push('@passthrough=provider');
+            if (draft?.expandProviders) parts.push('@expand-providers');
             if (!clearHeaders && preservedHeadersRaw) parts.push(`@headers=${preservedHeadersRaw}`);
 
             const commentPieces = [];
@@ -2168,6 +2175,17 @@ export const formLogicFn = (t) => {
             localSnapshots: [],
             activeSnapshot: null,
             preSnapshotDraft: null,
+            diffModalOpen: false,
+            diffModalKind: '',
+            diffModalTitle: '',
+            diffModalSubtitle: '',
+            diffModalConfirmLabel: '',
+            diffInputSection: null,
+            diffBaseConfigSection: null,
+            diffPolicyChanges: [],
+            _pendingDiffSnapshot: null,
+            _savedBaseConfigBaseline: '',
+            _savedBaseConfigBaselineType: '',
             _restoringSnapshot: false,
             _lastSyncedConversionSignature: '',
             _lastEffectiveInput: '',
@@ -2233,6 +2251,8 @@ export const formLogicFn = (t) => {
                 if (typeof window !== 'undefined' && window.XukerEditor) {
                     window.XukerEditor.setConfigType('configEditor', this.configType);
                 }
+                this._savedBaseConfigBaseline = localStorage.getItem('xukerSavedBaseConfigBaseline') || '';
+                this._savedBaseConfigBaselineType = localStorage.getItem('xukerSavedBaseConfigType') || this.configType;
                 this.customShortCode = localStorage.getItem('customShortCode') || '';
                 this.rulesetMirror = localStorage.getItem('xukerRulesetMirror') || 'gh-proxy';
                 this.clientOnlyShortLink = localStorage.getItem('xukerClientOnlyShortLink') === 'true';
@@ -2240,6 +2260,10 @@ export const formLogicFn = (t) => {
                 this.localClashSecret = localStorage.getItem('xukerLocalClashSecret') || '';
                 const initialUrlParams = new URLSearchParams(window.location.search);
                 this.currentConfigId = initialUrlParams.get('configId') || '';
+                if (this.currentConfigId && !this._savedBaseConfigBaseline && this.configEditor) {
+                    this._savedBaseConfigBaseline = this.configEditor;
+                    this._savedBaseConfigBaselineType = this.configType;
+                }
 
                 const resolveInitialWorkspace = () => {
                     try {
@@ -3116,7 +3140,8 @@ export const formLogicFn = (t) => {
                     dialer: typeof dir.dialer === 'string' ? dir.dialer : localParsed.dialer,
                     dialerCopy: Boolean(dir.dialerCopy || localParsed.dialerCopy),
                     redirect: dir.redirect === 'follow' || localParsed.redirect,
-                    passthrough: dir.passthrough === 'provider' || localParsed.passthrough
+                    passthrough: dir.passthrough === 'provider' || localParsed.passthrough,
+                    expandProviders: Boolean(dir.expandProviders || localParsed.expandProviders)
                 };
             },
 
@@ -3200,6 +3225,7 @@ export const formLogicFn = (t) => {
                     String(prevDir.ua || '').trim() !== String(nextDraft.ua || '').trim() ||
                     Boolean(prevDir.redirect === 'follow') !== Boolean(nextDraft.redirect) ||
                     Boolean(prevDir.passthrough === 'provider') !== Boolean(nextDraft.passthrough) ||
+                    Boolean(prevDir.expandProviders) !== Boolean(nextDraft.expandProviders) ||
                     Boolean(clearHeaders && Array.isArray(prevDir.headerKeys) && prevDir.headerKeys.length > 0)
                 );
 
@@ -3238,6 +3264,7 @@ export const formLogicFn = (t) => {
                             }
                             if (nextDraft.redirect) updatedDirectives.redirect = 'follow';
                             if (nextDraft.passthrough) updatedDirectives.passthrough = 'provider';
+                            if (nextDraft.expandProviders) updatedDirectives.expandProviders = true;
                             if (!clearHeaders && Array.isArray(prevDir.headerKeys) && prevDir.headerKeys.length > 0) {
                                 updatedDirectives.headerKeys = prevDir.headerKeys;
                             }
@@ -4020,6 +4047,194 @@ export const formLogicFn = (t) => {
                 this.configValidationMessage = '';
             },
 
+            computeLineDiff(beforeText, afterText, contextLines = 3) {
+                const splitClean = (s) => {
+                    const str = String(s || '').replace(/\r\n/g, '\n');
+                    return str ? str.split('\n') : [];
+                };
+                const a = splitClean(beforeText);
+                const b = splitClean(afterText);
+                if (a.length === b.length && a.every((ln, idx) => ln === b[idx])) {
+                    return { rows: [], addedCount: 0, removedCount: 0, hasChanges: false };
+                }
+                let pfx = 0;
+                const minLen = Math.min(a.length, b.length);
+                while (pfx < minLen && a[pfx] === b[pfx]) pfx++;
+                let sfx = 0;
+                while ((pfx + sfx) < minLen && a[a.length - 1 - sfx] === b[b.length - 1 - sfx]) sfx++;
+
+                const ops = [];
+                for (let i = 0; i < pfx; i++) {
+                    ops.push({ type: 'same', oldLine: i + 1, newLine: i + 1, text: a[i] });
+                }
+
+                const aMid = a.slice(pfx, a.length - sfx);
+                const bMid = b.slice(pfx, b.length - sfx);
+                let addedCount = 0;
+                let removedCount = 0;
+
+                if (aMid.length * bMid.length <= 70000) {
+                    const m = aMid.length;
+                    const n = bMid.length;
+                    const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
+                    for (let i = m - 1; i >= 0; i--) {
+                        for (let j = n - 1; j >= 0; j--) {
+                            dp[i][j] = aMid[i] === bMid[j]
+                                ? dp[i + 1][j + 1] + 1
+                                : Math.max(dp[i + 1][j], dp[i][j + 1]);
+                        }
+                    }
+                    let i = 0;
+                    let j = 0;
+                    while (i < m && j < n) {
+                        if (aMid[i] === bMid[j]) {
+                            ops.push({ type: 'same', oldLine: pfx + i + 1, newLine: pfx + j + 1, text: aMid[i] });
+                            i++; j++;
+                        } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+                            ops.push({ type: 'del', oldLine: pfx + i + 1, newLine: '', text: aMid[i] });
+                            removedCount++; i++;
+                        } else {
+                            ops.push({ type: 'add', oldLine: '', newLine: pfx + j + 1, text: bMid[j] });
+                            addedCount++; j++;
+                        }
+                    }
+                    while (i < m) {
+                        ops.push({ type: 'del', oldLine: pfx + i + 1, newLine: '', text: aMid[i] });
+                        removedCount++; i++;
+                    }
+                    while (j < n) {
+                        ops.push({ type: 'add', oldLine: '', newLine: pfx + j + 1, text: bMid[j] });
+                        addedCount++; j++;
+                    }
+                } else {
+                    for (let i = 0; i < aMid.length; i++) {
+                        ops.push({ type: 'del', oldLine: pfx + i + 1, newLine: '', text: aMid[i] });
+                        removedCount++;
+                    }
+                    for (let j = 0; j < bMid.length; j++) {
+                        ops.push({ type: 'add', oldLine: '', newLine: pfx + j + 1, text: bMid[j] });
+                        addedCount++;
+                    }
+                }
+
+                for (let k = 0; k < sfx; k++) {
+                    const ai = a.length - sfx + k;
+                    const bi = b.length - sfx + k;
+                    ops.push({ type: 'same', oldLine: ai + 1, newLine: bi + 1, text: a[ai] });
+                }
+
+                const keep = new Uint8Array(ops.length);
+                for (let idx = 0; idx < ops.length; idx++) {
+                    if (ops[idx].type !== 'same') {
+                        const lo = Math.max(0, idx - contextLines);
+                        const hi = Math.min(ops.length - 1, idx + contextLines);
+                        for (let c = lo; c <= hi; c++) keep[c] = 1;
+                    }
+                }
+
+                const rows = [];
+                let idx = 0;
+                while (idx < ops.length) {
+                    if (keep[idx]) {
+                        rows.push(ops[idx]);
+                        idx++;
+                        if (rows.length >= 420) {
+                            const rest = ops.length - idx;
+                            if (rest > 0) {
+                                rows.push({ type: 'skip', count: rest, text: `… 已截断后续 ${rest} 行差异预览 …` });
+                            }
+                            break;
+                        }
+                    } else {
+                        let end = idx;
+                        while (end < ops.length && !keep[end]) end++;
+                        const skipped = end - idx;
+                        rows.push({ type: 'skip', count: skipped, text: `… 已折叠 ${skipped} 行未变更内容 …` });
+                        idx = end;
+                    }
+                }
+
+                return { rows, addedCount, removedCount, hasChanges: addedCount > 0 || removedCount > 0 };
+            },
+
+            getBaseConfigBaselineInfo() {
+                const hasSaved = Boolean(
+                    this._savedBaseConfigBaseline &&
+                    (!this._savedBaseConfigBaselineType || this._savedBaseConfigBaselineType === this.configType)
+                );
+                if (hasSaved) {
+                    return {
+                        baselineText: this._savedBaseConfigBaseline,
+                        sourceLabel: this.currentConfigId ? `上次保存底包 (${this.currentConfigId})` : '上次保存底包'
+                    };
+                }
+                const defaults = (typeof window !== 'undefined' && window.DEFAULT_BASE_CONFIGS) || {};
+                return {
+                    baselineText: defaults[this.configType] || '',
+                    sourceLabel: `系统内置默认模板 (${this.configType.toUpperCase()})`
+                };
+            },
+
+            openBaseConfigDiffPreview(withSaveConfirm = false) {
+                const draftText = this.configEditor || '';
+                if (!draftText.trim()) {
+                    const msg = this.configContentRequiredText || window.APP_TRANSLATIONS?.configContentRequired || '请先输入底包配置内容';
+                    this.notify(msg, 'info');
+                    return false;
+                }
+                const { baselineText, sourceLabel } = this.getBaseConfigBaselineInfo();
+                const diff = this.computeLineDiff(baselineText, draftText, 3);
+                this.diffModalKind = 'baseConfig';
+                this.diffModalTitle = withSaveConfirm ? '覆盖已保存底包前差异确认' : '底包配置模板差异预览（只读）';
+                this.diffModalSubtitle = `对比基准：${sourceLabel} → 当前编辑器草稿`;
+                this.diffModalConfirmLabel = withSaveConfirm ? '确认覆盖并保存底包' : (diff.hasChanges ? '保存并应用此底包' : '');
+                this.diffInputSection = null;
+                this.diffPolicyChanges = [];
+                this.diffBaseConfigSection = {
+                    title: `底包模板 (${this.configType.toUpperCase()})`,
+                    ...diff
+                };
+                this._pendingDiffSnapshot = null;
+                this.diffModalOpen = true;
+                return true;
+            },
+
+            async requestSaveBaseConfig() {
+                const content = (this.configEditor || '').trim();
+                if (!content) {
+                    return this.saveBaseConfig();
+                }
+                const hasActiveSavedOverwrite = Boolean(
+                    this.currentConfigId &&
+                    this._savedBaseConfigBaseline &&
+                    this._savedBaseConfigBaselineType === this.configType &&
+                    this._savedBaseConfigBaseline.replace(/\r\n/g, '\n').trim() !== content.replace(/\r\n/g, '\n')
+                );
+                if (hasActiveSavedOverwrite) {
+                    this.openBaseConfigDiffPreview(true);
+                    return;
+                }
+                return this.saveBaseConfig();
+            },
+
+            closeDiffModal() {
+                this.diffModalOpen = false;
+                this._pendingDiffSnapshot = null;
+            },
+
+            async confirmDiffApply() {
+                const kind = this.diffModalKind;
+                const targetSnap = this._pendingDiffSnapshot;
+                this.closeDiffModal();
+                if (kind === 'snapshot' && targetSnap) {
+                    return this.restoreSnapshot(targetSnap);
+                }
+                if (kind === 'baseConfig') {
+                    return this.saveBaseConfig();
+                }
+                return false;
+            },
+
             async saveBaseConfig() {
                 const content = (this.configEditor || '').trim();
                 if (!content) {
@@ -4068,6 +4283,12 @@ export const formLogicFn = (t) => {
                         throw new Error('Missing config ID');
                     }
                     this.currentConfigId = configId;
+                    this._savedBaseConfigBaseline = this.configEditor;
+                    this._savedBaseConfigBaselineType = this.configType;
+                    if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+                        localStorage.setItem('xukerSavedBaseConfigBaseline', this.configEditor);
+                        localStorage.setItem('xukerSavedBaseConfigType', this.configType);
+                    }
                     this.updateConfigIdInUrl(configId);
                     this.markLinksStale();
 
@@ -5283,33 +5504,126 @@ export const formLogicFn = (t) => {
                 return `${snap.encoding === 'gzip' ? 'GZIP' : 'RAW'} · ${stored}`;
             },
 
+            async resolveSnapshotPayload(snap) {
+                if (!snap || !snap.id) return null;
+                if (snap.scope === 'local' && snap.encodedPayload) {
+                    return decompressLocalPayload(snap.encodedPayload);
+                }
+                if (this._snapshotDetailCache && this._snapshotDetailCache[snap.id]) {
+                    return this._snapshotDetailCache[snap.id];
+                }
+                const res = await fetch(`/api/snapshots/${encodeURIComponent(snap.id)}`);
+                if (res.status === 401) {
+                    this.notify('登录会话已过期，正在返回登录页…', 'error');
+                    if (typeof window !== 'undefined' && window.location?.reload) {
+                        setTimeout(() => window.location.reload(), 600);
+                    }
+                    return null;
+                }
+                if (!res.ok) {
+                    throw new Error((await res.text()) || `HTTP ${res.status}`);
+                }
+                const data = await res.json();
+                const payload = data?.payload;
+                if (payload && typeof payload === 'object') {
+                    if (!this._snapshotDetailCache) this._snapshotDetailCache = {};
+                    this._snapshotDetailCache[snap.id] = payload;
+                }
+                return payload;
+            },
+
+            summarizePolicyDiff(curCfg = {}, nextCfg = {}) {
+                const changes = [];
+                const pushIfDiff = (label, aVal, bVal, fmt = (v) => String(v ?? '未设置')) => {
+                    const fa = fmt(aVal);
+                    const fb = fmt(bVal);
+                    if (fa !== fb) changes.push({ label, before: fa, after: fb });
+                };
+                const fmtMode = (m) => (m === 'inline' || m === 'smart') ? '纯净节点池 (inline)' : '自定义多端 (custom)';
+                const fmtBool = (b) => b ? '开启' : '关闭';
+                const fmtStr = (s) => (s && String(s).trim()) ? String(s).trim() : '未设置';
+
+                pushIfDiff('输出模式', curCfg.clashMode, nextCfg.clashMode, fmtMode);
+                pushIfDiff('节点无损去重', curCfg.dedupeNodes !== false, nextCfg.dedupeNodes !== false, fmtBool);
+                pushIfDiff('过滤提示节点', Boolean(curCfg.filterInfoNodes), Boolean(nextCfg.filterInfoNodes), fmtBool);
+                pushIfDiff('全局排除规则', curCfg.excludeNodes, nextCfg.excludeNodes, fmtStr);
+                pushIfDiff('全局名称替换', curCfg.nodeReplace, nextCfg.nodeReplace, fmtStr);
+                pushIfDiff('重命名模板', curCfg.nodeRename, nextCfg.nodeRename, fmtStr);
+                pushIfDiff('自动更新周期', curCfg.updateIntervalHours, nextCfg.updateIntervalHours, (v) => (v && String(v).trim()) ? `${String(v).trim()}h` : '默认');
+                pushIfDiff('分流规则预设', curCfg.selectedPredefinedRule || 'balanced', nextCfg.selectedPredefinedRule || 'balanced', fmtStr);
+                pushIfDiff('按地区自动分组', Boolean(curCfg.groupByCountry), Boolean(nextCfg.groupByCountry), fmtBool);
+                pushIfDiff('内联展开订阅', Boolean(curCfg.expandProviders), Boolean(nextCfg.expandProviders), fmtBool);
+                pushIfDiff('规则集镜像', curCfg.rulesetMirror || 'gh-proxy', nextCfg.rulesetMirror || 'gh-proxy', fmtStr);
+                pushIfDiff('仅客户端 UA 拉取', Boolean(curCfg.clientOnlyShortLink), Boolean(nextCfg.clientOnlyShortLink), fmtBool);
+                pushIfDiff('上游拉取 UA', curCfg.customUA, nextCfg.customUA, (v) => (v && String(v).trim()) ? String(v).trim() : 'clash.meta');
+                pushIfDiff('固定短码', curCfg.customShortCode, nextCfg.customShortCode, fmtStr);
+                pushIfDiff('自定义底包 ID', curCfg.currentConfigId, nextCfg.currentConfigId, fmtStr);
+                return changes;
+            },
+
+            async previewSnapshotDiff(snap, isOverwriteGuard = false) {
+                if (!snap || !snap.id) return false;
+                try {
+                    const payload = await this.resolveSnapshotPayload(snap);
+                    if (!payload || typeof payload !== 'object') {
+                        throw new Error('快照数据已损坏或不存在');
+                    }
+                    const current = this.captureWorkspaceState();
+                    const inputDiff = this.computeLineDiff(current.input || '', payload.input || '', 3);
+                    const baseDiff = this.computeLineDiff(current.config?.configEditor || '', payload.config?.configEditor || '', 3);
+                    const policyChanges = this.summarizePolicyDiff(current.config || {}, payload.config || {});
+                    const hasAnyDiff = inputDiff.hasChanges || baseDiff.hasChanges || policyChanges.length > 0;
+
+                    this.diffModalKind = 'snapshot';
+                    this.diffModalTitle = isOverwriteGuard
+                        ? '还原历史记录前差异确认（防误覆盖当前草稿）'
+                        : '当前工作区 vs 历史快照差异预览（只读）';
+                    this.diffModalSubtitle = `当前工作区 → 历史记录 ${formatDateTime(snap.createdAt)}${snap.summary ? (' · ' + snap.summary) : ''}`;
+                    this.diffModalConfirmLabel = hasAnyDiff ? '确认覆盖并还原此历史' : '直接标记为当前还原';
+                    this.diffInputSection = { title: '输入源 (Input) 行级差异', ...inputDiff };
+                    this.diffBaseConfigSection = baseDiff.hasChanges
+                        ? { title: '自定义底包模板行级差异', ...baseDiff }
+                        : null;
+                    this.diffPolicyChanges = policyChanges;
+                    this._pendingDiffSnapshot = snap;
+                    this.diffModalOpen = true;
+                    return true;
+                } catch (error) {
+                    this.notify(`读取历史快照差异失败：${error?.message || '未知错误'}`, 'error');
+                    return false;
+                }
+            },
+
+            async requestRestoreSnapshot(snap) {
+                if (!snap || !snap.id) return false;
+                const hasActiveContent = Boolean((this.input || '').trim() || (this.configEditor || '').trim());
+                const isCleanSameSnapshot = Boolean(this.activeSnapshot && this.activeSnapshot.id === snap.id && !this.activeSnapshot.dirty);
+                if (!hasActiveContent || isCleanSameSnapshot) {
+                    return this.restoreSnapshot(snap);
+                }
+                try {
+                    const payload = await this.resolveSnapshotPayload(snap);
+                    if (!payload || typeof payload !== 'object') {
+                        throw new Error('快照数据已损坏或不存在');
+                    }
+                    const current = this.captureWorkspaceState();
+                    const inputDiff = this.computeLineDiff(current.input || '', payload.input || '', 3);
+                    const baseDiff = this.computeLineDiff(current.config?.configEditor || '', payload.config?.configEditor || '', 3);
+                    const policyChanges = this.summarizePolicyDiff(current.config || {}, payload.config || {});
+                    if (!inputDiff.hasChanges && !baseDiff.hasChanges && policyChanges.length === 0) {
+                        return this.restoreSnapshot(snap);
+                    }
+                    return this.previewSnapshotDiff(snap, true);
+                } catch (error) {
+                    this.notify(`还原操作历史失败：${error?.message || '未知错误'}`, 'error');
+                    return false;
+                }
+            },
+
             async restoreSnapshot(snap) {
                 if (!snap || !snap.id) return false;
                 try {
-                    let payload;
-                    if (snap.scope === 'local' && snap.encodedPayload) {
-                        payload = await decompressLocalPayload(snap.encodedPayload);
-                    } else if (this._snapshotDetailCache && this._snapshotDetailCache[snap.id]) {
-                        payload = this._snapshotDetailCache[snap.id];
-                    } else {
-                        const res = await fetch(`/api/snapshots/${encodeURIComponent(snap.id)}`);
-                        if (res.status === 401) {
-                            this.notify('登录会话已过期，正在返回登录页…', 'error');
-                            if (typeof window !== 'undefined' && window.location?.reload) {
-                                setTimeout(() => window.location.reload(), 600);
-                            }
-                            return false;
-                        }
-                        if (!res.ok) {
-                            throw new Error((await res.text()) || `HTTP ${res.status}`);
-                        }
-                        const data = await res.json();
-                        payload = data?.payload;
-                        if (payload && typeof payload === 'object') {
-                            if (!this._snapshotDetailCache) this._snapshotDetailCache = {};
-                            this._snapshotDetailCache[snap.id] = payload;
-                        }
-                    }
+                    const payload = await this.resolveSnapshotPayload(snap);
                     if (!payload || typeof payload !== 'object') {
                         throw new Error('快照数据已损坏或不存在');
                     }

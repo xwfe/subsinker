@@ -4,7 +4,7 @@ import { raw } from 'hono/html';
 import { Layout } from './Layout.jsx';
 import { APP_NAME } from '../constants.js';
 
-export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstileSiteKey = '' }) => {
+export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstileSiteKey = '', passkeySupported = false }) => {
     const isEn = lang === 'en-US';
     const nextLang = isEn ? 'zh-CN' : 'en-US';
     const nextLangLabel = isEn ? '中文' : 'EN';
@@ -15,6 +15,12 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
             badge: 'Private Subscription Hub',
             heading: `Sign in to ${APP_NAME}`,
             subtitle: 'Multi-layer anti-brute-force protection active. Client 24–128 char short links remain accessible without login.',
+            passkeyBtn: 'Sign in with Passkey (Touch ID / Face ID)',
+            passkeyVerifying: 'Waiting for Passkey verification...',
+            passkeyReadyBadge: 'Bound',
+            passkeyDivider: 'or sign in with password',
+            passkeyUnsupported: 'This browser does not support WebAuthn Passkeys.',
+            passkeyCanceled: 'Passkey verification was canceled.',
             usernameLabel: 'Admin Username',
             passwordLabel: 'Admin Password',
             passwordPlaceholder: 'Enter administrator password',
@@ -43,6 +49,12 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
             badge: '私有订阅聚合工作台',
             heading: `登录 ${APP_NAME} 管理台`,
             subtitle: '已启用多重防爆破安全验证 · 代理客户端拉取 24–128 位随机短链免登录直通',
+            passkeyBtn: '使用通行密钥 (Passkey / Touch ID) 一键登录',
+            passkeyVerifying: '正在唤起系统生物识别校验…',
+            passkeyReadyBadge: '免密秒进',
+            passkeyDivider: '或使用管理员密码验证',
+            passkeyUnsupported: '当前浏览器环境不支持 WebAuthn 通行密钥。',
+            passkeyCanceled: '已取消通行密钥验证，可重试或使用密码登录。',
             usernameLabel: '管理员账号',
             passwordLabel: '管理员密码',
             passwordPlaceholder: '请输入管理员密码',
@@ -86,8 +98,16 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
         var errText = document.getElementById('xuker-login-error-text');
         var submitBtn = document.getElementById('xuker-login-submit');
         var submitLabel = document.getElementById('xuker-login-submit-label');
+        var passkeyBox = document.getElementById('xuker-passkey-box');
+        var passkeyBtn = document.getElementById('xuker-passkey-login-btn');
+        var passkeyLabel = document.getElementById('xuker-passkey-login-label');
+        var passkeyBadge = document.getElementById('xuker-passkey-ready-badge');
 
         var MSG_EMPTY_PW = ${JSON.stringify(copy.emptyPassword)};
+        var TXT_PK_BTN = ${JSON.stringify(copy.passkeyBtn)};
+        var TXT_PK_WAIT = ${JSON.stringify(copy.passkeyVerifying)};
+        var MSG_PK_UNSUP = ${JSON.stringify(copy.passkeyUnsupported)};
+        var MSG_PK_CANCEL = ${JSON.stringify(copy.passkeyCanceled)};
         var MSG_EMPTY_CAP = ${JSON.stringify(copy.emptyCaptcha)};
         var MSG_FAIL = ${JSON.stringify(copy.loginFailed)};
         var MSG_NET = ${JSON.stringify(copy.networkFailed)};
@@ -161,6 +181,10 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
             currentChallengeToken = data.challengeToken;
             currentPowDifficulty = data.powDifficulty || 12;
             if (captchaBox) captchaBox.innerHTML = data.svg;
+            if (passkeyBox && data.hasPasskeys && window.PublicKeyCredential) {
+              passkeyBox.classList.remove('hidden');
+              if (passkeyBadge) passkeyBadge.classList.remove('hidden');
+            }
             currentPowPromise = solvePow(currentChallengeToken, currentPowDifficulty, myEpoch);
           } catch (_) {
             showError(MSG_NET);
@@ -191,6 +215,103 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
         }
         if (captchaEl) {
           captchaEl.addEventListener('input', clearError);
+        }
+
+        function b64UrlToBuf(b64) {
+          var s = String(b64 || '').replace(/-/g, '+').replace(/_/g, '/');
+          var pad = s.length % 4 ? '='.repeat(4 - (s.length % 4)) : '';
+          var bin = atob(s + pad);
+          var u8 = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          return u8.buffer;
+        }
+
+        function bufToB64Url(buf) {
+          var u8 = new Uint8Array(buf);
+          var bin = '';
+          for (var i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+          return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+
+        if (passkeyBtn) {
+          if (!window.PublicKeyCredential && passkeyBox) {
+            passkeyBox.classList.add('hidden');
+          }
+          passkeyBtn.addEventListener('click', async function () {
+            clearError();
+            if (!window.PublicKeyCredential || !navigator.credentials || !navigator.credentials.get) {
+              showError(MSG_PK_UNSUP);
+              return;
+            }
+            passkeyBtn.disabled = true;
+            if (passkeyLabel) passkeyLabel.textContent = TXT_PK_WAIT;
+            try {
+              var optRes = await fetch('/auth/passkey/login-options', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: '{}'
+              });
+              var optData = await optRes.json();
+              if (!optRes.ok || !optData || !optData.ok) {
+                showError((optData && optData.message) || MSG_FAIL);
+                return;
+              }
+              var pubOpts = optData.options;
+              var allowList = (pubOpts.allowCredentials || []).map(function (c) {
+                var item = { type: 'public-key', id: b64UrlToBuf(c.id) };
+                if (c.transports && c.transports.length) item.transports = c.transports;
+                return item;
+              });
+              var assertion = await navigator.credentials.get({
+                publicKey: {
+                  challenge: b64UrlToBuf(pubOpts.challenge),
+                  rpId: pubOpts.rpId,
+                  timeout: pubOpts.timeout || 60000,
+                  userVerification: pubOpts.userVerification || 'preferred',
+                  allowCredentials: allowList
+                }
+              });
+              if (!assertion) {
+                showError(MSG_PK_CANCEL);
+                return;
+              }
+              var remember = !!(remEl && remEl.checked);
+              var verifyRes = await fetch('/auth/passkey/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  challengeToken: optData.challengeToken,
+                  remember: remember,
+                  credential: {
+                    id: assertion.id || bufToB64Url(assertion.rawId),
+                    type: assertion.type,
+                    response: {
+                      clientDataJSON: bufToB64Url(assertion.response.clientDataJSON),
+                      authenticatorData: bufToB64Url(assertion.response.authenticatorData),
+                      signature: bufToB64Url(assertion.response.signature),
+                      userHandle: assertion.response.userHandle ? bufToB64Url(assertion.response.userHandle) : ''
+                    }
+                  }
+                })
+              });
+              if (verifyRes.ok) {
+                window.location.replace(window.location.pathname + window.location.search);
+                return;
+              }
+              var verifyErr = null;
+              try { verifyErr = await verifyRes.json(); } catch (_) {}
+              showError((verifyErr && verifyErr.message) || MSG_FAIL);
+            } catch (err) {
+              if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+                showError(MSG_PK_CANCEL);
+              } else {
+                showError((err && err.message) || MSG_NET);
+              }
+            } finally {
+              passkeyBtn.disabled = false;
+              if (passkeyLabel) passkeyLabel.textContent = TXT_PK_BTN;
+            }
+          });
         }
 
         loadChallenge();
@@ -310,6 +431,25 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
                                     {copy.subtitle}
                                 </p>
                             </div>
+
+                            {passkeySupported ? (
+                                <div id="xuker-passkey-box" class="hidden mb-4 space-y-3.5">
+                                    <button
+                                        id="xuker-passkey-login-btn"
+                                        type="button"
+                                        class="w-full py-2.5 px-4 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-sm font-semibold shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+                                    >
+                                        <i class="fas fa-fingerprint text-sm"></i>
+                                        <span id="xuker-passkey-login-label">{copy.passkeyBtn}</span>
+                                        <span id="xuker-passkey-ready-badge" class="hidden px-1.5 py-0.5 rounded text-[10px] font-mono bg-white/20 text-white">{copy.passkeyReadyBadge}</span>
+                                    </button>
+                                    <div class="flex items-center gap-3 text-[11px] text-slate-400 dark:text-slate-500">
+                                        <div class="h-px flex-1 bg-slate-200/80 dark:bg-slate-800"></div>
+                                        <span>{copy.passkeyDivider}</span>
+                                        <div class="h-px flex-1 bg-slate-200/80 dark:bg-slate-800"></div>
+                                    </div>
+                                </div>
+                            ) : null}
 
                             <form id="xuker-login-form" class="space-y-4" novalidate>
                                 {/* Hidden honeypot field against automated bot form-fillers */}

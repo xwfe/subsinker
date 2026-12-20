@@ -13,6 +13,7 @@ export function normalizeRuntime(runtime = {}) {
             privateMode: runtime.config?.privateMode === true,
             adminUsername: runtime.config?.adminUsername || 'admin',
             adminPassword: runtime.config?.adminPassword || '',
+            apiToken: typeof runtime.config?.apiToken === 'string' ? runtime.config.apiToken.trim() : '',
             turnstileSiteKey: runtime.config?.turnstileSiteKey || '',
             turnstileSecretKey: runtime.config?.turnstileSecretKey || ''
         }

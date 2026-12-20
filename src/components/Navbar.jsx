@@ -7,6 +7,7 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
     const nextLangLabel = lang === 'zh-CN' ? 'EN' : '中文';
     const isEn = lang === 'en-US';
     const historyLabel = isEn ? 'History' : '操作历史';
+    const passkeyLabel = isEn ? 'Passkey' : '通行密钥';
     const logoutLabel = isEn ? 'Sign Out' : '退出';
 
     const workspaceTabs = [
@@ -38,6 +39,7 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
     ];
 
     return (
+        <>
         <nav class="fixed top-0 inset-x-0 h-14 bg-white/85 dark:bg-[#090d16]/85 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 z-50">
             <div
                 class="max-w-5xl mx-auto px-3 sm:px-6 h-full flex items-center justify-between gap-2 transition-[max-width] duration-200"
@@ -133,6 +135,19 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
 
                     {privateMode ? (
                         <button
+                            id="navbar-passkey-btn"
+                            type="button"
+                            x-on:click="openPasskeyModal()"
+                            class="px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 hover:text-primary-600 hover:border-primary-300 hover:bg-primary-50/70 dark:hover:border-primary-700 dark:hover:bg-primary-950/40 dark:hover:text-primary-300 rounded-lg transition-colors flex items-center gap-1.5"
+                            title={isEn ? 'Manage WebAuthn Passkeys (Touch ID / Face ID / Windows Hello)' : '管理免密通行密钥 (Touch ID / Face ID / Windows Hello)'}
+                        >
+                            <i class="fas fa-fingerprint text-xs"></i>
+                            <span class="hidden lg:inline">{passkeyLabel}</span>
+                        </button>
+                    ) : null}
+
+                    {privateMode ? (
+                        <button
                             type="button"
                             class="px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 hover:text-red-600 hover:border-red-200 hover:bg-red-50 dark:hover:border-red-900/70 dark:hover:bg-red-950/40 dark:hover:text-red-400 rounded-lg transition-colors flex items-center gap-1.5"
                             onclick="fetch('/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).finally(function(){window.location.reload();})"
@@ -145,5 +160,94 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                 </div>
             </div>
         </nav>
+
+        {privateMode ? (
+            <div
+                id="passkey-manage-modal"
+                x-cloak
+                x-show="passkeyModalOpen"
+                {...{ 'x-on:keydown.escape.window': 'passkeyModalOpen = false' }}
+                class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+            >
+                <div
+                    {...{ 'x-on:click.outside': 'passkeyModalOpen = false' }}
+                    class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl max-w-md w-full p-5 space-y-4 text-left"
+                >
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-8 h-8 rounded-xl bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 border border-primary-200/70 dark:border-primary-800/60 flex items-center justify-center">
+                                <i class="fas fa-fingerprint text-sm"></i>
+                            </span>
+                            <div>
+                                <h3 class="text-sm font-semibold text-slate-900 dark:text-white">通行密钥 (Passkey) 免密登录</h3>
+                                <p class="text-[11px] text-slate-500 dark:text-slate-400">支持 Touch ID / Face ID / Windows Hello / 密码管理器同步，登录时零 KV 写入且免输密码与验证码。</p>
+                            </div>
+                        </div>
+                        <button type="button" x-on:click="passkeyModalOpen = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1">
+                            <i class="fas fa-times text-sm"></i>
+                        </button>
+                    </div>
+
+                    <div x-show="!passkeyAvailable" class="px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-800 dark:text-amber-200">
+                        当前运行环境尚未绑定 KV 存储（<code class="font-mono">XUKER_KV</code>），绑定 KV 后即可启用通行密钥持久化。
+                    </div>
+
+                    <div x-show="passkeyMessage" class="px-3.5 py-2.5 rounded-xl border text-xs" x-bind:class="passkeyMessageType === 'success' ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200' : (passkeyMessageType === 'error' ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300' : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200')" x-text="passkeyMessage"></div>
+
+                    <div x-show="passkeyAvailable" class="space-y-2">
+                        <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">绑定当前设备或密码管理器</label>
+                        <div class="flex items-center gap-2">
+                            <input
+                                type="text"
+                                x-model="passkeyNameDraft"
+                                maxlength={48}
+                                placeholder="设备备注（如 MacBook Pro / iPhone）"
+                                class="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                            />
+                            <button
+                                type="button"
+                                x-on:click="registerCurrentPasskey()"
+                                x-bind:disabled="passkeyRegistering"
+                                class="px-3.5 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold transition-colors shrink-0 flex items-center gap-1.5 disabled:opacity-60"
+                            >
+                                <i class="fas text-xs" x-bind:class="passkeyRegistering ? 'fa-spinner fa-spin' : 'fa-plus'"></i>
+                                <span x-text="passkeyRegistering ? '等待授权…' : '添加通行密钥'"></span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                        <div class="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-300">
+                            <span>已绑定的通行密钥</span>
+                            <span class="font-mono text-[11px] text-slate-400" x-text="passkeyItems.length + ' / 10'"></span>
+                        </div>
+                        <div x-show="passkeyLoading" class="py-4 text-center text-xs text-slate-400 font-mono">
+                            <i class="fas fa-spinner fa-spin mr-1.5"></i>正在读取…
+                        </div>
+                        <div x-show="!passkeyLoading && passkeyItems.length === 0" class="py-4 text-center text-xs text-slate-400">
+                            暂未绑定任何通行密钥，绑定后仍可随时使用原管理员密码登录。
+                        </div>
+                        <div x-show="!passkeyLoading && passkeyItems.length > 0" class="space-y-1.5 max-h-48 overflow-y-auto thin-scroll">
+                            <template x-for="pk in passkeyItems" x-bind:key="pk.id">
+                                <div class="px-3 py-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 flex items-center justify-between gap-2 text-xs">
+                                    <div class="min-w-0">
+                                        <div class="font-medium text-slate-800 dark:text-slate-100 truncate" x-text="pk.name"></div>
+                                        <div class="text-[10px] font-mono text-slate-400" x-text="'绑定于 ' + formatPasskeyDate(pk.createdAt) + (pk.alg === -8 ? ' · Ed25519' : ' · ES256')"></div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        x-on:click="removePasskey(pk.id)"
+                                        class="px-2 py-1 rounded-lg text-[11px] text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors shrink-0"
+                                    >
+                                        移除
+                                    </button>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        ) : null}
+        </>
     );
 };

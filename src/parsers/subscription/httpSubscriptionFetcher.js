@@ -142,7 +142,7 @@ function detectFormat(content) {
         }
     }
 
-    if (trimmed.includes('proxies:')) {
+    if (trimmed.includes('proxies:') || /(?:^|\n)proxy-providers[ \t]*:/m.test(trimmed)) {
         return 'clash';
     }
 

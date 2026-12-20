@@ -19,6 +19,9 @@ kv_namespaces = [
 [vars]
 PRIVATE_MODE = "true"
 ADMIN_USERNAME = "admin"
+# Secrets belong in .dev.vars (or `wrangler secret put`), never in this file:
+#   ADMIN_PASSWORD = "..."
+#   API_TOKEN      = "..."   # Optional scoped Bearer / X-API-Key token for CLI & AI agents (skills/xuker/SKILL.md)
 
 [assets]
 directory = "./public"

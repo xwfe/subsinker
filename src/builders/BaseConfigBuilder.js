@@ -107,6 +107,7 @@ export class BaseConfigBuilder {
         const { fetchSubscriptionWithFormat, isSafeRemoteSubscriptionUrl } = await import('../parsers/subscription/httpSubscriptionFetcher.js');
         const { parseSubscriptionContent } = await import('../parsers/subscription/subscriptionContentParser.js');
         const { splitMixedInput, parseLocalSegment } = await import('../parsers/mixedInputParser.js');
+        const { expandNestedClashProviders, tryLoadClashYamlWithProviders } = await import('../parsers/subscription/nestedProviderExpander.js');
 
         try {
             const sourceUa = this.getEffectiveUpstreamUserAgent(directives);
@@ -147,9 +148,19 @@ export class BaseConfigBuilder {
                 return;
             }
 
-            // When dynamic node filtering or per-source transform (@prefix/@suffix/@include/@exclude)
-            // is active, expand remote Clash subscriptions inline so transformations apply accurately.
-            if (!this.expandProviders && !this.hasActiveNodeFilter() && !hasPerSourceTransformDirectives(directives) && this.isCompatibleProviderFormat(format)) {
+            const hasNestedProvidersHint = format === 'clash' && content.includes('proxy-providers');
+            const providerYamlDoc = hasNestedProvidersHint ? tryLoadClashYamlWithProviders(content) : null;
+            const hasDirectClashProxies = !providerYamlDoc
+                || (Array.isArray(providerYamlDoc.proxies) && providerYamlDoc.proxies.length > 0);
+
+            // When dynamic node filtering or per-source transform (@prefix/@suffix/@include/@exclude/@expand-providers)
+            // is active, or when an upstream Clash YAML is a provider-only shell (0 direct proxies), expand inline.
+            if (!this.expandProviders
+                && !directives?.expandProviders
+                && hasDirectClashProxies
+                && !this.hasActiveNodeFilter()
+                && !hasPerSourceTransformDirectives(directives)
+                && this.isCompatibleProviderFormat(format)) {
                 this.registerProviderUrl(originalUrl, directives);
                 await this.collectProviderNodeNames(content);
                 return;
@@ -168,13 +179,31 @@ export class BaseConfigBuilder {
                         }
                     });
                 }
-            } else {
+            } else if (!providerYamlDoc) {
                 const remoteSegments = splitMixedInput(content);
                 for (const seg of remoteSegments) {
                     if (seg.kind === 'remote') continue;
                     const localRes = await parseLocalSegment(seg, sourceUa);
                     if (localRes.config) this.applyConfigOverrides(localRes.config);
                     sourceItems.push(...localRes.proxies);
+                }
+            }
+
+            if (providerYamlDoc) {
+                const nestedRes = await expandNestedClashProviders(providerYamlDoc, {
+                    parentUrl: originalUrl || trimmedUrl,
+                    userAgent: fetchResult.effectiveUa || sourceUa,
+                    directives,
+                    allowCrossOrigin: Boolean(this.expandProviders || directives?.expandProviders)
+                });
+                for (const ui of nestedRes.userinfos || []) {
+                    this.collectedSubscriptionUserinfos.push(ui);
+                    if (!this.subscriptionUserinfo) this.subscriptionUserinfo = ui;
+                }
+                for (const p of nestedRes.proxies || []) {
+                    if (p && typeof p === 'object' && p.tag) {
+                        sourceItems.push(p);
+                    }
                 }
             }
 

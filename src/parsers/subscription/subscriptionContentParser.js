@@ -35,7 +35,10 @@ export function sliceClashYamlSections(text, { proxiesOnly = false, keepProxyPro
     if (!text || typeof text !== 'string' || text.length < 512) {
         return text;
     }
-    if (!/(?:^|\n)proxies[ \t]*:/m.test(text)) {
+    const checkRe = keepProxyProviders
+        ? /(?:^|\n)(?:proxies|proxy-providers)[ \t]*:/m
+        : /(?:^|\n)proxies[ \t]*:/m;
+    if (!checkRe.test(text)) {
         return text;
     }
 
@@ -43,7 +46,7 @@ export function sliceClashYamlSections(text, { proxiesOnly = false, keepProxyPro
     const chunks = [];
     let keepCurrent = !proxiesOnly;
     let keepRangeStart = keepCurrent ? 0 : -1;
-    let sawProxiesKey = false;
+    let sawTargetKey = false;
     let pos = 0;
 
     while (pos < len) {
@@ -56,11 +59,14 @@ export function sliceClashYamlSections(text, { proxiesOnly = false, keepProxyPro
             const m = lineSlice.match(TOP_LEVEL_YAML_KEY_RE);
             if (m) {
                 const key = m[1].toLowerCase();
-                if (key === 'proxies') sawProxiesKey = true;
+                if (key === 'proxies' || (keepProxyProviders && key === 'proxy-providers')) {
+                    sawTargetKey = true;
+                }
 
                 let nextKeep;
                 if (proxiesOnly) {
-                    nextKeep = key === 'proxies' || (keepProxyProviders && key === 'proxy-providers');
+                    nextKeep = key === 'proxies'
+                        || (keepProxyProviders && (key === 'proxy-providers' || key === 'proxy-groups'));
                 } else {
                     nextKeep = !IGNORED_CLASH_TOP_SECTIONS.has(key);
                 }
@@ -80,7 +86,7 @@ export function sliceClashYamlSections(text, { proxiesOnly = false, keepProxyPro
         pos = nlIdx + 1;
     }
 
-    if (!sawProxiesKey) {
+    if (!sawTargetKey) {
         return text;
     }
     if (keepCurrent && keepRangeStart >= 0 && keepRangeStart < len) {

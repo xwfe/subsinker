@@ -1,6 +1,16 @@
 import { Hono } from 'hono';
 import { LoginPage } from '../components/LoginPage.jsx';
 import { resolveLanguage } from '../i18n/index.js';
+import {
+    bytesToBase64Url,
+    deletePasskeyById,
+    listPasskeysSafe,
+    readPasskeyStore,
+    resetPasskeyCacheForTest,
+    resolveRpIdAndOrigin,
+    verifyAndSavePasskeyRegistration,
+    verifyPasskeyAssertion
+} from '../services/passkeyAuthService.js';
 
 export const SESSION_COOKIE_NAME = 'xuker_session';
 const REMEMBER_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
@@ -8,6 +18,7 @@ const TRANSIENT_SESSION_SECONDS = 24 * 60 * 60; // 24 hours ceiling when "rememb
 const CHALLENGE_TTL_SECONDS = 5 * 60; // 5 minutes per captcha challenge
 
 const LOGIN_MAX_BODY_BYTES = 8 * 1024; // 8 KiB cap on /auth/login
+const PASSKEY_MAX_BODY_BYTES = 32 * 1024; // 32 KiB cap on /auth/passkey/*
 const ADMIN_POST_MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB cap on write/preview endpoints
 
 const FAIL_WINDOW_MS = 10 * 60 * 1000; // 10-minute sliding window
@@ -30,6 +41,7 @@ const usedChallengeNonces = new Map();
 export function resetAuthSecurityStateForTest() {
     ipSecurityState.clear();
     usedChallengeNonces.clear();
+    resetPasskeyCacheForTest();
 }
 
 function pruneMapBySize(map, maxEntries, isExpiredFn) {
@@ -481,6 +493,85 @@ async function verifyBasicAuthHeader(authHeader, config) {
     return verifyAdminCredentials(parsed.username, parsed.password, config);
 }
 
+function extractApiTokenCandidate(c) {
+    const authHeader = c.req.header('Authorization');
+    if (authHeader && typeof authHeader === 'string') {
+        const m = authHeader.match(/^Bearer\s+(.+)$/i);
+        if (m && m[1] && m[1].trim()) {
+            return m[1].trim();
+        }
+    }
+    const xApiKey = c.req.header('X-API-Key');
+    if (xApiKey && typeof xApiKey === 'string' && xApiKey.trim()) {
+        return xApiKey.trim();
+    }
+    return '';
+}
+
+async function verifyScopedApiToken(candidateToken, config) {
+    const configured = typeof config?.apiToken === 'string' ? config.apiToken.trim() : '';
+    if (!configured || !candidateToken || typeof candidateToken !== 'string') {
+        return false;
+    }
+    const [actualHash, expectedHash] = await Promise.all([
+        crypto.subtle.digest('SHA-256', encoder.encode(`xuker-api-token:${candidateToken}`)),
+        crypto.subtle.digest('SHA-256', encoder.encode(`xuker-api-token:${configured}`))
+    ]);
+    return constantTimeEqualBytes(new Uint8Array(actualHash), new Uint8Array(expectedHash));
+}
+
+async function issuePasskeyChallengeToken(config, { purpose, rpId, origin, ttlSeconds = CHALLENGE_TTL_SECONDS }) {
+    const expiresAt = Math.floor(Date.now() / 1000) + ttlSeconds;
+    const nonce = randomHex(12);
+    const challengeBytes = new Uint8Array(32);
+    crypto.getRandomValues(challengeBytes);
+    const challenge = bytesToBase64Url(challengeBytes);
+    const key = await getHmacKey(config, 'passkey-challenge');
+    const mac = await crypto.subtle.sign(
+        'HMAC',
+        key,
+        encoder.encode(`passkey:${purpose}:${rpId}:${origin}:${expiresAt}:${nonce}:${challenge}`)
+    );
+    return {
+        challenge,
+        challengeToken: `${expiresAt}.${nonce}.${challenge}.${bytesToBase64Url(new Uint8Array(mac))}`
+    };
+}
+
+async function verifyPasskeyChallengeToken(token, { purpose, rpId, origin, config }) {
+    if (typeof token !== 'string' || !token) {
+        return { ok: false, message: '缺少通行密钥挑战令牌。' };
+    }
+    const parts = token.split('.');
+    if (parts.length !== 4) {
+        return { ok: false, message: '通行密钥挑战令牌格式无效。' };
+    }
+    const [expStr, nonce, challenge, macB64] = parts;
+    const expiresAt = Number(expStr);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!Number.isInteger(expiresAt) || expiresAt <= nowSec) {
+        return { ok: false, message: '通行密钥验证已超时，请重新点击验证。' };
+    }
+    if (!/^[0-9a-f]{24}$/.test(nonce) || !challenge || challenge.length < 32) {
+        return { ok: false, message: '通行密钥挑战参数异常。' };
+    }
+    if (!burnChallengeNonce(`pk_${nonce}`, expiresAt)) {
+        return { ok: false, message: '该通行密钥挑战已被使用，请重试。' };
+    }
+    const key = await getHmacKey(config, 'passkey-challenge');
+    const expectedMac = await crypto.subtle.sign(
+        'HMAC',
+        key,
+        encoder.encode(`passkey:${purpose}:${rpId}:${origin}:${expiresAt}:${nonce}:${challenge}`)
+    );
+    const expectedMacB64 = bytesToBase64Url(new Uint8Array(expectedMac));
+    const matches = constantTimeEqualBytes(encoder.encode(macB64), encoder.encode(expectedMacB64));
+    if (!matches) {
+        return { ok: false, message: '通行密钥挑战签名无效。' };
+    }
+    return { ok: true, challenge };
+}
+
 function buildSessionSetCookie(token, { isSecure, persistent }) {
     const attrs = [
         `${SESSION_COOKIE_NAME}=${token}`,
@@ -511,7 +602,7 @@ function buildClearSessionCookie(isSecure) {
     return attrs.join('; ');
 }
 
-export function withPrivateAccess(app, config) {
+export function withPrivateAccess(app, config, kv = null) {
     if (!config.privateMode) return app;
 
     const secured = new Hono();
@@ -551,17 +642,18 @@ export function withPrivateAccess(app, config) {
             const difficulty = ipRec.failCount >= 2 ? ELEVATED_POW_DIFFICULTY : BASE_POW_DIFFICULTY;
             const { expression, answer } = generateArithmeticQuestion();
             const svg = renderArithmeticCaptchaSvg(expression);
-            const issued = await issueSignedChallenge(config, {
-                clientIp,
-                answer,
-                difficulty
-            });
+            const [issued, storedPasskeys] = await Promise.all([
+                issueSignedChallenge(config, { clientIp, answer, difficulty }),
+                kv ? readPasskeyStore(kv).catch(() => []) : Promise.resolve([])
+            ]);
             return c.json({
                 ok: true,
                 svg,
                 challengeToken: issued.challengeToken,
                 powDifficulty: issued.powDifficulty,
-                turnstileSiteKey: config.turnstileSiteKey || ''
+                turnstileSiteKey: config.turnstileSiteKey || '',
+                passkeySupported: Boolean(kv),
+                hasPasskeys: Array.isArray(storedPasskeys) && storedPasskeys.length > 0
             });
         }
 
@@ -571,14 +663,121 @@ export function withPrivateAccess(app, config) {
                 || c.req.header('Sec-Fetch-Site') === 'cross-site') {
                 return c.text('拒绝跨站写入。', 403);
             }
-            const contentType = c.req.header('Content-Type')?.split(';')[0].trim().toLowerCase();
-            if (contentType !== 'application/json') return c.text('请使用 JSON 请求。', 415);
+            const isDeleteWithoutBody = c.req.method === 'DELETE' && c.req.path.startsWith('/auth/passkey/credentials/');
+            if (!isDeleteWithoutBody) {
+                const contentType = c.req.header('Content-Type')?.split(';')[0].trim().toLowerCase();
+                if (contentType !== 'application/json') return c.text('请使用 JSON 请求。', 415);
+            }
 
-            const maxBody = c.req.path === '/auth/login' ? LOGIN_MAX_BODY_BYTES : ADMIN_POST_MAX_BODY_BYTES;
+            const maxBody = c.req.path === '/auth/login'
+                ? LOGIN_MAX_BODY_BYTES
+                : (c.req.path.startsWith('/auth/passkey/') ? PASSKEY_MAX_BODY_BYTES : ADMIN_POST_MAX_BODY_BYTES);
             const declaredLength = Number(c.req.header('Content-Length') || 0);
             if (declaredLength > maxBody) {
                 return c.text('请求体超出安全大小上限。', 413);
             }
+        }
+
+        // Unauthenticated Passkey assertion challenge options (0 KV writes)
+        if (c.req.method === 'POST' && c.req.path === '/auth/passkey/login-options') {
+            const lockSec = getLockoutRemainingSeconds(clientIp);
+            if (lockSec > 0) {
+                c.header('Retry-After', String(lockSec));
+                return c.json({ ok: false, locked: true, message: '尝试次数过多，请稍后再试。' }, 429);
+            }
+            if (!consumeChallengeQuota(clientIp)) {
+                return c.json({ ok: false, message: '请求过于频繁，请稍后再试。' }, 429);
+            }
+            if (!kv) {
+                return c.json({ ok: false, message: '当前环境未绑定 KV 存储，无法使用通行密钥。' }, 503);
+            }
+            const creds = await readPasskeyStore(kv);
+            if (!creds.length) {
+                return c.json({ ok: false, hasPasskeys: false, message: '尚未绑定通行密钥，请先使用密码登录后在顶部导航栏「通行密钥」中绑定当前设备。' }, 404);
+            }
+            const { rpId, origin } = resolveRpIdAndOrigin(c.req.url);
+            const { challenge, challengeToken } = await issuePasskeyChallengeToken(config, {
+                purpose: 'login',
+                rpId,
+                origin
+            });
+            return c.json({
+                ok: true,
+                hasPasskeys: true,
+                challengeToken,
+                options: {
+                    challenge,
+                    rpId,
+                    timeout: 60000,
+                    userVerification: 'preferred',
+                    allowCredentials: creds.map(cr => ({
+                        type: 'public-key',
+                        id: cr.id,
+                        ...(Array.isArray(cr.transports) && cr.transports.length > 0 ? { transports: cr.transports } : {})
+                    }))
+                }
+            });
+        }
+
+        // Unauthenticated Passkey passwordless & CAPTCHA-free login (0 KV writes!)
+        if (c.req.method === 'POST' && c.req.path === '/auth/passkey/login') {
+            const lockSec = getLockoutRemainingSeconds(clientIp);
+            if (lockSec > 0) {
+                const mins = Math.max(1, Math.ceil(lockSec / 60));
+                c.header('Retry-After', String(lockSec));
+                return c.json({
+                    ok: false,
+                    locked: true,
+                    message: `验证失败次数过多，当前 IP 已临时锁定，请约 ${mins} 分钟后再试。`
+                }, 429);
+            }
+            if (!kv) {
+                return c.json({ ok: false, message: '当前环境未绑定 KV 存储。' }, 503);
+            }
+            let rawText;
+            try {
+                rawText = await c.req.text();
+            } catch {
+                return c.json({ ok: false, message: '请求读取失败。' }, 400);
+            }
+            if (encoder.encode(rawText).byteLength > PASSKEY_MAX_BODY_BYTES) {
+                return c.json({ ok: false, message: '请求体积超限。' }, 413);
+            }
+            let body;
+            try {
+                body = JSON.parse(rawText);
+            } catch {
+                return c.json({ ok: false, message: '请求格式无效。' }, 400);
+            }
+            const { rpId, origin } = resolveRpIdAndOrigin(c.req.url);
+            const tokenCheck = await verifyPasskeyChallengeToken(body?.challengeToken, {
+                purpose: 'login',
+                rpId,
+                origin,
+                config
+            });
+            if (!tokenCheck.ok) {
+                recordAuthFailure(clientIp);
+                return c.json({ ok: false, message: tokenCheck.message }, 400);
+            }
+            try {
+                await verifyPasskeyAssertion(kv, {
+                    payload: body?.credential,
+                    expectedChallenge: tokenCheck.challenge,
+                    expectedOrigin: origin,
+                    expectedRpId: rpId
+                });
+            } catch (err) {
+                recordAuthFailure(clientIp);
+                return c.json({ ok: false, message: err?.message || '通行密钥验证失败。' }, 401);
+            }
+
+            clearAuthFailures(clientIp);
+            const remember = body?.remember !== false;
+            const ttl = remember ? REMEMBER_MAX_AGE_SECONDS : TRANSIENT_SESSION_SECONDS;
+            const sessionToken = await signSessionToken(config, ttl);
+            c.header('Set-Cookie', buildSessionSetCookie(sessionToken, { isSecure, persistent: remember }));
+            return c.json({ ok: true });
         }
 
         if (c.req.method === 'POST' && c.req.path === '/auth/login') {
@@ -670,24 +869,141 @@ export function withPrivateAccess(app, config) {
             return c.json({ ok: true });
         }
 
-        const cookieAuthed = await verifySessionCookie(c.req.header('Cookie'), config);
-        if (cookieAuthed) {
-            return next();
+        let isFullAdminAuthed = await verifySessionCookie(c.req.header('Cookie'), config);
+
+        if (!isFullAdminAuthed) {
+            const authHeader = c.req.header('Authorization');
+            const apiTokenCandidate = extractApiTokenCandidate(c);
+            if (authHeader || apiTokenCandidate) {
+                const lockSec = getLockoutRemainingSeconds(clientIp);
+                if (lockSec > 0) {
+                    c.header('Retry-After', String(lockSec));
+                    return c.text('认证失败次数过多，当前 IP 已临时锁定，请稍后再试。', 429);
+                }
+                if (authHeader && /^Basic\s+/i.test(authHeader)) {
+                    const basicAuthed = await verifyBasicAuthHeader(authHeader, config);
+                    if (basicAuthed) {
+                        clearAuthFailures(clientIp);
+                        isFullAdminAuthed = true;
+                    } else {
+                        recordAuthFailure(clientIp);
+                    }
+                } else if (apiTokenCandidate) {
+                    const tokenAuthed = await verifyScopedApiToken(apiTokenCandidate, config);
+                    if (tokenAuthed) {
+                        clearAuthFailures(clientIp);
+                        // Scoped API_TOKEN is restricted to programmatic API & subscription conversion routes;
+                        // it never grants access to /auth/* Passkey management or HTML admin pages.
+                        if (!c.req.path.startsWith('/auth/') && !WORKSPACE_VIEW_PATHS.has(c.req.path)) {
+                            return next();
+                        }
+                        return c.text('API_TOKEN 仅限调用 API 与订阅生成接口，不可用于后台账号管理。', 403);
+                    }
+                    recordAuthFailure(clientIp);
+                } else if (authHeader) {
+                    recordAuthFailure(clientIp);
+                }
+            }
         }
 
-        const authHeader = c.req.header('Authorization');
-        if (authHeader) {
-            const lockSec = getLockoutRemainingSeconds(clientIp);
-            if (lockSec > 0) {
-                c.header('Retry-After', String(lockSec));
-                return c.text('认证失败次数过多，当前 IP 已临时锁定，请稍后再试。', 429);
+        if (isFullAdminAuthed) {
+            // Authenticated Passkey Registration & Management Endpoints
+            if (c.req.method === 'GET' && c.req.path === '/auth/passkey/credentials') {
+                if (!kv) {
+                    return c.json({ ok: true, available: false, items: [] });
+                }
+                const items = await listPasskeysSafe(kv);
+                return c.json({ ok: true, available: true, items });
             }
-            const basicAuthed = await verifyBasicAuthHeader(authHeader, config);
-            if (basicAuthed) {
-                clearAuthFailures(clientIp);
-                return next();
+
+            if (c.req.method === 'POST' && c.req.path === '/auth/passkey/register-options') {
+                if (!kv) {
+                    return c.json({ ok: false, message: '当前环境未绑定 KV 存储，无法注册通行密钥。' }, 503);
+                }
+                const existing = await readPasskeyStore(kv);
+                const { rpId, origin } = resolveRpIdAndOrigin(c.req.url);
+                const { challenge, challengeToken } = await issuePasskeyChallengeToken(config, {
+                    purpose: 'register',
+                    rpId,
+                    origin
+                });
+                return c.json({
+                    ok: true,
+                    challengeToken,
+                    options: {
+                        challenge,
+                        rp: { name: 'Xuker', id: rpId },
+                        user: {
+                            id: bytesToBase64Url(encoder.encode(`admin:${config.adminUsername}`)),
+                            name: config.adminUsername,
+                            displayName: `${config.adminUsername} (Xuker)`
+                        },
+                        pubKeyCredParams: [
+                            { type: 'public-key', alg: -7 },
+                            { type: 'public-key', alg: -8 },
+                            { type: 'public-key', alg: -257 }
+                        ],
+                        timeout: 60000,
+                        attestation: 'none',
+                        authenticatorSelection: {
+                            residentKey: 'preferred',
+                            userVerification: 'preferred'
+                        },
+                        excludeCredentials: existing.map(cr => ({
+                            type: 'public-key',
+                            id: cr.id,
+                            ...(Array.isArray(cr.transports) && cr.transports.length > 0 ? { transports: cr.transports } : {})
+                        }))
+                    }
+                });
             }
-            recordAuthFailure(clientIp);
+
+            if (c.req.method === 'POST' && c.req.path === '/auth/passkey/register') {
+                if (!kv) {
+                    return c.json({ ok: false, message: '当前环境未绑定 KV 存储。' }, 503);
+                }
+                let body;
+                try {
+                    body = await c.req.json();
+                } catch {
+                    return c.json({ ok: false, message: '请求格式无效。' }, 400);
+                }
+                const { rpId, origin } = resolveRpIdAndOrigin(c.req.url);
+                const tokenCheck = await verifyPasskeyChallengeToken(body?.challengeToken, {
+                    purpose: 'register',
+                    rpId,
+                    origin,
+                    config
+                });
+                if (!tokenCheck.ok) {
+                    return c.json({ ok: false, message: tokenCheck.message }, 400);
+                }
+                try {
+                    const saved = await verifyAndSavePasskeyRegistration(kv, {
+                        payload: body?.credential,
+                        expectedChallenge: tokenCheck.challenge,
+                        expectedOrigin: origin,
+                        expectedRpId: rpId
+                    });
+                    return c.json({ ok: true, ...saved });
+                } catch (err) {
+                    return c.json({ ok: false, message: err?.message || '绑定通行密钥失败。' }, 400);
+                }
+            }
+
+            if (c.req.method === 'DELETE' && c.req.path.startsWith('/auth/passkey/credentials/')) {
+                if (!kv) {
+                    return c.json({ ok: false, message: '当前环境未绑定 KV 存储。' }, 503);
+                }
+                const credId = decodeURIComponent(c.req.path.slice('/auth/passkey/credentials/'.length)).trim();
+                if (!credId) {
+                    return c.json({ ok: false, message: '缺少凭据 ID。' }, 400);
+                }
+                const result = await deletePasskeyById(kv, credId);
+                return c.json({ ok: true, ...result });
+            }
+
+            return next();
         }
 
         if (readOnly && WORKSPACE_VIEW_PATHS.has(c.req.path)) {
@@ -696,7 +1012,8 @@ export function withPrivateAccess(app, config) {
                 LoginPage({
                     lang,
                     defaultUsername: config.adminUsername,
-                    turnstileSiteKey: config.turnstileSiteKey || ''
+                    turnstileSiteKey: config.turnstileSiteKey || '',
+                    passkeySupported: Boolean(kv)
                 }),
                 401
             );

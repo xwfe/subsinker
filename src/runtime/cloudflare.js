@@ -8,6 +8,8 @@ export function createCloudflareRuntime(env) {
         adminUsername: env?.ADMIN_USERNAME,
         adminPassword: env?.ADMIN_PASSWORD
     };
+    const apiToken = env?.API_TOKEN || env?.XUKER_API_TOKEN;
+    if (typeof apiToken === 'string' && apiToken.trim()) config.apiToken = apiToken.trim();
     if (env?.TURNSTILE_SITE_KEY) config.turnstileSiteKey = env.TURNSTILE_SITE_KEY;
     if (env?.TURNSTILE_SECRET_KEY) config.turnstileSecretKey = env.TURNSTILE_SECRET_KEY;
 

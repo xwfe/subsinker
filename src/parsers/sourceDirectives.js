@@ -28,6 +28,8 @@ const RECOGNIZED_DIRECTIVE_KEYS = new Set([
     'redirect',
     'passthrough',
     'provider',
+    'expand-providers',
+    'expand_providers',
     'headers',
     'header',
     'dialer',
@@ -95,6 +97,7 @@ function normalizeDirectiveKey(rawKey) {
     if (k === 'naming' || k === 'template') return 'rename';
     if (k === 'filter') return 'include';
     if (k === 'provider') return 'passthrough';
+    if (k === 'expand-providers' || k === 'expand_providers') return 'expandProviders';
     if (k === 'header') return 'headers';
     if (k === 'dialer-proxy' || k === 'dialer_proxy' || k === 'relay' || k === 'detour') return 'dialer';
     if (k === 'dialer-copy' || k === 'dialer_copy' || k === 'relay-copy' || k === 'relay_copy') return 'dialerCopy';
@@ -174,6 +177,13 @@ export function parseDirectivesFromCommentText(commentText) {
                 found.passthrough = 'provider';
             } else if (norm === 'false' || norm === '0' || norm === 'off' || norm === 'none') {
                 found.passthrough = '';
+            }
+        } else if (key === 'expandProviders') {
+            const norm = hasExplicitVal ? val.trim().toLowerCase() : 'true';
+            if (norm === 'true' || norm === '1' || norm === 'yes' || norm === 'on') {
+                found.expandProviders = true;
+            } else if (norm === 'false' || norm === '0' || norm === 'no' || norm === 'off') {
+                found.expandProviders = false;
             }
         } else if (key === 'dialerCopy') {
             const norm = hasExplicitVal ? val.trim().toLowerCase() : 'true';
@@ -313,6 +323,7 @@ export function hasActiveDirectives(directives) {
         directives.dialerCopy ||
         directives.redirect === 'follow' ||
         directives.passthrough === 'provider' ||
+        directives.expandProviders === true ||
         (directives.headers && Object.keys(directives.headers).length > 0)
     );
 }
@@ -347,6 +358,7 @@ export function summarizeDirectivesSafe(directives) {
     }
     if (directives.redirect === 'follow') summary.redirect = 'follow';
     if (directives.passthrough === 'provider') summary.passthrough = 'provider';
+    if (directives.expandProviders === true) summary.expandProviders = true;
     if (directives.headers && Object.keys(directives.headers).length > 0) {
         summary.headerKeys = Object.keys(directives.headers);
     }
@@ -773,6 +785,7 @@ export function serializeDirectivesTokens(directives) {
     }
     if (directives.redirect === 'follow') parts.push('@redirect=follow');
     if (directives.passthrough === 'provider') parts.push('@passthrough=provider');
+    if (directives.expandProviders === true) parts.push('@expand-providers');
     if (directives.headers && typeof directives.headers === 'object') {
         const headerPairs = Object.entries(directives.headers)
             .filter(([k, v]) => k && v)

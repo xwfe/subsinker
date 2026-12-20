@@ -1,7 +1,8 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource hono/jsx */
+import yaml from 'js-yaml';
 import { APP_NAME, APP_SUBTITLE } from '../constants.js';
-import { PREDEFINED_RULE_SETS, UNIFIED_RULES } from '../config/index.js';
+import { CLASH_CONFIG, PREDEFINED_RULE_SETS, SING_BOX_CONFIG, SURGE_CONFIG, UNIFIED_RULES } from '../config/index.js';
 import { CustomRules } from './CustomRules.jsx';
 import { TextareaWithActions } from './TextareaWithActions.jsx';
 import { ValidatedTextarea } from './ValidatedTextarea.jsx';
@@ -152,9 +153,16 @@ export const Form = (props) => {
     configValidationError: t('configValidationError')
   };
 
+  const defaultBaseConfigs = {
+    singbox: JSON.stringify(SING_BOX_CONFIG, null, 2),
+    clash: yaml.dump(CLASH_CONFIG, { noRefs: true, lineWidth: -1 }).trim(),
+    surge: JSON.stringify(SURGE_CONFIG, null, 2)
+  };
+
   const scriptContent = `
     window.APP_TRANSLATIONS = ${JSON.stringify(translations)};
     window.PREDEFINED_RULE_SETS = ${JSON.stringify(PREDEFINED_RULE_SETS)};
+    window.DEFAULT_BASE_CONFIGS = ${JSON.stringify(defaultBaseConfigs)};
     window.APP_LANG = ${JSON.stringify(lang || 'zh-CN')};
     window.INITIAL_WORKSPACE = ${JSON.stringify(initialWorkspace || 'hub')};
     if (typeof __name === 'undefined') { var __name = function(fn) { return fn; }; }
@@ -798,6 +806,10 @@ export const Form = (props) => {
                           x-show="src.directives && src.directives.passthrough === 'provider'"
                           class="px-1.5 py-0.5 rounded text-[10px] bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200/60 dark:border-cyan-800/50"
                         >本机直连</span>
+                        <span
+                          x-show="src.directives && src.directives.expandProviders"
+                          class="px-1.5 py-0.5 rounded text-[10px] bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/50"
+                        >展开嵌套Provider</span>
                       </div>
 
                       <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
@@ -1201,6 +1213,11 @@ export const Form = (props) => {
                           <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="当机场开启 Cloudflare Bot Fight / 封禁 Worker 机房 IP 导致改 UA 仍 403 时，在「自定义」Clash 配置中生成带独立请求头的 proxy-providers 交由本机 Clash Party 直连拉取">
                             <input type="checkbox" x-model="sourcePolicyDraft.passthrough" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
                             <span>CF 封禁机房 IP 时交由本机 Clash 直连 (<code class="font-mono text-[11px]">@passthrough=provider</code>)</span>
+                          </label>
+
+                          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300" title="同域名嵌套 proxy-providers 默认自动单层展开；当上游订阅将节点托管在独立跨域名 CDN 的 proxy-providers 中时，勾选此项授权单层展开（自动剥离跨域名自定义敏感请求头）">
+                            <input type="checkbox" x-model="sourcePolicyDraft.expandProviders" class="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500" />
+                            <span>允许展开跨域名嵌套 Provider (<code class="font-mono text-[11px]">@expand-providers</code>)</span>
                           </label>
                         </div>
 
@@ -2017,10 +2034,21 @@ export const Form = (props) => {
                       preserveLabelSpace={false}
                     />
 
-                    <div class="flex justify-end gap-2 mt-3">
+                    <div class="flex flex-wrap justify-end gap-2 mt-3">
+                      <button
+                        id="base-config-diff-btn"
+                        type="button"
+                        x-show="configEditor && configEditor.trim().length > 0"
+                        x-on:click="openBaseConfigDiffPreview()"
+                        class="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 rounded-lg hover:border-primary-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors font-medium text-xs flex items-center gap-1.5"
+                        title="只读对比当前编辑底包与已保存/默认模板的行级差异"
+                      >
+                        <i class="fas fa-code-compare text-[11px]"></i>
+                        <span>对比差异</span>
+                      </button>
                       <button
                         type="button"
-                        x-on:click="saveBaseConfig()"
+                        x-on:click="requestSaveBaseConfig()"
                         x-bind:disabled="savingConfig"
                         class="px-3.5 py-1.5 bg-slate-900 dark:bg-primary-600 text-white rounded-lg hover:bg-slate-800 dark:hover:bg-primary-500 transition-colors font-medium text-xs disabled:opacity-60 flex items-center gap-1.5"
                       >
@@ -2930,7 +2958,16 @@ export const Form = (props) => {
                       <div class="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          x-on:click="restoreSnapshot(snap)"
+                          x-on:click="previewSnapshotDiff(snap)"
+                          class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:border-primary-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors flex items-center gap-1"
+                          title="只读预览当前工作区与该历史记录的差异"
+                        >
+                          <i class="fas fa-code-compare text-[10px]"></i>
+                          <span>对比</span>
+                        </button>
+                        <button
+                          type="button"
+                          x-on:click="requestRestoreSnapshot(snap)"
                           class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
                           x-bind:class="activeSnapshot?.id === snap.id ? 'bg-amber-600 hover:bg-amber-500 text-white' : 'bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500 text-white'"
                         >
@@ -2951,6 +2988,130 @@ export const Form = (props) => {
                 </div>
               </div>
             </template>
+          </div>
+        </div>
+      </div>
+
+      {/* Read-Only Diff Comparison Preview Modal (Protects Unsaved Base Config & Workspace Drafts) */}
+      <div
+        id="workspace-diff-modal"
+        x-cloak
+        x-show="diffModalOpen"
+        {...{ 'x-on:keydown.escape.window': 'closeDiffModal()' }}
+        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs"
+      >
+        <div
+          {...{ 'x-on:click.outside': 'closeDiffModal()' }}
+          class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[86vh] flex flex-col overflow-hidden text-left"
+        >
+          <div class="px-5 py-3.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-8 h-8 rounded-xl bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 border border-primary-200/70 dark:border-primary-800/60 flex items-center justify-center shrink-0">
+                <i class="fas fa-code-compare text-xs"></i>
+              </span>
+              <div class="min-w-0">
+                <h3 class="text-sm font-semibold text-slate-900 dark:text-white truncate" x-text="diffModalTitle || '只读差异对比预览'"></h3>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate" x-text="diffModalSubtitle"></p>
+              </div>
+            </div>
+            <button type="button" x-on:click="closeDiffModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 shrink-0">
+              <i class="fas fa-times text-sm"></i>
+            </button>
+          </div>
+
+          <div class="flex-1 overflow-y-auto thin-scroll p-5 space-y-4 text-xs">
+            <div
+              x-show="!diffInputSection?.hasChanges && !diffBaseConfigSection?.hasChanges && (!diffPolicyChanges || diffPolicyChanges.length === 0)"
+              class="py-8 text-center text-slate-500 dark:text-slate-400 space-y-1.5"
+            >
+              <i class="fas fa-circle-check text-emerald-500 text-lg"></i>
+              <p class="font-medium text-slate-700 dark:text-slate-200">两侧内容完全一致，无任何差异</p>
+            </div>
+
+            {/* Policy & Parameter Differences */}
+            <div x-show="diffPolicyChanges && diffPolicyChanges.length > 0" class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-slate-800 dark:text-slate-100">策略与参数变更</span>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/60" x-text="(diffPolicyChanges?.length || 0) + ' 项变更'"></span>
+              </div>
+              <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+                <template x-for="chg in (diffPolicyChanges || [])" x-bind:key="chg.label">
+                  <div class="px-3 py-2 bg-slate-50/60 dark:bg-slate-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                    <span class="font-medium text-slate-700 dark:text-slate-300 shrink-0" x-text="chg.label"></span>
+                    <div class="flex flex-wrap items-center gap-1.5 font-mono text-[11px] min-w-0">
+                      <span class="px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 line-through truncate max-w-[220px]" x-text="chg.before"></span>
+                      <i class="fas fa-arrow-right text-[10px] text-slate-400"></i>
+                      <span class="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold truncate max-w-[240px]" x-text="chg.after"></span>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            {/* Input Sources Line Diff */}
+            <div x-show="diffInputSection && diffInputSection.hasChanges" class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold text-slate-800 dark:text-slate-100" x-text="diffInputSection?.title || '输入源行级差异'"></span>
+                <div class="flex items-center gap-1.5 font-mono text-[11px]">
+                  <span class="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300" x-text="'+' + (diffInputSection?.addedCount || 0) + ' 新增'"></span>
+                  <span class="px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300" x-text="'-' + (diffInputSection?.removedCount || 0) + ' 移除'"></span>
+                </div>
+              </div>
+              <div class="max-h-72 overflow-auto thin-scroll rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-[#070b12] font-mono text-[11px]">
+                <template x-for="(row, rIdx) in (diffInputSection?.rows || [])" x-bind:key="rIdx">
+                  <div
+                    class="px-2.5 py-0.5 flex items-start gap-2 leading-relaxed"
+                    x-bind:class="row.type === 'add' ? 'bg-emerald-50/90 dark:bg-emerald-950/45 text-emerald-900 dark:text-emerald-200' : (row.type === 'del' ? 'bg-rose-50/90 dark:bg-rose-950/45 text-rose-900 dark:text-rose-200' : (row.type === 'skip' ? 'bg-slate-200/60 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 italic justify-center py-1' : 'text-slate-600 dark:text-slate-300'))"
+                  >
+                    <span x-show="row.type !== 'skip'" class="select-none w-4 shrink-0 font-bold text-center" x-text="row.type === 'add' ? '+' : (row.type === 'del' ? '-' : ' ')"></span>
+                    <span x-show="row.type !== 'skip'" class="select-none w-14 shrink-0 text-right opacity-55 tabular-nums" x-text="(row.oldLine || '·') + '/' + (row.newLine || '·')"></span>
+                    <span class="whitespace-pre-wrap break-all flex-1" x-text="row.text"></span>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            {/* Base Config Template Line Diff */}
+            <div x-show="diffBaseConfigSection && diffBaseConfigSection.hasChanges" class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold text-slate-800 dark:text-slate-100" x-text="diffBaseConfigSection?.title || '底包模板行级差异'"></span>
+                <div class="flex items-center gap-1.5 font-mono text-[11px]">
+                  <span class="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300" x-text="'+' + (diffBaseConfigSection?.addedCount || 0) + ' 新增'"></span>
+                  <span class="px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300" x-text="'-' + (diffBaseConfigSection?.removedCount || 0) + ' 移除'"></span>
+                </div>
+              </div>
+              <div class="max-h-72 overflow-auto thin-scroll rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-[#070b12] font-mono text-[11px]">
+                <template x-for="(row, bIdx) in (diffBaseConfigSection?.rows || [])" x-bind:key="bIdx">
+                  <div
+                    class="px-2.5 py-0.5 flex items-start gap-2 leading-relaxed"
+                    x-bind:class="row.type === 'add' ? 'bg-emerald-50/90 dark:bg-emerald-950/45 text-emerald-900 dark:text-emerald-200' : (row.type === 'del' ? 'bg-rose-50/90 dark:bg-rose-950/45 text-rose-900 dark:text-rose-200' : (row.type === 'skip' ? 'bg-slate-200/60 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 italic justify-center py-1' : 'text-slate-600 dark:text-slate-300'))"
+                  >
+                    <span x-show="row.type !== 'skip'" class="select-none w-4 shrink-0 font-bold text-center" x-text="row.type === 'add' ? '+' : (row.type === 'del' ? '-' : ' ')"></span>
+                    <span x-show="row.type !== 'skip'" class="select-none w-14 shrink-0 text-right opacity-55 tabular-nums" x-text="(row.oldLine || '·') + '/' + (row.newLine || '·')"></span>
+                    <span class="whitespace-pre-wrap break-all flex-1" x-text="row.text"></span>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+
+          <div class="px-5 py-3.5 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              x-on:click="closeDiffModal()"
+              class="px-3.5 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+            >
+              取消（保留当前草稿）
+            </button>
+            <button
+              type="button"
+              x-show="Boolean(diffModalConfirmLabel)"
+              x-on:click="confirmDiffApply()"
+              class="px-4 py-1.5 rounded-xl text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white shadow-xs transition-colors flex items-center gap-1.5"
+            >
+              <i class="fas fa-check text-[10px]"></i>
+              <span x-text="diffModalConfirmLabel"></span>
+            </button>
           </div>
         </div>
       </div>
