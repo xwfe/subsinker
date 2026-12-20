@@ -15,7 +15,8 @@ export function normalizeRuntime(runtime = {}) {
             adminPassword: runtime.config?.adminPassword || '',
             apiToken: typeof runtime.config?.apiToken === 'string' ? runtime.config.apiToken.trim() : '',
             turnstileSiteKey: runtime.config?.turnstileSiteKey || '',
-            turnstileSecretKey: runtime.config?.turnstileSecretKey || ''
+            turnstileSecretKey: runtime.config?.turnstileSecretKey || '',
+            turnstileStrict: runtime.config?.turnstileStrict === true
         }
     };
 }

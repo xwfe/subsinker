@@ -20,8 +20,10 @@ kv_namespaces = [
 PRIVATE_MODE = "true"
 ADMIN_USERNAME = "admin"
 # Secrets belong in .dev.vars (or `wrangler secret put`), never in this file:
-#   ADMIN_PASSWORD = "..."
-#   API_TOKEN      = "..."   # Optional scoped Bearer / X-API-Key token for CLI & AI agents (skills/subsinker/SKILL.md)
+#   ADMIN_PASSWORD       = "..."
+#   API_TOKEN            = "..."   # Optional scoped Bearer / X-API-Key token for CLI & AI agents (skills/subsinker/SKILL.md)
+#   TURNSTILE_SITE_KEY   = "..."   # Optional: replaces arithmetic SVG CAPTCHA with official Cloudflare Turnstile challenge
+#   TURNSTILE_SECRET_KEY = "..."   # Pair with TURNSTILE_SITE_KEY (optional TURNSTILE_STRICT = "true" disables offline fallback)
 
 [assets]
 directory = "./public"

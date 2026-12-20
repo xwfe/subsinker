@@ -18,7 +18,8 @@ export function createVercelRuntime(env = process.env) {
             adminPassword: env.ADMIN_PASSWORD,
             ...((env.API_TOKEN || env.SUBSINKER_API_TOKEN) ? { apiToken: String(env.API_TOKEN || env.SUBSINKER_API_TOKEN).trim() } : {}),
             ...(env.TURNSTILE_SITE_KEY ? { turnstileSiteKey: env.TURNSTILE_SITE_KEY } : {}),
-            ...(env.TURNSTILE_SECRET_KEY ? { turnstileSecretKey: env.TURNSTILE_SECRET_KEY } : {})
+            ...(env.TURNSTILE_SECRET_KEY ? { turnstileSecretKey: env.TURNSTILE_SECRET_KEY } : {}),
+            ...(env.TURNSTILE_STRICT === 'true' ? { turnstileStrict: true } : {})
         }
     };
 }

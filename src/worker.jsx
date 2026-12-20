@@ -7,7 +7,8 @@ let cachedEnvSignature = '';
 function getApp(env) {
     const hasKv = Boolean(env?.SUBSINKER_KV || env?.XUKER_KV || env?.SUBLINK_KV);
     const hasApiToken = Boolean(env?.API_TOKEN || env?.SUBSINKER_API_TOKEN || env?.XUKER_API_TOKEN);
-    const sig = `${env?.PRIVATE_MODE ?? ''}|${Boolean(env?.ADMIN_PASSWORD)}|${env?.ADMIN_USERNAME ?? ''}|${hasApiToken}|${hasKv}`;
+    const turnstileSig = `${env?.TURNSTILE_SITE_KEY ?? ''}|${Boolean(env?.TURNSTILE_SECRET_KEY)}|${env?.TURNSTILE_STRICT ?? ''}`;
+    const sig = `${env?.PRIVATE_MODE ?? ''}|${Boolean(env?.ADMIN_PASSWORD)}|${env?.ADMIN_USERNAME ?? ''}|${hasApiToken}|${turnstileSig}|${hasKv}`;
     if (!honoApp || cachedEnvSignature !== sig) {
         const runtime = createCloudflareRuntime(env);
         honoApp = createApp(runtime);

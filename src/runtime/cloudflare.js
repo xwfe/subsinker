@@ -12,6 +12,7 @@ export function createCloudflareRuntime(env) {
     if (typeof apiToken === 'string' && apiToken.trim()) config.apiToken = apiToken.trim();
     if (env?.TURNSTILE_SITE_KEY) config.turnstileSiteKey = env.TURNSTILE_SITE_KEY;
     if (env?.TURNSTILE_SECRET_KEY) config.turnstileSecretKey = env.TURNSTILE_SECRET_KEY;
+    if (env?.TURNSTILE_STRICT === 'true') config.turnstileStrict = true;
 
     return {
         kv: kvNamespace ? new CloudflareKVAdapter(kvNamespace) : null,

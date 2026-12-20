@@ -633,11 +633,9 @@ export function withPrivateAccess(app, config, kv = null) {
         const isSecure = reqUrl.protocol === 'https:';
         const clientIp = getClientIp(c);
 
-        // Stateless SVG arithmetic captcha + WebCrypto PoW challenge endpoint
-        if (c.req.method === 'GET' && c.req.path === '/auth/challenge') {
-            if (!consumeChallengeQuota(clientIp)) {
-                return c.json({ ok: false, message: '验证码请求过于频繁，请稍后再试。' }, 429);
-            }
+        const turnstileEnabled = Boolean(config.turnstileSiteKey && config.turnstileSecretKey);
+
+        const createChallengePayload = async () => {
             const ipRec = getIpRecord(clientIp);
             const difficulty = ipRec.failCount >= 2 ? ELEVATED_POW_DIFFICULTY : BASE_POW_DIFFICULTY;
             const { expression, answer } = generateArithmeticQuestion();
@@ -646,15 +644,25 @@ export function withPrivateAccess(app, config, kv = null) {
                 issueSignedChallenge(config, { clientIp, answer, difficulty }),
                 kv ? readPasskeyStore(kv).catch(() => []) : Promise.resolve([])
             ]);
-            return c.json({
+            return {
                 ok: true,
                 svg,
                 challengeToken: issued.challengeToken,
                 powDifficulty: issued.powDifficulty,
-                turnstileSiteKey: config.turnstileSiteKey || '',
+                turnstileSiteKey: turnstileEnabled ? config.turnstileSiteKey : '',
+                turnstileEnabled,
+                turnstileStrict: Boolean(config.turnstileStrict),
                 passkeySupported: Boolean(kv),
                 hasPasskeys: Array.isArray(storedPasskeys) && storedPasskeys.length > 0
-            });
+            };
+        };
+
+        // Stateless SVG arithmetic captcha + WebCrypto PoW challenge endpoint
+        if (c.req.method === 'GET' && c.req.path === '/auth/challenge') {
+            if (!consumeChallengeQuota(clientIp)) {
+                return c.json({ ok: false, message: '验证码请求过于频繁，请稍后再试。' }, 429);
+            }
+            return c.json(await createChallengePayload());
         }
 
         if (!readOnly) {
@@ -815,29 +823,48 @@ export function withPrivateAccess(app, config, kv = null) {
                 return c.json({ ok: false, message: '安全验证未通过。' }, 400);
             }
 
-            // Verify stateless HMAC SVG captcha + WebCrypto SHA-256 Proof-of-Work
-            const challengeCheck = await verifyLoginChallenge({
-                challengeToken: body?.challengeToken,
-                captchaAnswer: body?.captchaAnswer,
-                powNonce: body?.powNonce,
-                clientIp,
-                config
-            });
-            if (!challengeCheck.ok) {
-                recordAuthFailure(clientIp);
-                return c.json({ ok: false, message: challengeCheck.message }, 400);
-            }
-
-            // Optional Cloudflare Turnstile verification when configured
+            // Human challenge verification:
+            // 1. When Cloudflare Turnstile (TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY) is configured,
+            //    a valid Turnstile token directly replaces arithmetic SVG CAPTCHA + PoW!
+            // 2. Unless TURNSTILE_STRICT=true, emergency local fallback (useLocalFallback=true) still allows
+            //    single-use HMAC SVG CAPTCHA + SHA-256 PoW when challenges.cloudflare.com is unreachable.
             if (config.turnstileSecretKey) {
-                const turnstileOk = await verifyTurnstileToken(
-                    body?.turnstileToken,
+                const wantsLocalFallback = body?.useLocalFallback === true && !config.turnstileStrict;
+                if (wantsLocalFallback) {
+                    const fallbackCheck = await verifyLoginChallenge({
+                        challengeToken: body?.challengeToken,
+                        captchaAnswer: body?.captchaAnswer,
+                        powNonce: body?.powNonce,
+                        clientIp,
+                        config
+                    });
+                    if (!fallbackCheck.ok) {
+                        recordAuthFailure(clientIp);
+                        return c.json({ ok: false, message: fallbackCheck.message }, 400);
+                    }
+                } else {
+                    const turnstileOk = await verifyTurnstileToken(
+                        body?.turnstileToken,
+                        clientIp,
+                        config.turnstileSecretKey
+                    );
+                    if (!turnstileOk) {
+                        recordAuthFailure(clientIp);
+                        return c.json({ ok: false, message: 'Cloudflare Turnstile 人机挑战未通过，请重试。' }, 400);
+                    }
+                }
+            } else {
+                // Built-in stateless HMAC SVG captcha + WebCrypto SHA-256 Proof-of-Work
+                const challengeCheck = await verifyLoginChallenge({
+                    challengeToken: body?.challengeToken,
+                    captchaAnswer: body?.captchaAnswer,
+                    powNonce: body?.powNonce,
                     clientIp,
-                    config.turnstileSecretKey
-                );
-                if (!turnstileOk) {
+                    config
+                });
+                if (!challengeCheck.ok) {
                     recordAuthFailure(clientIp);
-                    return c.json({ ok: false, message: 'Turnstile 人机验证未通过，请重试。' }, 400);
+                    return c.json({ ok: false, message: challengeCheck.message }, 400);
                 }
             }
 
@@ -1008,12 +1035,15 @@ export function withPrivateAccess(app, config, kv = null) {
 
         if (readOnly && WORKSPACE_VIEW_PATHS.has(c.req.path)) {
             const lang = resolveLanguage(c.req.query('lang') || 'zh-CN');
+            const initialChallenge = await createChallengePayload();
             return c.html(
                 LoginPage({
                     lang,
                     defaultUsername: config.adminUsername,
-                    turnstileSiteKey: config.turnstileSiteKey || '',
-                    passkeySupported: Boolean(kv)
+                    turnstileSiteKey: turnstileEnabled ? config.turnstileSiteKey : '',
+                    turnstileStrict: Boolean(config.turnstileStrict),
+                    passkeySupported: Boolean(kv),
+                    initialChallenge
                 }),
                 401
             );

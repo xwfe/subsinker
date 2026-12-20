@@ -331,4 +331,102 @@ describe('Private deployment & multi-layer anti-attack verification', () => {
         const runtime = createCloudflareRuntime({ PRIVATE_MODE: 'true', ADMIN_USERNAME: 'owner', ADMIN_PASSWORD: password });
         expect(runtime.config).toEqual({ privateMode: true, adminUsername: 'owner', adminPassword: password });
     });
+
+    it('SSR-inlines the SVG captcha into LoginPage with zero external CDN blocking scripts', async () => {
+        const res = await createPrivateApp().request(`${origin}/`);
+        expect(res.status).toBe(401);
+        const html = await res.text();
+        // Initial SVG captcha is already rendered inside the first HTML response (zero XHR wait)
+        expect(html).toContain('aria-label="安全算术验证码"');
+        expect(html).not.toContain('subsinker-editor.js');
+        expect(html).not.toContain('subsinker-converter.js');
+        expect(html).not.toContain('js-yaml.min.js');
+    });
+
+    it('replaces arithmetic SVG captcha + PoW with Cloudflare Turnstile when configured, with optional emergency fallback', async () => {
+        const app = createPrivateApp({
+            turnstileSiteKey: '0x4AAAAAA_test_site_key',
+            turnstileSecretKey: '0x4AAAAAA_test_secret_key'
+        });
+
+        const pageRes = await app.request(`${origin}/`);
+        expect(pageRes.status).toBe(401);
+        const html = await pageRes.text();
+        expect(html).toContain('cf-turnstile');
+        expect(html).toContain('data-sitekey="0x4AAAAAA_test_site_key"');
+        expect(html).toContain('id="subsinker-local-captcha-wrap" class="hidden"');
+
+        const origFetch = globalThis.fetch;
+        try {
+            globalThis.fetch = async (url, init) => {
+                if (String(url).includes('/turnstile/v0/siteverify')) {
+                    const parsed = JSON.parse(init.body);
+                    return Response.json({
+                        success: parsed.response === 'valid-cf-turnstile-token'
+                    });
+                }
+                return origFetch(url, init);
+            };
+
+            // 1. Valid Cloudflare Turnstile token logs in WITHOUT arithmetic captchaAnswer or powNonce!
+            const cfLogin = await app.request(`${origin}/auth/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Origin: origin, 'CF-Connecting-IP': '198.51.100.88' },
+                body: JSON.stringify({
+                    username: 'admin',
+                    password,
+                    turnstileToken: 'valid-cf-turnstile-token',
+                    remember: true
+                })
+            });
+            expect(cfLogin.status).toBe(200);
+            expect(cfLogin.headers.get('set-cookie')).toContain('subsinker_session=');
+
+            // 2. Invalid Turnstile token is rejected
+            const badCf = await app.request(`${origin}/auth/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Origin: origin, 'CF-Connecting-IP': '198.51.100.89' },
+                body: JSON.stringify({
+                    username: 'admin',
+                    password,
+                    turnstileToken: 'invalid-token'
+                })
+            });
+            expect(badCf.status).toBe(400);
+
+            // 3. Break-glass local fallback works when turnstileStrict is false, and is blocked when turnstileStrict is true
+            const fallbackProof = await buildSolvedProof(password, { clientIp: '198.51.100.90' });
+            const fallbackOk = await app.request(`${origin}/auth/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Origin: origin, 'CF-Connecting-IP': '198.51.100.90' },
+                body: JSON.stringify({
+                    username: 'admin',
+                    password,
+                    useLocalFallback: true,
+                    ...fallbackProof
+                })
+            });
+            expect(fallbackOk.status).toBe(200);
+
+            const strictApp = createPrivateApp({
+                turnstileSiteKey: '0x4AAAAAA_test_site_key',
+                turnstileSecretKey: '0x4AAAAAA_test_secret_key',
+                turnstileStrict: true
+            });
+            const strictProof = await buildSolvedProof(password, { clientIp: '198.51.100.91' });
+            const strictBlocked = await strictApp.request(`${origin}/auth/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Origin: origin, 'CF-Connecting-IP': '198.51.100.91' },
+                body: JSON.stringify({
+                    username: 'admin',
+                    password,
+                    useLocalFallback: true,
+                    ...strictProof
+                })
+            });
+            expect(strictBlocked.status).toBe(400);
+        } finally {
+            globalThis.fetch = origFetch;
+        }
+    });
 });
