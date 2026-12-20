@@ -55,9 +55,9 @@ export const LoginPage = ({
             emptyCaptcha: 'Please enter the arithmetic verification result.',
             loginFailed: 'Verification or password incorrect.',
             networkFailed: 'Unable to reach server. Click captcha to retry.',
-            forgotSummary: 'Forgot your admin password?',
+            forgotSummary: 'Forgot or rotating your admin password?',
             forgotLocal: '1. Check local .dev.vars in your repository:',
-            forgotReset: '2. Or set a new password directly on Cloudflare Workers:',
+            forgotReset: '2. Rotate & sync both local .dev.vars and Cloudflare Worker together:',
             toggleTheme: 'Toggle dark mode'
         }
         : {
@@ -93,9 +93,9 @@ export const LoginPage = ({
             emptyCaptcha: '请填写图形算术验证码结果。',
             loginFailed: '验证码或密码不正确，请核对后重试。',
             networkFailed: '网络请求超时，请点击验证码图片重试。',
-            forgotSummary: '忘记之前的管理员密码？',
+            forgotSummary: '忘记或需要更换管理员密码？',
             forgotLocal: '1. 查看本机仓库根目录下的 .dev.vars 文件：',
-            forgotReset: '2. 或直接在终端重置 Cloudflare 线上密码：',
+            forgotReset: '2. 一键同时更新本地 .dev.vars 与线上 Cloudflare 密码：',
             toggleTheme: '切换明暗主题'
         };
 
@@ -706,7 +706,7 @@ export const LoginPage = ({
                                 <div>{copy.forgotLocal}</div>
                                 <code class="ss-code">cat .dev.vars</code>
                                 <div>{copy.forgotReset}</div>
-                                <code class="ss-code">npx wrangler secret put ADMIN_PASSWORD --config wrangler.private.toml --name sub</code>
+                                <code class="ss-code">npm run set-password</code>
                             </div>
                         </details>
                     </div>

@@ -6,6 +6,7 @@ import { ShortLinkService } from '../src/services/shortLinkService.js';
 import { ConfigStorageService } from '../src/services/configStorageService.js';
 import { createCloudflareRuntime } from '../src/runtime/cloudflare.js';
 import { buildNodePreview } from '../src/services/nodePreviewService.js';
+import { upsertAdminPasswordInDevVars } from '../scripts/set-admin-password.mjs';
 
 describe('Workbench layout hierarchy, persistent preview in primary card & Alpine v3 expression safety', () => {
     it('places #node-preview-panel at the bottom of #primary-workbench-card, contains zero Alpine v3 x-for destructuring or nested template x-cloak, and keeps a single bottom submit', async () => {
@@ -86,14 +87,33 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
             expect(block).not.toContain('x-cloak');
         }
 
-        // 4. clashMode = 'custom' ("自定义") + single submit button + 18-line editor
-        expect(html).toContain('<option value="custom">');
-        expect(html).toContain("clashMode = 'custom'");
+        // 4. 纯净节点池 (inline) ordered FIRST before 自定义 (custom) + single submit button + 18-line editor
+        const inlineOptIdx = html.indexOf('<option value="inline">');
+        const customOptIdx = html.indexOf('<option value="custom">');
+        expect(inlineOptIdx).toBeGreaterThan(-1);
+        expect(customOptIdx).toBeGreaterThan(inlineOptIdx);
+
+        const inlineBtnIdx = html.indexOf('<span>纯净节点池</span>', modeSelectIdx);
+        const customBtnIdx = html.indexOf('<span>自定义</span>', modeSelectIdx);
+        expect(inlineBtnIdx).toBeGreaterThan(modeSelectIdx);
+        expect(customBtnIdx).toBeGreaterThan(inlineBtnIdx);
+
         expect(html).not.toContain('标准多端');
         const submitButtons = html.match(/type="submit"/g) || [];
         expect(submitButtons).toHaveLength(1);
         expect(html).toContain('rows="18"');
         expect(html).toContain('h-[402px] min-h-[402px]');
+
+        // Verify formData() defaults clashMode to 'inline' and upsertAdminPasswordInDevVars syncs .dev.vars cleanly
+        const fakeWin = { APP_TRANSLATIONS: {}, PREDEFINED_RULE_SETS: {} };
+        const mk = new Function('window', '(' + formLogicFn.toString() + ')(); return window.formData();');
+        expect(mk(fakeWin).clashMode).toBe('inline');
+
+        const updatedDevVars = upsertAdminPasswordInDevVars(
+            '# local secrets\nADMIN_PASSWORD="old-pass"\nAPI_TOKEN="tok-123"\n',
+            'new-pass-456'
+        );
+        expect(updatedDevVars).toBe('# local secrets\nADMIN_PASSWORD="new-pass-456"\nAPI_TOKEN="tok-123"\n');
     });
 
     it('expands/collapses 节点清单 and source details, and keeps result panels persistently open across edits until explicitly collapsed', async () => {

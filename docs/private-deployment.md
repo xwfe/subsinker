@@ -68,11 +68,17 @@ npm run deploy:private
 - **跨站写入拦截、请求体限流与 SSRF 防护**：浏览器 Cookie 会话下的所有 `POST` / `DELETE` 写接口强制校验同源 `Origin` / `Sec-Fetch-Site` 与 `application/json`，限制请求体体积上限；远程订阅（及单层嵌套 `proxy-providers`）抓取统一拦截本机回环、私有局域网段、链路本地地址与 URL 内嵌账号密码，跨域名子订阅自动剥离自定义 `@headers` 防止凭据泄漏。
 - **客户端只读短链、一链通自适应与防探测轮换**：`/a/:code`（按客户端 `User-Agent` 自适应输出 Clash / Sing-Box / Surge / Loon / Quantumult X / Surfboard / Xray）与 `/c/:code`、`/k/:code`（Clash Legacy）、`/b/:code`、`/s/:code`、`/l/:code`（Loon）、`/q/:code`（Quantumult X）、`/f/:code`（Surfboard）、`/x/:code`（强制 24–128 位随机字符）供客户端免登录只读拉取，服务端内部直出配置并返回 `Cache-Control: no-store`，绝不暴露上游订阅 URL。开启 `client_only=true` 后，普通浏览器（`Mozilla/5.0`）及 Telegram / 微信 / Slack / Discord 等链接预览爬虫访问短链将直接收到静默 `404 Not Found`；一旦怀疑短链泄露，可在面板点击**「轮换短码」**物理删除旧短码与 SHA-256 反向索引，旧链接即刻永久失效。
 
-## 忘记或轮换管理员密码
+## 忘记或轮换管理员密码（本地 `.dev.vars` 与线上双端同步）
 
-- **查看本机已保存的部署密码**：在仓库根目录执行 `cat .dev.vars` 即可查看 `ADMIN_PASSWORD`。
-- **重置线上 Cloudflare Workers 管理员密码**：
+> 注意：直接执行 `npx wrangler secret put ADMIN_PASSWORD` **只会单向修改 Cloudflare 云端密钥，不会回写本地 `.dev.vars`**（会导致本地调试或冒烟脚本仍读到旧密码）。请优先使用内置同步脚本：
+
+- **一键同时更新本地 `.dev.vars`（`0600`）与线上 Cloudflare Worker 密码（支持自定义输入或直接回车自动生成高强度随机密码）**：
   ```bash
-  npx wrangler secret put ADMIN_PASSWORD --config wrangler.private.toml --name sub
+  npm run set-password
   ```
-  输入新密码回车后立即生效，所有旧的浏览器 `HttpOnly` 登录会话自动吊销失效（无需手动清理 KV）。
+  执行后线上立即生效，所有旧的浏览器 `HttpOnly` 登录会话自动吊销失效，同时本地 `.dev.vars` 保持完全一致。
+- **若刚通过 `wrangler secret put` 单独修改过线上密码，仅需将新密码补写回本地 `.dev.vars`**：
+  ```bash
+  npm run set-password -- --local-only
+  ```
+- **查看本机已保存的部署密码**：在仓库根目录执行 `cat .dev.vars` 即可查看 `ADMIN_PASSWORD`。

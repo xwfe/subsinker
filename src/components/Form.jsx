@@ -477,28 +477,16 @@ export const Form = (props) => {
             </div>
           </TextareaWithActions>
 
-          {/* Mode Selector Bar (`clashMode = 'custom'` vs `'inline'`) */}
+          {/* Mode Selector Bar (`clashMode = 'inline'` default first vs `'custom'`) */}
           <div class="mt-3.5 pt-3.5 border-t border-slate-200/70 dark:border-slate-800/80 space-y-2.5">
             <div class="flex flex-col sm:flex-row sm:items-center gap-2.5 min-w-0">
               <label for="clash-mode" class="sr-only">订阅聚合模式</label>
               <select id="clash-mode" x-model="clashMode" class="sr-only" aria-label="Clash 配置模式">
-                <option value="custom">自定义（4 端通用与分流定制）</option>
                 <option value="inline">纯净节点池（覆写适用）</option>
+                <option value="custom">自定义（4 端通用与分流定制）</option>
               </select>
 
               <div class="inline-flex bg-slate-100 dark:bg-slate-800/90 rounded-xl p-1 border border-slate-200/70 dark:border-slate-700/70 shrink-0 self-start">
-                <button
-                  type="button"
-                  x-on:click="clashMode = 'custom'"
-                  x-bind:class="clashMode === 'custom'
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs font-semibold'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-medium'"
-                  class="px-3 py-1.5 rounded-lg text-xs transition-all flex items-center gap-1.5"
-                  title="生成 Clash、Sing-Box、Surge 与 Xray 4 端通用订阅，按需套用下方过滤与分流配置"
-                >
-                  <span>{isEn ? 'Custom' : '自定义'}</span>
-                  <span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-300">4 端</span>
-                </button>
                 <button
                   type="button"
                   x-on:click="clashMode = 'inline'"
@@ -511,11 +499,23 @@ export const Form = (props) => {
                   <span>纯净节点池</span>
                   <span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300">覆写适用</span>
                 </button>
+                <button
+                  type="button"
+                  x-on:click="clashMode = 'custom'"
+                  x-bind:class="clashMode === 'custom'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs font-semibold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-medium'"
+                  class="px-3 py-1.5 rounded-lg text-xs transition-all flex items-center gap-1.5"
+                  title="生成 Clash、Sing-Box、Surge 与 Xray 4 端通用订阅，按需套用下方过滤与分流配置"
+                >
+                  <span>{isEn ? 'Custom' : '自定义'}</span>
+                  <span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-primary-50 dark:bg-primary-950/60 text-primary-600 dark:text-primary-300">4 端</span>
+                </button>
               </div>
 
               <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                <span x-show="clashMode === 'custom'">输出 Clash / Sing-Box / Surge / Xray 四端订阅；启用下方配置即自动套用，未修改则按最优默认规则生成。</span>
-                <span x-cloak x-show="clashMode === 'inline'">纯净展开全部节点并保持原名溯源，剥离上游污染，分流与网络参数交由本地覆写脚本接管。</span>
+                <span x-show="clashMode === 'inline'">纯净展开全部节点并保持原名溯源，剥离上游污染，分流与网络参数交由本地覆写脚本接管。</span>
+                <span x-cloak x-show="clashMode === 'custom'">输出 Clash / Sing-Box / Surge / Xray 四端订阅；启用下方配置即自动套用，未修改则按最优默认规则生成。</span>
               </p>
             </div>
 

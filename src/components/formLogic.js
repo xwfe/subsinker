@@ -2075,7 +2075,7 @@ export const formLogicFn = (t) => {
 
         return {
             input: '',
-            clashMode: 'custom',
+            clashMode: 'inline',
             dedupeNodes: true,
             filterInfoNodes: true,
             excludeNodes: '',
@@ -2227,8 +2227,8 @@ export const formLogicFn = (t) => {
                 }
 
                 this.input = localStorage.getItem('inputTextarea') || '';
-                const savedMode = localStorage.getItem('clashMode') || 'custom';
-                this.clashMode = (savedMode === 'inline' || savedMode === 'smart') ? 'inline' : 'custom';
+                const savedMode = localStorage.getItem('subsinkerClashMode') || 'inline';
+                this.clashMode = (savedMode === 'custom' || savedMode === 'standard') ? 'custom' : 'inline';
                 this.dedupeNodes = localStorage.getItem('subsinkerDedupeNodes') !== 'false';
                 this.filterInfoNodes = localStorage.getItem('subsinkerFilterInfoNodes') !== 'false';
                 this.excludeNodes = localStorage.getItem('subsinkerExcludeNodes') || '';
@@ -2334,7 +2334,7 @@ export const formLogicFn = (t) => {
                 });
                 this.$watch('showAdvanced', val => localStorage.setItem('advancedToggle', val));
                 this.$watch('clashMode', val => {
-                    localStorage.setItem('clashMode', val);
+                    localStorage.setItem('subsinkerClashMode', val);
                     this.validationMessage = '';
                     this.nodeSourceCache = {};
                     this.markSnapshotDirty();
@@ -4354,7 +4354,7 @@ export const formLogicFn = (t) => {
                     this.generatedLinks ||
                     this.previewData ||
                     this.activeSnapshot ||
-                    (this.clashMode !== 'custom' && this.clashMode !== 'standard') ||
+                    (this.clashMode === 'custom' || this.clashMode === 'standard') ||
                     !this.dedupeNodes ||
                     !this.filterInfoNodes ||
                     (this.excludeNodes && this.excludeNodes.trim()) ||
@@ -4384,7 +4384,7 @@ export const formLogicFn = (t) => {
                 }
                 this._restoringSnapshot = true;
                 this.input = '';
-                this.clashMode = 'custom';
+                this.clashMode = 'inline';
                 this.dedupeNodes = true;
                 this.filterInfoNodes = true;
                 this.excludeNodes = '';
@@ -4442,6 +4442,7 @@ export const formLogicFn = (t) => {
                 if (typeof localStorage !== 'undefined' && localStorage.removeItem) {
                     [
                         'inputTextarea',
+                        'subsinkerClashMode',
                         'clashMode',
                         'subsinkerDedupeNodes',
                         'subsinkerFilterInfoNodes',
@@ -5018,7 +5019,7 @@ export const formLogicFn = (t) => {
 
                 if (typeof localStorage !== 'undefined' && localStorage.setItem) {
                     localStorage.setItem('inputTextarea', this.input);
-                    localStorage.setItem('clashMode', this.clashMode);
+                    localStorage.setItem('subsinkerClashMode', this.clashMode);
                     localStorage.setItem('subsinkerDedupeNodes', this.dedupeNodes);
                     localStorage.setItem('subsinkerFilterInfoNodes', this.filterInfoNodes);
                     localStorage.setItem('subsinkerExcludeNodes', this.excludeNodes);
