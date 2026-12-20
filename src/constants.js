@@ -1,12 +1,12 @@
 // Application constants
-export const APP_NAME = 'Xuker';
+export const APP_NAME = 'Subsinker';
 export const APP_VERSION = '1.0.0';
-export const GITHUB_REPO = ['https:', '', 'github.com', 'xwfe', 'xuker'].join('/');
-export const GITHUB_API_RELEASES = ['https:', '', 'api.github.com', 'repos', 'xwfe', 'xuker', 'releases', 'latest'].join('/');
+export const GITHUB_REPO = ['https:', '', 'github.com', 'xwfe', 'subsinker'].join('/');
+export const GITHUB_API_RELEASES = ['https:', '', 'api.github.com', 'repos', 'xwfe', 'subsinker', 'releases', 'latest'].join('/');
 export const DOCS_URL = `${GITHUB_REPO}#readme`;
 
 // SEO and metadata
-export const APP_KEYWORDS = 'xuker, clash, mihomo, singbox, surge, xray, subscription, aggregator, converter';
+export const APP_KEYWORDS = 'subsinker, clash, mihomo, singbox, surge, xray, subscription, aggregator, converter';
 
 // Subtitles for different languages
 export const APP_SUBTITLE = {

@@ -80,7 +80,7 @@ describe('Batch 1 enhancements: Protocol Fidelity, @replace/@rename/$DupIndex & 
 
     it('round-trips VLESS + XHTTP (SplitHTTP) extra JSON and ECH options between URI and Mihomo YAML while protecting Sing-Box/Legacy', async () => {
         const extraPayload = {
-            headers: { 'X-Custom': 'xuker' },
+            headers: { 'X-Custom': 'subsinker' },
             noGRPCHeader: true,
             xPaddingBytes: '100-1000',
             scMaxEachPostBytes: 1000000,
@@ -138,7 +138,7 @@ describe('Batch 1 enhancements: Protocol Fidelity, @replace/@rename/$DupIndex & 
             path: '/xhttp-api',
             host: 'cdn-edge-node',
             mode: 'packet-up',
-            headers: { 'X-Custom': 'xuker' },
+            headers: { 'X-Custom': 'subsinker' },
             'no-grpc-header': true,
             'x-padding-bytes': '100-1000',
             'sc-max-each-post-bytes': 1000000,

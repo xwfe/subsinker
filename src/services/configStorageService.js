@@ -3,7 +3,7 @@ import { generateWebPath } from '../utils.js';
 import { stripCommentsPreservingLines, stripJsoncComments } from '../utils/commentProcessor.js';
 import { InvalidPayloadError, MissingDependencyError } from './errors.js';
 
-const CONFIG_HASH_INDEX_PREFIX = 'xuker:config:idx:';
+const CONFIG_HASH_INDEX_PREFIX = 'subsinker:config:idx:';
 const encoder = new TextEncoder();
 
 async function computeConfigDigest(type, normalizedJson) {

@@ -114,14 +114,14 @@ describe('Extreme comment/whitespace compaction & comment-insensitive change det
                 history: { pushState: vi.fn(), replaceState: vi.fn() },
                 addEventListener: vi.fn(),
                 dispatchEvent: vi.fn(),
-                XukerEditor: {
+                SubsinkerEditor: {
                     has: () => true,
                     jumpToLine: vi.fn(),
                     setConfigType: vi.fn(),
                     setMode: vi.fn(),
                     refreshAllMeasures: vi.fn()
                 },
-                XukerConverter: {
+                SubsinkerConverter: {
                     convert: vi.fn(async (txt) => ({
                         ok: true,
                         detectedFormat: 'URI',
@@ -277,10 +277,10 @@ describe('Extreme comment/whitespace compaction & comment-insensitive change det
             // Offline converter watcher also ignores pure comment edits
             vm.converterInput = node1;
             await vm.runOfflineConvert();
-            const convertCallsBefore = globalThis.window.XukerConverter.convert.mock.calls.length;
+            const convertCallsBefore = globalThis.window.SubsinkerConverter.convert.mock.calls.length;
             vm.converterInput = `# 离线转换备注\n${node1} // 行尾说明`;
             watchers.get('converterInput')(vm.converterInput);
-            expect(globalThis.window.XukerConverter.convert.mock.calls.length).toBe(convertCallsBefore);
+            expect(globalThis.window.SubsinkerConverter.convert.mock.calls.length).toBe(convertCallsBefore);
         } finally {
             globalThis.window = prevWindow;
             globalThis.localStorage = prevLocalStorage;

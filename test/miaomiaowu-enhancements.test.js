@@ -332,7 +332,7 @@ describe('Miaomiaowu / MiaomiaowuX inspired enhancements', () => {
         const surgeText = await surgeRes.text();
         expect(surgeText).toContain(`🇺🇸 美国原生家宽 = socks5, ${resiHost}, 1080, user1, pass1`);
         expect(surgeText).toContain(`🇺🇸 美国原生家宽 [链式] = socks5, ${resiHost}, 1080, user1, pass1, udp-relay=true, underlying-proxy=🇭🇰 香港专线 01`);
-        expect(surgeText).toContain('# Xuker 客户端兼容保护：已自动跳过 1 个 Surge 不支持的协议节点');
+        expect(surgeText).toContain('# Subsinker 客户端兼容保护：已自动跳过 1 个 Surge 不支持的协议节点');
 
         // 4. Surge safety when @dialer points to a VLESS node (unsupported in Surge):
         // Chained SOCKS5 node is also safely commented out instead of referencing a missing underlying-proxy!

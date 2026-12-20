@@ -24,9 +24,9 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with:
-          name: Xuker ${{ steps.version.outputs.VERSION }}
+          name: Subsinker ${{ steps.version.outputs.VERSION }}
           body: |
-            ## Xuker ${{ steps.version.outputs.VERSION }}
+            ## Subsinker ${{ steps.version.outputs.VERSION }}
 
             ### 快速部署与启动
             ```bash

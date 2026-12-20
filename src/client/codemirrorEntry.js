@@ -79,8 +79,8 @@ function findInlineCommentBoundaryOnFragment(rest) {
     return -1;
 }
 
-const xukerMixedLanguage = StreamLanguage.define({
-    name: 'xuker-mixed',
+const subsinkerMixedLanguage = StreamLanguage.define({
+    name: 'subsinker-mixed',
     startState: createBlockScannerState,
     copyState: (s) => ({ ...s }),
     languageData: {
@@ -278,8 +278,8 @@ const xukerMixedLanguage = StreamLanguage.define({
     }
 });
 
-const xukerExcludeLanguage = StreamLanguage.define({
-    name: 'xuker-exclude',
+const subsinkerExcludeLanguage = StreamLanguage.define({
+    name: 'subsinker-exclude',
     startState: () => ({ inBlockComment: false, hasActiveCode: false, isExactLine: false }),
     copyState: (s) => ({ ...s }),
     languageData: {
@@ -346,8 +346,8 @@ const xukerExcludeLanguage = StreamLanguage.define({
     }
 });
 
-const xukerJsoncLanguage = StreamLanguage.define({
-    name: 'xuker-jsonc',
+const subsinkerJsoncLanguage = StreamLanguage.define({
+    name: 'subsinker-jsonc',
     startState: () => ({ inBlockComment: false }),
     copyState: (s) => ({ ...s }),
     languageData: {
@@ -404,8 +404,8 @@ const xukerJsoncLanguage = StreamLanguage.define({
     }
 });
 
-const xukerSurgeOrYamlLanguage = StreamLanguage.define({
-    name: 'xuker-surge-yaml',
+const subsinkerSurgeOrYamlLanguage = StreamLanguage.define({
+    name: 'subsinker-surge-yaml',
     startState: () => ({ inBlockComment: false, hasActiveCode: false }),
     copyState: (s) => ({ ...s }),
     languageData: {
@@ -475,7 +475,7 @@ const xukerSurgeOrYamlLanguage = StreamLanguage.define({
 });
 
 // Code folding for multi-line /* ... */ archives, JSON/YAML { ... } / [ ... ] blocks, and INI [Section] blocks
-const xukerFoldExtension = foldService.of((state, lineStart, lineEnd) => {
+const subsinkerFoldExtension = foldService.of((state, lineStart, lineEnd) => {
     const line = state.doc.lineAt(lineStart);
     const text = line.text;
     const trimmed = text.trim();
@@ -653,15 +653,15 @@ function buildThemeExtension(isDark) {
 }
 
 function resolveLanguageExtension(mode, configType = '') {
-    if (mode === 'exclude') return xukerExcludeLanguage;
-    if (mode === 'jsonc') return xukerJsoncLanguage;
-    if (mode === 'yaml') return [xukerSurgeOrYamlLanguage, yamlLang().support];
+    if (mode === 'exclude') return subsinkerExcludeLanguage;
+    if (mode === 'jsonc') return subsinkerJsoncLanguage;
+    if (mode === 'yaml') return [subsinkerSurgeOrYamlLanguage, yamlLang().support];
     if (mode === 'config') {
-        if (configType === 'singbox') return xukerJsoncLanguage;
-        if (configType === 'clash') return xukerSurgeOrYamlLanguage;
-        return xukerSurgeOrYamlLanguage;
+        if (configType === 'singbox') return subsinkerJsoncLanguage;
+        if (configType === 'clash') return subsinkerSurgeOrYamlLanguage;
+        return subsinkerSurgeOrYamlLanguage;
     }
-    return xukerMixedLanguage;
+    return subsinkerMixedLanguage;
 }
 
 function resolveDefaultLinePrefix(mode, configType = '') {
@@ -827,7 +827,7 @@ function mountEditorContainer(container) {
     const textarea = document.getElementById(targetId);
     if (!textarea) return;
 
-    const mode = container.getAttribute('data-xuker-cm') || 'mixed';
+    const mode = container.getAttribute('data-subsinker-cm') || 'mixed';
     const initialConfigType = container.getAttribute('data-cm-config-type') || 'singbox';
     const isReadonly = container.getAttribute('data-cm-readonly') === 'true' || textarea.hasAttribute('readonly');
     const placeholderText = textarea.getAttribute('placeholder') || '';
@@ -870,7 +870,7 @@ function mountEditorContainer(container) {
             highlightSpecialChars(),
             history(),
             foldGutter({ openText: '▾', closedText: '▸' }),
-            xukerFoldExtension,
+            subsinkerFoldExtension,
             drawSelection(),
             dropCursor(),
             EditorState.allowMultipleSelections.of(true),
@@ -934,7 +934,7 @@ function mountEditorContainer(container) {
     };
 
     // Observe external Alpine x-model updates via polling-free event + microtask check
-    textarea.addEventListener('xuker:sync', (e) => {
+    textarea.addEventListener('subsinker:sync', (e) => {
         syncExternalValue(Boolean(e?.detail?.addToHistory));
     });
 
@@ -976,7 +976,7 @@ function mountEditorContainer(container) {
 
 function mountAllEditors() {
     if (typeof document === 'undefined') return;
-    const nodes = document.querySelectorAll('[data-xuker-cm]');
+    const nodes = document.querySelectorAll('[data-subsinker-cm]');
     nodes.forEach(mountEditorContainer);
 }
 
@@ -989,7 +989,7 @@ function refreshAllThemes() {
     }
 }
 
-const XukerEditor = {
+const SubsinkerEditor = {
     mountAll: mountAllEditors,
 
     has(id) {
@@ -1075,16 +1075,16 @@ const XukerEditor = {
 };
 
 export {
-    xukerMixedLanguage,
-    xukerExcludeLanguage,
-    xukerJsoncLanguage,
-    xukerSurgeOrYamlLanguage,
-    xukerFoldExtension,
-    XukerEditor
+    subsinkerMixedLanguage,
+    subsinkerExcludeLanguage,
+    subsinkerJsoncLanguage,
+    subsinkerSurgeOrYamlLanguage,
+    subsinkerFoldExtension,
+    SubsinkerEditor
 };
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    window.XukerEditor = XukerEditor;
+    window.SubsinkerEditor = SubsinkerEditor;
 
     const boot = () => {
         mountAllEditors();

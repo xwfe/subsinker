@@ -50,7 +50,7 @@ export const TextareaWithActions = (props) => {
     .join(' ');
 
   const cmShellClass = [
-    'xuker-cm-shell relative rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-[#0b101b] focus-within:bg-white dark:focus-within:bg-[#0d1320] focus-within:ring-2 focus-within:ring-primary-500/25 focus-within:border-primary-500 transition-all duration-150 resize-y overflow-hidden',
+    'subsinker-cm-shell relative rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-[#0b101b] focus-within:bg-white dark:focus-within:bg-[#0d1320] focus-within:ring-2 focus-within:ring-primary-500/25 focus-within:border-primary-500 transition-all duration-150 resize-y overflow-hidden',
     textareaClass
   ]
     .filter(Boolean)
@@ -116,7 +116,7 @@ export const TextareaWithActions = (props) => {
 
       {cmMode ? (
         <div
-          data-xuker-cm={cmMode}
+          data-subsinker-cm={cmMode}
           data-cm-target={id}
           {...(cmConfigType ? { 'data-cm-config-type': cmConfigType } : {})}
           {...(cmReadonly ? { 'data-cm-readonly': 'true' } : {})}

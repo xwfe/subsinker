@@ -413,7 +413,7 @@ describe('Item 5 & Item 7: WebCrypto WebAuthn Passkey (0-KV-put login) + Scoped 
         expect(loginRes.status).toBe(200);
         expect(putSpy).not.toHaveBeenCalled();
         const setCookie = loginRes.headers.get('set-cookie') || '';
-        expect(setCookie).toContain('xuker_session=');
+        expect(setCookie).toContain('subsinker_session=');
         expect(setCookie).toContain('HttpOnly');
 
         const replayRes = await app.request(`${ORIGIN}/auth/passkey/login`, {
@@ -502,11 +502,11 @@ describe('Item 5 & Item 7: WebCrypto WebAuthn Passkey (0-KV-put login) + Scoped 
         });
         expect(forbiddenHtml.status).toBe(403);
 
-        const skillPath = path.resolve(process.cwd(), 'skills/xuker/SKILL.md');
+        const skillPath = path.resolve(process.cwd(), 'skills/subsinker/SKILL.md');
         expect(fs.existsSync(skillPath)).toBe(true);
         const skillContent = fs.readFileSync(skillPath, 'utf8');
-        expect(skillContent).toContain('name: xuker');
-        expect(skillContent).toContain('XUKER_API_TOKEN');
+        expect(skillContent).toContain('name: subsinker');
+        expect(skillContent).toContain('SUBSINKER_API_TOKEN');
         expect(skillContent).toContain('/api/preview');
         expect(skillContent).toContain('/shorten-v2');
     });

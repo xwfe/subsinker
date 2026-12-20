@@ -325,7 +325,7 @@ export class LoonConfigBuilder extends BaseConfigBuilder {
 
         out.push('\n[Proxy]');
         if (this.skippedUnsupportedProtocols.length > 0) {
-            out.push(`# Xuker 客户端兼容保护：已自动跳过 ${this.skippedUnsupportedProtocols.length} 个 Loon 不支持的协议节点`);
+            out.push(`# Subsinker 客户端兼容保护：已自动跳过 ${this.skippedUnsupportedProtocols.length} 个 Loon 不支持的协议节点`);
         }
         if (Array.isArray(this.config.proxies)) {
             out.push(...this.config.proxies);

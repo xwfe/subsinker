@@ -52,7 +52,7 @@ git push origin "$(git branch --show-current)"
 git push origin "$VERSION"
 
 RELEASE_URL=$(gh release create "$VERSION" \
-  --title "Xuker $VERSION" \
+  --title "Subsinker $VERSION" \
   --generate-notes)
 
 echo -e "\n${GREEN}Release $VERSION completed: $RELEASE_URL${NC}\n"

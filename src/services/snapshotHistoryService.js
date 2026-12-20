@@ -7,8 +7,10 @@ import {
 import { compactMixedInput, compactExcludeRules } from '../utils/commentProcessor.js';
 import { InvalidPayloadError, MissingDependencyError } from './errors.js';
 
-const SNAPSHOT_INDEX_KEY = 'xuker:snapshots:index:v1';
-const SNAPSHOT_ITEM_PREFIX = 'xuker:snapshots:item:';
+const SNAPSHOT_INDEX_KEY = 'subsinker:snapshots:index:v1';
+const LEGACY_SNAPSHOT_INDEX_KEY = 'xuker:snapshots:index:v1';
+const SNAPSHOT_ITEM_PREFIX = 'subsinker:snapshots:item:';
+const LEGACY_SNAPSHOT_ITEM_PREFIX = 'xuker:snapshots:item:';
 const DEFAULT_MAX_SNAPSHOTS = 50;
 const MAX_RAW_PAYLOAD_BYTES = 512 * 1024; // 512 KiB safety ceiling per snapshot
 const ALLOWED_LINK_TARGETS = new Set(['clash', 'singbox', 'surge', 'xray']);
@@ -126,7 +128,7 @@ export class SnapshotHistoryService {
 
     async readIndex() {
         const kv = this.ensureKv();
-        const raw = await kv.get(SNAPSHOT_INDEX_KEY);
+        const raw = (await kv.get(SNAPSHOT_INDEX_KEY)) || (await kv.get(LEGACY_SNAPSHOT_INDEX_KEY));
         if (!raw) return [];
         try {
             const parsed = JSON.parse(raw);
@@ -208,7 +210,7 @@ export class SnapshotHistoryService {
                 || mergedShortened !== Boolean(existing.shortened);
             const hasNewCounts = (nodeCount > 0 && nodeCount !== existing.nodeCount)
                 || (sourceCount > 0 && sourceCount !== existing.sourceCount);
-            const existingStored = await kv.get(itemKey);
+            const existingStored = (await kv.get(itemKey)) || (await kv.get(`${LEGACY_SNAPSHOT_ITEM_PREFIX}${existing.id}`));
             const compressed = await compressSnapshotPayload(serializedPayload);
 
             // Zero-write fast path: identical link & identical compressed snapshot text already at top.
@@ -305,10 +307,11 @@ export class SnapshotHistoryService {
             throw new InvalidPayloadError('Invalid snapshot ID');
         }
         const kv = this.ensureKv();
-        const [index, encoded] = await Promise.all([
+        const [index, primaryEncoded] = await Promise.all([
             this.readIndex(),
             kv.get(`${SNAPSHOT_ITEM_PREFIX}${id}`)
         ]);
+        const encoded = primaryEncoded || (await kv.get(`${LEGACY_SNAPSHOT_ITEM_PREFIX}${id}`));
         const meta = index.find(item => item.id === id);
         if (!meta || !encoded) {
             return null;
@@ -329,7 +332,10 @@ export class SnapshotHistoryService {
             await this.writeIndex(nextIndex);
         }
         if (typeof kv.delete === 'function') {
-            await kv.delete(`${SNAPSHOT_ITEM_PREFIX}${id}`);
+            await Promise.allSettled([
+                kv.delete(`${SNAPSHOT_ITEM_PREFIX}${id}`),
+                kv.delete(`${LEGACY_SNAPSHOT_ITEM_PREFIX}${id}`)
+            ]);
         }
         return existed;
     }

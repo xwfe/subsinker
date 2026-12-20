@@ -1,12 +1,12 @@
 #:schema node_modules/wrangler/config-schema.json
-name = "xuker"
+name = "subsinker"
 main = "src/worker.jsx"
 compatibility_date = "2024-07-24"
 compatibility_flags = ["nodejs_compat"]
 
 # Replace id with your own Cloudflare KV namespace ID before public deployment.
 kv_namespaces = [
-  { binding = "XUKER_KV", id = "00000000000000000000000000000000" }
+  { binding = "SUBSINKER_KV", id = "00000000000000000000000000000000" }
 ]
 
 [assets]

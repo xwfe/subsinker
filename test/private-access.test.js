@@ -67,7 +67,7 @@ describe('Private deployment & multi-layer anti-attack verification', () => {
         expect(response.headers.get('cache-control')).toBe('no-store');
         const html = await response.text();
         expect(html).toContain('<html lang="zh-CN"');
-        expect(html).toContain('id="xuker-login-form"');
+        expect(html).toContain('id="subsinker-login-form"');
         expect(html).toContain('私有订阅聚合工作台');
         expect(html).toContain('人机安全验证');
     });
@@ -176,7 +176,7 @@ describe('Private deployment & multi-layer anti-attack verification', () => {
         });
         expect(goodLogin.status).toBe(200);
         const setCookie = goodLogin.headers.get('set-cookie') || '';
-        expect(setCookie).toContain('xuker_session=');
+        expect(setCookie).toContain('subsinker_session=');
         expect(setCookie).toContain('HttpOnly');
         expect(setCookie).toContain('SameSite=Lax');
         expect(setCookie).toContain('Secure');

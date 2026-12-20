@@ -11,7 +11,7 @@
 
 ## 项目概览
 
-Xuker 是多平台异构代理订阅聚合与转换引擎（界面、登录页、提示与输出策略组名全局默认简体中文 `zh-CN`）：支持将远程 HTTPS 订阅、各类协议 URI（VLESS / VMess / Hysteria2 / Hysteria v1 / Trojan / Shadowsocks / SSR / TUIC / AnyTLS / SOCKS5 / HTTP-Proxy / WireGuard）以及内联 Clash YAML / Sing-Box JSON / Surge / Base64 片段合并转换为客户端配置（Clash/Mihomo、Sing-Box、Surge、Xray），默认保留原始节点名称以便溯源。同一份代码可运行在 Cloudflare Workers / Node.js / Vercel / Docker 上。技术栈：Hono（Web/JSX SSR）+ Alpine.js + Vitest + Wrangler + esbuild + ioredis。
+Subsinker 是多平台异构代理订阅聚合与转换引擎（界面、登录页、提示与输出策略组名全局默认简体中文 `zh-CN`）：支持将远程 HTTPS 订阅、各类协议 URI（VLESS / VMess / Hysteria2 / Hysteria v1 / Trojan / Shadowsocks / SSR / TUIC / AnyTLS / SOCKS5 / HTTP-Proxy / WireGuard）以及内联 Clash YAML / Sing-Box JSON / Surge / Base64 片段合并转换为客户端配置（Clash/Mihomo、Sing-Box、Surge、Xray），默认保留原始节点名称以便溯源。同一份代码可运行在 Cloudflare Workers / Node.js / Vercel / Docker 上。技术栈：Hono（Web/JSX SSR）+ Alpine.js + Vitest + Wrangler + esbuild + ioredis。
 
 ## 常用命令
 
@@ -38,7 +38,7 @@ Xuker 是多平台异构代理订阅聚合与转换引擎（界面、登录页�
 
 - 服务层：`ShortLinkService`（短链）、`ConfigStorageService`（base config 存储，默认 30 天 TTL，支持含单行/多行注释的 YAML / JSONC / INI 模板）
 - Node/Vercel 优先级：Redis > Upstash/Vercel KV > 内存兜底；`DISABLE_MEMORY_KV=true` 关闭兜底
-- Cloudflare 支持 `XUKER_KV` 或 `SUBLINK_KV` 与 `ASSETS` binding
+- Cloudflare 支持 `SUBSINKER_KV` 或 `SUBLINK_KV` 与 `ASSETS` binding
 
 ## 协议解析、注释剥离、无损去重与配置构建
 

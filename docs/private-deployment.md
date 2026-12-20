@@ -33,7 +33,7 @@ routes = [
 
 ```dotenv
 ADMIN_PASSWORD="使用密码管理器生成的高强度密码"
-# 可选：为命令行脚本或 AI Agent（skills/xuker/SKILL.md）签发独立受限 API 令牌
+# 可选：为命令行脚本或 AI Agent（skills/subsinker/SKILL.md）签发独立受限 API 令牌
 # API_TOKEN="可选的独立高熵随机令牌"
 ```
 
@@ -60,10 +60,10 @@ npm run deploy:private
 
 开启私有模式后，后台默认启用多层级防爆破与防滥用保护（零 KV 写入开销）：
 
-- **WebAuthn 通行密钥（Passkey）零 KV 写入免密登录**：基于原生 WebCrypto（`ES256` ECDSA P-256 / `Ed25519` / `RS256`）与无状态 HMAC-SHA256 挑战令牌实现硬件级公钥验签，仅在绑定/解绑设备时写入单个 KV 键（`xuker:auth:passkeys:v1`，最多 10 台设备），**日常刷指纹/面容登录 0 次 KV `put` 写入**且强制校验 `rpIdHash`、同源 `Origin` 与 `UP`（User Present）标志位。
+- **WebAuthn 通行密钥（Passkey）零 KV 写入免密登录**：基于原生 WebCrypto（`ES256` ECDSA P-256 / `Ed25519` / `RS256`）与无状态 HMAC-SHA256 挑战令牌实现硬件级公钥验签，仅在绑定/解绑设备时写入单个 KV 键（`subsinker:auth:passkeys:v1`，最多 10 台设备），**日常刷指纹/面容登录 0 次 KV `put` 写入**且强制校验 `rpIdHash`、同源 `Origin` 与 `UP`（User Present）标志位。
 - **纯矢量图形挑战 + WebCrypto 工作量证明（PoW）密码兜底**：未绑定 Passkey 或跨设备应急时，`GET /auth/challenge` 动态生成无 `<text>` 标签的随机旋转抖动矢量曲线算术验证码，绑定客户端 IP 与 5 分钟有效期进行 HMAC-SHA256 签名，并要求浏览器完成 SHA-256 前导零算力证明。
 - **一次性防重放 + 蜜罐 + IP 自动锁定冷却**：每张验证码或 Passkey 挑战令牌提交一次即刻销毁防重放；内置隐藏蜜罐字段拦截自动填表脚本；同一客户端 IP 在 10 分钟内连续验证失败 **5 次**，自动临时锁定 **15 分钟**（返回 HTTP `429` 与 `Retry-After`）。
-- **受限 `API_TOKEN` 与 AI Agent 自动化权限隔离**：配置 `API_TOKEN`（Node 环境亦支持 `XUKER_API_TOKEN`）后，CLI 脚本或 AI 编程助手（详见 `skills/xuker/SKILL.md`）可通过 `Authorization: Bearer <API_TOKEN>` 或 `X-API-Key: <API_TOKEN>` 直接调用 `/api/preview`、`/shorten-v2`、`/resolve`、`/config`、`/clash/validate` 及各端订阅生成接口而无需解算浏览器验证码；同时严格实行最小权限隔离，**禁止 `API_TOKEN` 访问 `/auth/*`（无法增删 Passkey 或换取浏览器 Cookie）及后台 HTML 页面（返回 `403`）**。
+- **受限 `API_TOKEN` 与 AI Agent 自动化权限隔离**：配置 `API_TOKEN`（Node 环境亦支持 `SUBSINKER_API_TOKEN`）后，CLI 脚本或 AI 编程助手（详见 `skills/subsinker/SKILL.md`）可通过 `Authorization: Bearer <API_TOKEN>` 或 `X-API-Key: <API_TOKEN>` 直接调用 `/api/preview`、`/shorten-v2`、`/resolve`、`/config`、`/clash/validate` 及各端订阅生成接口而无需解算浏览器验证码；同时严格实行最小权限隔离，**禁止 `API_TOKEN` 访问 `/auth/*`（无法增删 Passkey 或换取浏览器 Cookie）及后台 HTML 页面（返回 `403`）**。
 - **可选接入 Cloudflare Turnstile**：若配置 `TURNSTILE_SITE_KEY` 与 `TURNSTILE_SECRET_KEY`，密码登录页自动叠加渲染并强制校验 Cloudflare Turnstile 官方人机令牌。
 - **跨站写入拦截、请求体限流与 SSRF 防护**：浏览器 Cookie 会话下的所有 `POST` / `DELETE` 写接口强制校验同源 `Origin` / `Sec-Fetch-Site` 与 `application/json`，限制请求体体积上限；远程订阅（及单层嵌套 `proxy-providers`）抓取统一拦截本机回环、私有局域网段、链路本地地址与 URL 内嵌账号密码，跨域名子订阅自动剥离自定义 `@headers` 防止凭据泄漏。
 - **客户端只读短链、一链通自适应与防探测轮换**：`/a/:code`（按客户端 `User-Agent` 自适应输出 Clash / Sing-Box / Surge / Loon / Quantumult X / Surfboard / Xray）与 `/c/:code`、`/k/:code`（Clash Legacy）、`/b/:code`、`/s/:code`、`/l/:code`（Loon）、`/q/:code`（Quantumult X）、`/f/:code`（Surfboard）、`/x/:code`（强制 24–128 位随机字符）供客户端免登录只读拉取，服务端内部直出配置并返回 `Cache-Control: no-store`，绝不暴露上游订阅 URL。开启 `client_only=true` 后，普通浏览器（`Mozilla/5.0`）及 Telegram / 微信 / Slack / Discord 等链接预览爬虫访问短链将直接收到静默 `404 Not Found`；一旦怀疑短链泄露，可在面板点击**「轮换短码」**物理删除旧短码与 SHA-256 反向索引，旧链接即刻永久失效。

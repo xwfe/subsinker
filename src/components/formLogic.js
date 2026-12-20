@@ -746,7 +746,7 @@ export const formLogicFn = (t) => {
             return Array.from(counts, ([label, count]) => ({ label, count }));
         };
 
-        const LOCAL_SNAPSHOT_STORAGE_KEY = 'xukerOperationSnapshotsV1';
+        const LOCAL_SNAPSHOT_STORAGE_KEY = 'subsinkerOperationSnapshotsV1';
         const MAX_LOCAL_SNAPSHOTS = 30;
         const SNAPSHOT_GZIP_PREFIX = 'gz1:';
         const SNAPSHOT_RAW_PREFIX = 'raw1:';
@@ -2229,12 +2229,12 @@ export const formLogicFn = (t) => {
                 this.input = localStorage.getItem('inputTextarea') || '';
                 const savedMode = localStorage.getItem('clashMode') || 'custom';
                 this.clashMode = (savedMode === 'inline' || savedMode === 'smart') ? 'inline' : 'custom';
-                this.dedupeNodes = localStorage.getItem('xukerDedupeNodes') !== 'false';
-                this.filterInfoNodes = localStorage.getItem('xukerFilterInfoNodes') !== 'false';
-                this.excludeNodes = localStorage.getItem('xukerExcludeNodes') || '';
-                this.nodeReplace = localStorage.getItem('xukerNodeReplace') || '';
-                this.nodeRename = localStorage.getItem('xukerNodeRename') || '';
-                this.updateIntervalHours = localStorage.getItem('xukerUpdateIntervalHours') || '';
+                this.dedupeNodes = localStorage.getItem('subsinkerDedupeNodes') !== 'false';
+                this.filterInfoNodes = localStorage.getItem('subsinkerFilterInfoNodes') !== 'false';
+                this.excludeNodes = localStorage.getItem('subsinkerExcludeNodes') || '';
+                this.nodeReplace = localStorage.getItem('subsinkerNodeReplace') || '';
+                this.nodeRename = localStorage.getItem('subsinkerNodeRename') || '';
+                this.updateIntervalHours = localStorage.getItem('subsinkerUpdateIntervalHours') || '';
                 this.showExcludeEditor = Boolean(this.excludeNodes.trim());
                 this.showNamingEditor = Boolean(this.nodeReplace.trim() || this.nodeRename.trim());
                 this.showAdvanced = localStorage.getItem('advancedToggle') === 'true';
@@ -2248,16 +2248,16 @@ export const formLogicFn = (t) => {
                 this.showGlobalFetchEditor = Boolean(this.customUA.trim());
                 this.configEditor = localStorage.getItem('configEditor') || '';
                 this.configType = localStorage.getItem('configType') || 'singbox';
-                if (typeof window !== 'undefined' && window.XukerEditor) {
-                    window.XukerEditor.setConfigType('configEditor', this.configType);
+                if (typeof window !== 'undefined' && window.SubsinkerEditor) {
+                    window.SubsinkerEditor.setConfigType('configEditor', this.configType);
                 }
-                this._savedBaseConfigBaseline = localStorage.getItem('xukerSavedBaseConfigBaseline') || '';
-                this._savedBaseConfigBaselineType = localStorage.getItem('xukerSavedBaseConfigType') || this.configType;
+                this._savedBaseConfigBaseline = localStorage.getItem('subsinkerSavedBaseConfigBaseline') || '';
+                this._savedBaseConfigBaselineType = localStorage.getItem('subsinkerSavedBaseConfigType') || this.configType;
                 this.customShortCode = localStorage.getItem('customShortCode') || '';
-                this.rulesetMirror = localStorage.getItem('xukerRulesetMirror') || 'gh-proxy';
-                this.clientOnlyShortLink = localStorage.getItem('xukerClientOnlyShortLink') === 'true';
-                this.localClashApiUrl = localStorage.getItem('xukerLocalClashApi') || 'http://127.0.0.1:9090';
-                this.localClashSecret = localStorage.getItem('xukerLocalClashSecret') || '';
+                this.rulesetMirror = localStorage.getItem('subsinkerRulesetMirror') || 'gh-proxy';
+                this.clientOnlyShortLink = localStorage.getItem('subsinkerClientOnlyShortLink') === 'true';
+                this.localClashApiUrl = localStorage.getItem('subsinkerLocalClashApi') || 'http://127.0.0.1:9090';
+                this.localClashSecret = localStorage.getItem('subsinkerLocalClashSecret') || '';
                 const initialUrlParams = new URLSearchParams(window.location.search);
                 this.currentConfigId = initialUrlParams.get('configId') || '';
                 if (this.currentConfigId && !this._savedBaseConfigBaseline && this.configEditor) {
@@ -2279,14 +2279,14 @@ export const formLogicFn = (t) => {
                 if (this.activeWorkspace === 'rules') {
                     this.showAdvanced = true;
                 }
-                const savedConverterTarget = localStorage.getItem('xukerConverterTarget');
+                const savedConverterTarget = localStorage.getItem('subsinkerConverterTarget');
                 if (savedConverterTarget) {
                     this.converterTarget = savedConverterTarget;
                     if (savedConverterTarget !== 'uri' && savedConverterTarget !== 'base64') {
                         this.converterPreviousConfigTarget = savedConverterTarget;
                     }
                 }
-                const savedConverterScope = localStorage.getItem('xukerConverterScope');
+                const savedConverterScope = localStorage.getItem('subsinkerConverterScope');
                 if (savedConverterScope === 'nodes' || savedConverterScope === 'full') {
                     this.converterScope = savedConverterScope;
                 }
@@ -2372,16 +2372,16 @@ export const formLogicFn = (t) => {
                     this._lastEffectiveBaseConfig = compactBaseConfigForCompareLocal(this.configEditor || '', val);
                     this.resetConfigValidation();
                     this.markSnapshotDirty();
-                    if (typeof window !== 'undefined' && window.XukerEditor) {
-                        window.XukerEditor.setConfigType('configEditor', val);
+                    if (typeof window !== 'undefined' && window.SubsinkerEditor) {
+                        window.SubsinkerEditor.setConfigType('configEditor', val);
                     }
                 });
                 this.$watch('customShortCode', val => { localStorage.setItem('customShortCode', val); this.markSnapshotDirty(); });
-                this.$watch('rulesetMirror', val => { localStorage.setItem('xukerRulesetMirror', val || 'gh-proxy'); this.markSnapshotDirty(); this.markLinksStale(); });
-                this.$watch('clientOnlyShortLink', val => { localStorage.setItem('xukerClientOnlyShortLink', Boolean(val)); this.markSnapshotDirty(); this.markLinksStale(); });
-                this.$watch('updateIntervalHours', val => { localStorage.setItem('xukerUpdateIntervalHours', String(val || '').trim()); this.markSnapshotDirty(); this.markLinksStale(); this.syncWorkspaceBadge(); });
+                this.$watch('rulesetMirror', val => { localStorage.setItem('subsinkerRulesetMirror', val || 'gh-proxy'); this.markSnapshotDirty(); this.markLinksStale(); });
+                this.$watch('clientOnlyShortLink', val => { localStorage.setItem('subsinkerClientOnlyShortLink', Boolean(val)); this.markSnapshotDirty(); this.markLinksStale(); });
+                this.$watch('updateIntervalHours', val => { localStorage.setItem('subsinkerUpdateIntervalHours', String(val || '').trim()); this.markSnapshotDirty(); this.markLinksStale(); this.syncWorkspaceBadge(); });
                 this.$watch('nodeReplace', val => {
-                    localStorage.setItem('xukerNodeReplace', val || '');
+                    localStorage.setItem('subsinkerNodeReplace', val || '');
                     if (this._restoringSnapshot) return;
                     this.markSnapshotDirty();
                     this.markLinksStale();
@@ -2394,7 +2394,7 @@ export const formLogicFn = (t) => {
                     }
                 });
                 this.$watch('nodeRename', val => {
-                    localStorage.setItem('xukerNodeRename', val || '');
+                    localStorage.setItem('subsinkerNodeRename', val || '');
                     if (this._restoringSnapshot) return;
                     this.markSnapshotDirty();
                     this.markLinksStale();
@@ -2409,7 +2409,7 @@ export const formLogicFn = (t) => {
                 this.$watch('selectedRules', () => { this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('selectedPredefinedRule', () => { this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('dedupeNodes', val => {
-                    localStorage.setItem('xukerDedupeNodes', val);
+                    localStorage.setItem('subsinkerDedupeNodes', val);
                     this.markSnapshotDirty();
                     this.markLinksStale();
                     if (!this.recomputePreviewFromCache()) {
@@ -2417,7 +2417,7 @@ export const formLogicFn = (t) => {
                     }
                 });
                 this.$watch('filterInfoNodes', val => {
-                    localStorage.setItem('xukerFilterInfoNodes', val);
+                    localStorage.setItem('subsinkerFilterInfoNodes', val);
                     this.markSnapshotDirty();
                     this.markLinksStale();
                     if (!this.recomputePreviewFromCache()) {
@@ -2425,7 +2425,7 @@ export const formLogicFn = (t) => {
                     }
                 });
                 this.$watch('excludeNodes', val => {
-                    localStorage.setItem('xukerExcludeNodes', val);
+                    localStorage.setItem('subsinkerExcludeNodes', val);
                     if (this._restoringSnapshot) {
                         this._lastEffectiveExclude = compactExcludeRulesLocal(val || '');
                         return;
@@ -2462,17 +2462,17 @@ export const formLogicFn = (t) => {
                         this.markSnapshotDirty();
                         this.markLinksStale();
                     });
-                    window.addEventListener('xuker:open-history', () => {
+                    window.addEventListener('subsinker:open-history', () => {
                         this.snapshotDrawerOpen = true;
                         this.loadSyncedSnapshots();
                     });
-                    window.addEventListener('xuker:workspace-changed', (e) => {
+                    window.addEventListener('subsinker:workspace-changed', (e) => {
                         const next = e?.detail?.workspace;
                         if (next && next !== this.activeWorkspace) {
                             this.switchWorkspace(next, false);
                         }
                     });
-                    window.addEventListener('xuker:converter-ready', () => {
+                    window.addEventListener('subsinker:converter-ready', () => {
                         this.syncConverterOutputEditorMode();
                         if ((this.converterInput || '').trim()) {
                             this.runOfflineConvert();
@@ -2519,7 +2519,7 @@ export const formLogicFn = (t) => {
 
             getReadableProfileName() {
                 const code = (this.customShortCode || '').trim();
-                if (!code || code.length >= 20) return 'Xuker';
+                if (!code || code.length >= 20) return 'Subsinker';
                 return code;
             },
 
@@ -2572,9 +2572,9 @@ export const formLogicFn = (t) => {
             },
 
             toggleLineComment(field = 'input', textareaId = 'input') {
-                if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.has(textareaId)) {
+                if (typeof window !== 'undefined' && window.SubsinkerEditor && window.SubsinkerEditor.has(textareaId)) {
                     const defaultPrefix = (field === 'configEditor' && this.configType === 'singbox') ? '// ' : '# ';
-                    window.XukerEditor.toggleLineComment(textareaId, defaultPrefix);
+                    window.SubsinkerEditor.toggleLineComment(textareaId, defaultPrefix);
                     return;
                 }
                 const text = String(this[field] || '');
@@ -2641,8 +2641,8 @@ export const formLogicFn = (t) => {
             },
 
             toggleBlockComment(field = 'input', textareaId = 'input') {
-                if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.has(textareaId)) {
-                    window.XukerEditor.toggleBlockComment(textareaId);
+                if (typeof window !== 'undefined' && window.SubsinkerEditor && window.SubsinkerEditor.has(textareaId)) {
+                    window.SubsinkerEditor.toggleBlockComment(textareaId);
                     return;
                 }
                 const text = String(this[field] || '');
@@ -2829,8 +2829,8 @@ export const formLogicFn = (t) => {
                 if (!(this.input || '').trim()) {
                     this.validationMessage = '请先粘贴或输入至少一条订阅地址或节点链接。';
                     this.notify(this.validationMessage, 'error');
-                    if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.getView('input')) {
-                        window.XukerEditor.getView('input').focus();
+                    if (typeof window !== 'undefined' && window.SubsinkerEditor && window.SubsinkerEditor.getView('input')) {
+                        window.SubsinkerEditor.getView('input').focus();
                     } else if (typeof document !== 'undefined') {
                         document.getElementById('input')?.focus();
                     }
@@ -3501,8 +3501,8 @@ export const formLogicFn = (t) => {
             jumpToSourceLine(src) {
                 if (!src || !src.startLine) return;
                 const endLine = src.endLine || src.startLine;
-                if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.has('input')) {
-                    window.XukerEditor.jumpToLine('input', src.startLine, endLine);
+                if (typeof window !== 'undefined' && window.SubsinkerEditor && window.SubsinkerEditor.has('input')) {
+                    window.SubsinkerEditor.jumpToLine('input', src.startLine, endLine);
                     return;
                 }
                 if (typeof document !== 'undefined') {
@@ -3736,7 +3736,7 @@ export const formLogicFn = (t) => {
                 const safeSlug = this.qrModalIsSingleNode
                     ? `node-${String(this.qrModalTitle || 'share').replace(/[^\w\u4e00-\u9fa5-]+/g, '-').slice(0, 24)}`
                     : (this.qrModalFieldKey || 'sub');
-                a.download = `xuker-${safeSlug}-qr.svg`;
+                a.download = `subsinker-${safeSlug}-qr.svg`;
                 document.body.appendChild(a);
                 a.click();
                 document.body.removeChild(a);
@@ -3756,8 +3756,8 @@ export const formLogicFn = (t) => {
                 if (!/^https?:\/\//i.test(raw)) raw = `http://${raw}`;
                 this.localClashApiUrl = raw;
                 if (typeof localStorage !== 'undefined' && localStorage.setItem) {
-                    localStorage.setItem('xukerLocalClashApi', raw);
-                    localStorage.setItem('xukerLocalClashSecret', this.localClashSecret || '');
+                    localStorage.setItem('subsinkerLocalClashApi', raw);
+                    localStorage.setItem('subsinkerLocalClashSecret', this.localClashSecret || '');
                 }
                 return raw;
             },
@@ -3937,7 +3937,7 @@ export const formLogicFn = (t) => {
                     this.excludeNodes = rawLines.join('\n');
                     this.showExcludeEditor = true;
                     if (typeof localStorage !== 'undefined' && localStorage.setItem) {
-                        localStorage.setItem('xukerExcludeNodes', this.excludeNodes);
+                        localStorage.setItem('subsinkerExcludeNodes', this.excludeNodes);
                     }
                 }
                 return added;
@@ -4286,8 +4286,8 @@ export const formLogicFn = (t) => {
                     this._savedBaseConfigBaseline = this.configEditor;
                     this._savedBaseConfigBaselineType = this.configType;
                     if (typeof localStorage !== 'undefined' && localStorage.setItem) {
-                        localStorage.setItem('xukerSavedBaseConfigBaseline', this.configEditor);
-                        localStorage.setItem('xukerSavedBaseConfigType', this.configType);
+                        localStorage.setItem('subsinkerSavedBaseConfigBaseline', this.configEditor);
+                        localStorage.setItem('subsinkerSavedBaseConfigType', this.configType);
                     }
                     this.updateConfigIdInUrl(configId);
                     this.markLinksStale();
@@ -4431,8 +4431,8 @@ export const formLogicFn = (t) => {
                 this.showAdvanced = false;
                 this.previewClashConfigOpen = false;
 
-                if (typeof window !== 'undefined' && window.XukerEditor) {
-                    window.XukerEditor.setConfigType('configEditor', 'singbox');
+                if (typeof window !== 'undefined' && window.SubsinkerEditor) {
+                    window.SubsinkerEditor.setConfigType('configEditor', 'singbox');
                 }
                 if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
                     window.dispatchEvent(new CustomEvent('restore-custom-rules', {
@@ -4443,11 +4443,11 @@ export const formLogicFn = (t) => {
                     [
                         'inputTextarea',
                         'clashMode',
-                        'xukerDedupeNodes',
-                        'xukerFilterInfoNodes',
-                        'xukerExcludeNodes',
-                        'xukerRulesetMirror',
-                        'xukerClientOnlyShortLink',
+                        'subsinkerDedupeNodes',
+                        'subsinkerFilterInfoNodes',
+                        'subsinkerExcludeNodes',
+                        'subsinkerRulesetMirror',
+                        'subsinkerClientOnlyShortLink',
                         'advancedToggle',
                         'groupByCountry',
                         'includeAutoSelect',
@@ -4487,8 +4487,8 @@ export const formLogicFn = (t) => {
                 if (!(this.input || '').trim()) {
                     this.validationMessage = '请先粘贴或输入至少一条订阅地址或节点链接。';
                     this.notify(this.validationMessage, 'error');
-                    if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.getView('input')) {
-                        window.XukerEditor.getView('input').focus();
+                    if (typeof window !== 'undefined' && window.SubsinkerEditor && window.SubsinkerEditor.getView('input')) {
+                        window.SubsinkerEditor.getView('input').focus();
                     } else if (typeof document !== 'undefined') {
                         document.getElementById('input')?.focus();
                     }
@@ -5009,8 +5009,8 @@ export const formLogicFn = (t) => {
                 this.customUA = typeof cfg.customUA === 'string' ? cfg.customUA : '';
                 this.showGlobalFetchEditor = Boolean(this.customUA.trim());
                 this.configType = ['singbox', 'clash', 'surge'].includes(cfg.configType) ? cfg.configType : 'singbox';
-                if (typeof window !== 'undefined' && window.XukerEditor) {
-                    window.XukerEditor.setConfigType('configEditor', this.configType);
+                if (typeof window !== 'undefined' && window.SubsinkerEditor) {
+                    window.SubsinkerEditor.setConfigType('configEditor', this.configType);
                 }
                 this.configEditor = typeof cfg.configEditor === 'string' ? cfg.configEditor : '';
                 this.currentConfigId = typeof cfg.currentConfigId === 'string' ? cfg.currentConfigId : '';
@@ -5019,14 +5019,14 @@ export const formLogicFn = (t) => {
                 if (typeof localStorage !== 'undefined' && localStorage.setItem) {
                     localStorage.setItem('inputTextarea', this.input);
                     localStorage.setItem('clashMode', this.clashMode);
-                    localStorage.setItem('xukerDedupeNodes', this.dedupeNodes);
-                    localStorage.setItem('xukerFilterInfoNodes', this.filterInfoNodes);
-                    localStorage.setItem('xukerExcludeNodes', this.excludeNodes);
-                    localStorage.setItem('xukerNodeReplace', this.nodeReplace);
-                    localStorage.setItem('xukerNodeRename', this.nodeRename);
-                    localStorage.setItem('xukerUpdateIntervalHours', this.updateIntervalHours);
-                    localStorage.setItem('xukerRulesetMirror', this.rulesetMirror);
-                    localStorage.setItem('xukerClientOnlyShortLink', this.clientOnlyShortLink);
+                    localStorage.setItem('subsinkerDedupeNodes', this.dedupeNodes);
+                    localStorage.setItem('subsinkerFilterInfoNodes', this.filterInfoNodes);
+                    localStorage.setItem('subsinkerExcludeNodes', this.excludeNodes);
+                    localStorage.setItem('subsinkerNodeReplace', this.nodeReplace);
+                    localStorage.setItem('subsinkerNodeRename', this.nodeRename);
+                    localStorage.setItem('subsinkerUpdateIntervalHours', this.updateIntervalHours);
+                    localStorage.setItem('subsinkerRulesetMirror', this.rulesetMirror);
+                    localStorage.setItem('subsinkerClientOnlyShortLink', this.clientOnlyShortLink);
                     localStorage.setItem('groupByCountry', this.groupByCountry);
                     localStorage.setItem('includeAutoSelect', this.includeAutoSelect);
                     localStorage.setItem('expandProviders', this.expandProviders);
@@ -5167,7 +5167,7 @@ export const formLogicFn = (t) => {
 
             emitHistoryState() {
                 if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-                    window.dispatchEvent(new CustomEvent('xuker:history-state', {
+                    window.dispatchEvent(new CustomEvent('subsinker:history-state', {
                         detail: {
                             count: this.getTotalSnapshotCount(),
                             restored: Boolean(this.activeSnapshot)
@@ -5747,11 +5747,11 @@ export const formLogicFn = (t) => {
                     }
                 }
                 this.syncWorkspaceBadge();
-                if (typeof window !== 'undefined' && window.XukerEditor && typeof window.XukerEditor.refreshAllMeasures === 'function') {
+                if (typeof window !== 'undefined' && window.SubsinkerEditor && typeof window.SubsinkerEditor.refreshAllMeasures === 'function') {
                     if (typeof requestAnimationFrame === 'function') {
-                        requestAnimationFrame(() => window.XukerEditor.refreshAllMeasures());
+                        requestAnimationFrame(() => window.SubsinkerEditor.refreshAllMeasures());
                     } else {
-                        window.XukerEditor.refreshAllMeasures();
+                        window.SubsinkerEditor.refreshAllMeasures();
                     }
                 }
             },
@@ -5802,7 +5802,7 @@ export const formLogicFn = (t) => {
 
             syncWorkspaceBadge() {
                 if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-                    window.dispatchEvent(new CustomEvent('xuker:workspace-sync', {
+                    window.dispatchEvent(new CustomEvent('subsinker:workspace-sync', {
                         detail: {
                             workspace: this.activeWorkspace,
                             rulesCount: this.getRulesCustomizationCount()
@@ -5832,9 +5832,9 @@ export const formLogicFn = (t) => {
             },
 
             syncConverterOutputEditorMode() {
-                if (typeof window !== 'undefined' && window.XukerEditor && typeof window.XukerEditor.setMode === 'function') {
+                if (typeof window !== 'undefined' && window.SubsinkerEditor && typeof window.SubsinkerEditor.setMode === 'function') {
                     const meta = this.getConverterTargetMeta();
-                    window.XukerEditor.setMode('converterOutputEditor', meta.editorMode, meta.editorConfigType);
+                    window.SubsinkerEditor.setMode('converterOutputEditor', meta.editorMode, meta.editorConfigType);
                 }
             },
 
@@ -5845,7 +5845,7 @@ export const formLogicFn = (t) => {
                     this.converterPreviousConfigTarget = fmt;
                 }
                 if (typeof localStorage !== 'undefined' && localStorage.setItem) {
-                    localStorage.setItem('xukerConverterTarget', fmt);
+                    localStorage.setItem('subsinkerConverterTarget', fmt);
                 }
                 this.syncConverterOutputEditorMode();
                 return this.runOfflineConvert(converterOverride);
@@ -5855,7 +5855,7 @@ export const formLogicFn = (t) => {
                 const next = scope === 'nodes' ? 'nodes' : 'full';
                 this.converterScope = next;
                 if (typeof localStorage !== 'undefined' && localStorage.setItem) {
-                    localStorage.setItem('xukerConverterScope', next);
+                    localStorage.setItem('subsinkerConverterScope', next);
                 }
                 return this.runOfflineConvert(converterOverride);
             },
@@ -5898,7 +5898,7 @@ export const formLogicFn = (t) => {
                     };
                     return this.converterStats;
                 }
-                const engine = converterOverride || (typeof window !== 'undefined' ? window.XukerConverter : null);
+                const engine = converterOverride || (typeof window !== 'undefined' ? window.SubsinkerConverter : null);
                 if (!engine || typeof engine.convert !== 'function') {
                     this.converterOutput = '# 离线转换引擎正在加载中，请稍候…';
                     return null;
@@ -5966,7 +5966,7 @@ export const formLogicFn = (t) => {
                 }
                 this.converterTarget = nextTarget;
                 if (typeof localStorage !== 'undefined' && localStorage.setItem) {
-                    localStorage.setItem('xukerConverterTarget', nextTarget);
+                    localStorage.setItem('subsinkerConverterTarget', nextTarget);
                 }
                 this.syncConverterOutputEditorMode();
                 return this.runOfflineConvert(converterOverride);
@@ -6027,7 +6027,7 @@ export const formLogicFn = (t) => {
                     return { ok: false };
                 }
                 let payloadToSend = raw;
-                const engine = converterOverride || (typeof window !== 'undefined' ? window.XukerConverter : null);
+                const engine = converterOverride || (typeof window !== 'undefined' ? window.SubsinkerConverter : null);
                 if (this.converterTarget === 'uri' && (this.converterOutput || '').trim() && this.converterStats?.ok) {
                     payloadToSend = this.converterOutput.trim();
                 } else if (engine && typeof engine.convert === 'function') {
@@ -6107,12 +6107,12 @@ export const formLogicFn = (t) => {
                 const blobUrl = URL.createObjectURL(blob);
                 const link = document.createElement('a');
                 link.href = blobUrl;
-                link.download = `xuker-${meta.id}.${meta.ext}`;
+                link.download = `subsinker-${meta.id}.${meta.ext}`;
                 document.body.appendChild(link);
                 link.click();
                 document.body.removeChild(link);
                 setTimeout(() => URL.revokeObjectURL(blobUrl), 500);
-                this.notify(`已离线导出 xuker-${meta.id}.${meta.ext}`, 'success');
+                this.notify(`已离线导出 subsinker-${meta.id}.${meta.ext}`, 'success');
                 return true;
             }
         }

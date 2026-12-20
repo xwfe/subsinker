@@ -4,10 +4,24 @@ import yaml from 'js-yaml';
 
 const base = new URL(process.argv[2]).origin;
 if (!base.startsWith('https://')) throw new Error('HTTPS is required.');
-const password = fs.readFileSync('.dev.vars', 'utf8').match(/^ADMIN_PASSWORD="?([A-Za-z0-9_-]+)"?$/m)?.[1];
-assert.ok(password, 'Missing local ADMIN_PASSWORD');
-const headers = { authorization: `Basic ${Buffer.from(`admin:${password}`).toString('base64')}`,
-    'content-type': 'application/json', origin: base };
+const devVars = fs.existsSync('.dev.vars') ? fs.readFileSync('.dev.vars', 'utf8') : '';
+const password = process.env.ADMIN_PASSWORD
+    || devVars.match(/^ADMIN_PASSWORD=["']?([^\r\n"']+)["']?$/m)?.[1];
+const apiToken = process.env.API_TOKEN
+    || process.env.SUBSINKER_API_TOKEN
+    || devVars.match(/^API_TOKEN=["']?([^\r\n"']+)["']?$/m)?.[1];
+assert.ok(password || apiToken, 'Missing local ADMIN_PASSWORD or API_TOKEN');
+const headers = password
+    ? {
+        authorization: `Basic ${Buffer.from(`admin:${password}`).toString('base64')}`,
+        'content-type': 'application/json',
+        origin: base
+    }
+    : {
+        authorization: `Bearer ${apiToken}`,
+        'content-type': 'application/json',
+        origin: base
+    };
 const request = (path, options = {}) => fetch(`${base}${path}`, {
     redirect: 'error', signal: AbortSignal.timeout(60000), ...options
 });
@@ -18,14 +32,14 @@ fs.mkdirSync('.wrangler/verification', { recursive: true });
 const persist = () => fs.writeFileSync(record, JSON.stringify({ base, keys, checks }, null, 2), { mode: 0o600 });
 const pass = name => { checks.push(name); persist(); console.log(`PASS ${name}`); };
 const node = (name, host) => `hy2://synthetic-only@${host}:443#${encodeURIComponent(name)}`;
-const conversion = (input, mode = 'standard') => `${base}/clash?${new URLSearchParams({ config: input, clash_mode: mode })}`;
+const conversion = (input, mode = 'custom') => `${base}/clash?${new URLSearchParams({ config: input, clash_mode: mode })}`;
 const save = (input, mode, code) => request('/shorten-v2', { method: 'POST', headers,
     body: JSON.stringify({ url: conversion(input, mode), shortCode: code }) });
 const create = async (input, mode) => {
     const response = await save(input, mode);
     assert.equal(response.status, 200, `Creation failed (${mode}, HTTP ${response.status})`);
     const code = (await response.text()).trim();
-    assert.match(code, /^[a-f0-9]{32}$/);
+    assert.match(code, /^[A-Za-z0-9_-]{24,128}$/);
     keys.push(code); persist();
     return code;
 };
@@ -33,10 +47,22 @@ persist();
 assert.equal((await request('/')).status, 401);
 assert.equal((await request('/clash/validate', { method: 'POST',
     headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
-const homepage = await request('/', { headers });
-assert.equal(homepage.status, 200);
-assert.ok((await homepage.text()).includes('完整节点（纯净节点池）'));
-pass('Authenticated mode selector and protected validation');
+const challengeRes = await request('/auth/challenge');
+assert.equal(challengeRes.status, 200);
+const challengeJson = await challengeRes.json();
+assert.equal(challengeJson.ok, true);
+assert.equal(typeof challengeJson.passkeySupported, 'boolean');
+if (password) {
+    const homepage = await request('/', { headers });
+    assert.equal(homepage.status, 200);
+    const html = await homepage.text();
+    assert.ok(html.includes('Subsinker'));
+    assert.ok(html.includes('纯净节点池'));
+    assert.ok(html.includes('通行密钥'));
+} else {
+    assert.equal((await request('/', { headers })).status, 403);
+}
+pass('Authenticated mode selector, Subsinker branding, Passkey challenge, and protected validation');
 
 const fixture = await create([node('日本 JP', 'a.example.com'), node('香港 HK', 'b.example.com')].join('\n'), 'standard');
 const fixturePath = `/c/${fixture}`;

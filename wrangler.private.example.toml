@@ -13,7 +13,7 @@ send_metrics = false
 # ]
 
 kv_namespaces = [
-  { binding = "XUKER_KV", id = "REPLACE_WITH_YOUR_KV_ID" }
+  { binding = "SUBSINKER_KV", id = "REPLACE_WITH_YOUR_KV_ID" }
 ]
 
 [vars]
@@ -21,7 +21,7 @@ PRIVATE_MODE = "true"
 ADMIN_USERNAME = "admin"
 # Secrets belong in .dev.vars (or `wrangler secret put`), never in this file:
 #   ADMIN_PASSWORD = "..."
-#   API_TOKEN      = "..."   # Optional scoped Bearer / X-API-Key token for CLI & AI agents (skills/xuker/SKILL.md)
+#   API_TOKEN      = "..."   # Optional scoped Bearer / X-API-Key token for CLI & AI agents (skills/subsinker/SKILL.md)
 
 [assets]
 directory = "./public"

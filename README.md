@@ -1,4 +1,4 @@
-# Xuker
+# Subsinker
 
 多协议异构代理订阅聚合与转换引擎（默认全中文界面与策略组）。支持将多个远程机场订阅、单节点分享链接与不同客户端的配置片段自由混贴，合并为一份干净的订阅地址，并**默认保留原始节点名称以便溯源**。
 
@@ -9,7 +9,7 @@
 - **顶部胶囊三工作区 + 虚拟路由架构（零请求瞬时切换、内存状态全共享）**：
   - **顶部固定导航栏与三工作区胶囊切换（`/` · `/converter` · `/rules`）**：居中提供**「订阅聚合（`/`）」**、**「格式互转（`/converter`）」**与**「规则与底包（`/rules`）」**三工作区胶囊分段导航（基于 `history.pushState` / `popstate` 零 Worker 请求秒切，同时支持直链 SSR 首屏渲染与容器宽度在 `max-w-5xl` / `max-w-7xl` 间自动伸缩）；右侧集中挂载**「操作历史」**（含记录计数、还原态高亮与只读 Diff 对比防覆盖）、**「通行密钥（Passkey）」**设备管理、语言切换、深浅色切换及醒目**「退出」**按钮（配置 `ADMIN_PASSWORD` 或 `PRIVATE_MODE=true` 时自动启用）；「文档」与「GitHub」统一归入页脚；
   - **工作区 1 · 订阅聚合（`/`）**：工作台右上角提供全局**「节点体检」**与**「离线互转」**快捷入口；主编辑区默认展示 **18 行**（`402px`），紧随**「自定义（`clashMode = custom`）」**与**「纯净节点池（`clashMode = inline`）」**模式切换；**节点体检结果直接渲染在主工作台卡片（`#primary-workbench-card`）底部**，下方辅以精简的「当前生效策略摘要条」，不再堆叠冗长设置卡片；
-  - **工作区 2 · 100% 纯浏览器离线双向格式互转（`/converter`）**：内置独立打包的本地互转引擎（`/assets/xuker-converter.js`，**0 Worker 请求、0 KV 消耗、0 节点密码上传或落盘**），提供固定等高可滚动双栏 CodeMirror 6 编辑器，支持 **13 种分享链接协议 + Mihomo 专属协议**与 **9 种目标格式**（`Clash Meta`、`Clash Legacy / Premium`、`Sing-Box`、`Surge 5`、`Loon`、`Quantumult X`、`Surfboard`、`URI 节点链接`、`Base64 订阅`）实时双向互转、**「完整可运行配置 / 仅节点段」**切换、**「⇄ 互换方向（配置 ↔ 链接）」**、目标内核协议兼容自动过滤与跳过明细横幅、离线文件下载，以及与「订阅聚合」内存体检池的**一键零请求导入 / 送回生成短链**联动；
+  - **工作区 2 · 100% 纯浏览器离线双向格式互转（`/converter`）**：内置独立打包的本地互转引擎（`/assets/subsinker-converter.js`，**0 Worker 请求、0 KV 消耗、0 节点密码上传或落盘**），提供固定等高可滚动双栏 CodeMirror 6 编辑器，支持 **13 种分享链接协议 + Mihomo 专属协议**与 **9 种目标格式**（`Clash Meta`、`Clash Legacy / Premium`、`Sing-Box`、`Surge 5`、`Loon`、`Quantumult X`、`Surfboard`、`URI 节点链接`、`Base64 订阅`）实时双向互转、**「完整可运行配置 / 仅节点段」**切换、**「⇄ 互换方向（配置 ↔ 链接）」**、目标内核协议兼容自动过滤与跳过明细横幅、离线文件下载，以及与「订阅聚合」内存体检池的**一键零请求导入 / 送回生成短链**联动；
   - **工作区 3 · 规则与底包（`/rules`）**：集中承载全局拉取头、节点去重/清洗过滤、全局名称正则替换（`replace`）与变量重命名模板（`rename` / `$DupIndex`）、客户端订阅自动更新周期（`update_interval`）、多端分流规则集、`ruleset_mirror` 镜像源及自定义底包模板（覆盖已存底包前支持**只读 Diff 差异预览确认**），所做调整实时同步应用于「订阅聚合」与「格式互转」；
   - **三层解耦拉取与清洗架构（单源独立策略 · 全局拉取清洗 · 输出封装互不干扰）**：
     1. **单源独立策略（`# @ua=...` 注释指令 + 节点体检可视化配置 + 单层嵌套 `proxy-providers` 安全展开 + 跨源链式落地代理）**：每个输入源支持独立设置 `@ua`（含 `auto-retry` 遇到 403 自动轮换客户端 UA）、`@name`（源别名）、`@replace`（支持 `;;` 串联多条 `正则=>替换` 清洗广告标签）、`@prefix` / `@suffix`（节点命名前后缀）、`@rename`（变量命名模板，支持 `$Flag`、`$Country`、`$CountryCode`、`$Protocol`、`$Source`、`$Name`、`$OrigName`、`$Index:2` 及智能按同名重复组编号的 `$DupIndex`）、`@include` / `@exclude`（单源正则过滤）、`@expand-providers`（当上游机场返回 `proxies: []` 并将真实节点放在嵌套 `proxy-providers` 时，同域名 `type: http` 与 `type: inline` 子订阅默认自动单层 `depth=1` 展开，跨域名子订阅在开启 `@expand-providers` 后经公网 HTTPS 防 SSRF 校验并**自动剥离原域 `@headers` 防凭据外泄**安全展开，同时完整继承 `proxy-groups[].use` 顺序及 `filter`/`exclude-filter`/`override`）、`@dialer` / `@dialer-copy`（跨源链式前置代理，支持把机场专线节点作为静态住宅 IP / 自建落地源的前置跳板，自动映射为 Clash `dialer-proxy`、Sing-Box `detour` 与 Surge `underlying-proxy`，并在前置源掉线或协议不兼容时自动防直连漏 IP）、`@redirect=follow`（逐跳公网 HTTPS SSRF 校验的 3xx 重定向跟随；体检遇到 3xx 时还支持**一键替换为跳转新地址并自动注释原地址**）、`@headers`（安全自定义请求头）与 `@passthrough=provider`（生成带独立请求头与 `override.dialer-proxy` 的 Mihomo `proxy-providers` 交由本机 Clash 直连拉取），**绝不污染其他输入源**；
@@ -25,10 +25,10 @@
   - **后端 `<10ms` CPU 预算切片解析**：解析含上万条 `rules:` / `rule-providers:` 的大型机场 Clash YAML 时，在 `js-yaml` 解析前直接零分配切片剥离冗余规则段（400KB+ 双机场订阅解析 CPU 从 `~205ms` 降至 `<8ms`），配合预编译国家/地区正则缓存、`WeakMap` 节点指纹记忆化与 Isolate 级 45 秒短时上游抓取去重缓存，彻底消除 Cloudflare Workers Free 计划 `Worker exceeded resource limits`；
   - **前端体检缓存优先（零冗余 Worker / KV 请求）**：一次「节点体检」完成后，查看任意节点 5 格式源码、生成单节点分享二维码、切换去重/过滤提示节点开关、增删屏蔽规则/拉黑死节点、修改全局 `replace`/`rename` 命名规则、移除异常源（同步重算汇总流量）、调整单源 `@name`/`@replace`/`@prefix`/`@suffix`/`@rename`/`@include`/`@exclude`/`@dialer`/`@dialer-copy` 策略、在「纯净节点池」模式下点击「生成订阅」（免除重复 `/clash/validate`）或「直推本地内核热加载」（浏览器本地直出 YAML）均 **100% 在浏览器内存中即时完成，消耗 0 次 Worker 请求**（敏感节点载荷仅驻留内存，绝不写入 `localStorage`）；
   - **全输入纯注释变动无感忽略 + 发送 Worker 前极致清理压缩**：在主输入框、排除规则框、底包模板、自定义 JSONC 规则框及离线互转框中增删改任意注释（`#`、`//`、`;`、`/* ... */` 停用节点块）或空白行时，**不触发体检过期、不重置已生成订阅与短链、不丢失测活延迟缓存，并在浏览器本地自动重映射体检来源行号**；所有发送到 Worker 的请求（`/api/preview`、`/clash/validate`、生成订阅长短链查询串、`/config`）均在前端先行**极致剥离全部非指令注释、停用旧订阅 Token、空行与多余空白（JSONC 自动单行紧凑化）**，仅在「操作历史」中以 Gzip 压缩完整保留并还原原始注释（同一有效订阅修改注释不会产生重复历史条目）。
-- **全编辑区本地打包 CodeMirror 6 套件**：全站 4 处编辑区域（18 行主输入源工作台、动态屏蔽节点规则框、基础配置模板与自定义 JSONC 规则框）均由本地单文件打包的 CodeMirror 6 驱动（`/assets/xuker-editor.js`，零外部 CDN 脚本依赖，`immutable` + `ETag/304` 强缓存），支持异构词法高亮、行号栏、`/* ... */` 与 `{}`/`[]`/YAML 代码折叠、深浅色自动同步、多步 `⌘Z`/`⌘⇧Z` 撤销重做及行号一键跳转。原生支持 `#`、`//`、`;` 单行/行尾注释与 `/* ... */` 多行块注释（快捷键 `⌘/` 或 `Ctrl+/`、`Shift+Alt+A` 或 `⌘⇧/`）。
+- **全编辑区本地打包 CodeMirror 6 套件**：全站 4 处编辑区域（18 行主输入源工作台、动态屏蔽节点规则框、基础配置模板与自定义 JSONC 规则框）均由本地单文件打包的 CodeMirror 6 驱动（`/assets/subsinker-editor.js`，零外部 CDN 脚本依赖，`immutable` + `ETag/304` 强缓存），支持异构词法高亮、行号栏、`/* ... */` 与 `{}`/`[]`/YAML 代码折叠、深浅色自动同步、多步 `⌘Z`/`⌘⇧Z` 撤销重做及行号一键跳转。原生支持 `#`、`//`、`;` 单行/行尾注释与 `/* ... */` 多行块注释（快捷键 `⌘/` 或 `Ctrl+/`、`Shift+Alt+A` 或 `⌘⇧/`）。
 - **后台全链路 KV 存储去重（零冗余空间占用）**：
-  - **短链去重（`/shorten-v2`）**：对订阅查询参数做规范化排序与 SHA-256 反向索引（`xuker:shortlink:idx:*`），多次对相同订阅生成随机短链时直接复用已有安全短码（零新增 KV Key、零重复写入）；传入固定 `shortCode` 且内容未变时自动跳过冗余 `kv.put`；
-  - **操作历史去重与前端缓存（`/api/snapshots`）**：按生成的有效订阅链接特征计算跨日期全局指纹，多次点击「生成订阅」若有效订阅未变，前端会话直接短路、后端零重复分配 `xuker:snapshots:item:*`；反复打开历史抽屉或还原同一历史记录均优先命中前端内存缓存；
+  - **短链去重（`/shorten-v2`）**：对订阅查询参数做规范化排序与 SHA-256 反向索引（`subsinker:shortlink:idx:*`），多次对相同订阅生成随机短链时直接复用已有安全短码（零新增 KV Key、零重复写入）；传入固定 `shortCode` 且内容未变时自动跳过冗余 `kv.put`；
+  - **操作历史去重与前端缓存（`/api/snapshots`）**：按生成的有效订阅链接特征计算跨日期全局指纹，多次点击「生成订阅」若有效订阅未变，前端会话直接短路、后端零重复分配 `subsinker:snapshots:item:*`；反复打开历史抽屉或还原同一历史记录均优先命中前端内存缓存；
   - **底包配置去重（`/config`）**：相同 JSON/YAML/INI 底包模板规范化后通过反向哈希复用同一 `configId`。
 - **现代协议无损往返与深层指纹去重**：原生支持 `VLESS + XHTTP (SplitHTTP)`（完整双向映射 `extra` JSON、`reuse-settings`、`download-settings`）与 `ECH`（`ech` <-> `ech-opts`）、`VLESS` / `Trojan` Reality 新字段（显式 `fp`、`spx` / `spider-x`、后量子 `pqv` / `mldsa65-verify`，输出 Sing-Box 时自动剥离专属扩展防报错）、`Hysteria2` / `Trojan` 含 `user:pass` 与 `@` 复杂密码保真、上游 YAML 字符串布尔值（`"true"`/`"false"`）安全修正、可编辑 `snell://` 分享链接互转以及 Mihomo 专属 `mieru` / `sudoku` / `masque` 协议透传；指纹比对完整覆盖全部握手参数（含 `spx`、`pqv`、`ech`），防止占位假节点吞噬真节点并保留跨地区 Anycast 标签。
 - **动态与交互式双层失效清理**：短链拉取时动态剥离失联源、套餐到期占位假节点与动态屏蔽名单节点；工作台「节点体检 → 本机 Clash 测活」支持连接本地 `127.0.0.1:9090` / `:9097` 直推热加载并并发探测延迟，一键剔除手工死节点并将远程订阅内死节点加入动态屏蔽名单。
@@ -36,7 +36,7 @@
 - **按日期倒序的操作历史、Gzip 压缩同步与只读 Diff 防覆盖确认**：仅在点击底部「生成订阅」产出最终订阅链接（及发布固定短链）时，自动将输入源与全部配置经 Web Streams `gzip` 压缩后同步至后端 KV（保留最近 50 条）；单纯的「节点体检」仅压缩记录在本机 `localStorage`（最多 30 条）。从顶部「操作历史」还原记录覆盖未保存编辑前、或保存自定义底包模板覆盖已存基线前，自动弹出**只读行级 Diff 与策略差异预览弹窗**（也可随时点击「对比」主动检视差异），还原后在页面顶部醒目标注「当前为历史还原」状态。
 - **WebAuthn 通行密钥（Passkey）免密免验证码一键登录、多重防爆破保护与 AI Agent 专用 `API_TOKEN`**：
   - **WebAuthn Passkey（Touch ID / Face ID / Windows Hello）**：基于原生 WebCrypto（`ES256` / `Ed25519` / `RS256`）与无状态 HMAC 挑战校验，**日常指纹/面容登录消耗 0 次 KV `put` 写入且免做图形验证码与 PoW**，同时完整保留管理员密码 + 纯矢量算术验证码 + WebCrypto SHA-256 算力证明（PoW）兜底；
-  - **受限 `API_TOKEN` 与便携 AI Agent 技能（`skills/xuker/SKILL.md`）**：可选配置独立 `API_TOKEN`（通过 `Authorization: Bearer <token>` 或 `X-API-Key` 调用 `/api/preview`、`/shorten-v2`、`/resolve`、`/config` 及各端转换接口），供 Claude Code / Codex / Gemini CLI 等终端 Agent 免 PoW 自动化体检与维护短链，同时严格禁止 `API_TOKEN` 访问 `/auth/*` 通行密钥管理与后台 HTML 页面（返回 `403`）；
+  - **受限 `API_TOKEN` 与便携 AI Agent 技能（`skills/subsinker/SKILL.md`）**：可选配置独立 `API_TOKEN`（通过 `Authorization: Bearer <token>` 或 `X-API-Key` 调用 `/api/preview`、`/shorten-v2`、`/resolve`、`/config` 及各端转换接口），供 Claude Code / Codex / Gemini CLI 等终端 Agent 免 PoW 自动化体检与维护短链，同时严格禁止 `API_TOKEN` 访问 `/auth/*` 通行密钥管理与后台 HTML 页面（返回 `403`）；
   - **一链通自适应短链与防探测轮换**：支持 `/auto` 与 `/a/:code` 按客户端 `User-Agent` 自适应一链分发全端配置，可选开启**「仅允许代理客户端拉取（`client_only=true`）」**对普通浏览器与聊天软件链接预览爬虫静默返回 `404`，并支持**「轮换短码」**一键吊销旧短码与反向索引。
 
 ## 支持矩阵
@@ -77,7 +77,7 @@ npm run dev:node
 
 1. 创建专属 KV 命名空间并记录返回的 `id`：
    ```bash
-   npx wrangler kv namespace create XUKER_KV
+   npx wrangler kv namespace create SUBSINKER_KV
    ```
 2. 复制私有配置模板并填入 KV `id`（如需绑定 Cloudflare 托管域名，可在 `routes` 中开启 `custom_domain = true`）：
    ```bash
@@ -125,7 +125,7 @@ npm run build:node && PORT=8787 node dist/node-server.cjs
 | `/shorten-v2` | `POST` | 生成、复用、按 `shortCode` 原址更新固定短链，或通过 `revokeCode` + `forceRotate` 一键吊销旧短码并轮换新短码 |
 | `/a/:code`、`/c/:code`、`/k/:code`、`/b/:code`、`/s/:code`、`/l/:code`、`/q/:code`、`/f/:code`、`/x/:code` | `GET` | 客户端只读固定短链（`/a` 自适应一链多端，`/c` Clash Meta，`/k` Clash Legacy，`/b` Sing-Box，`/s` Surge，`/l` Loon，`/q` Quantumult X，`/f` Surfboard，`/x` Xray；支持 `client_only=true` 静默拦截浏览器与预览爬虫） |
 | `/resolve` | `GET` | 反解析全部同源短链前缀（`a/c/k/b/s/l/q/f/x`），供网页端自动回填历史配置与过滤规则 |
-| `/assets/xuker-editor.js`、`/assets/xuker-converter.js` | `GET` | 本地打包的 CodeMirror 6 编辑器与纯浏览器离线双向格式互转引擎（带 `ETag/304` 与 `immutable` 强缓存） |
+| `/assets/subsinker-editor.js`、`/assets/subsinker-converter.js` | `GET` | 本地打包的 CodeMirror 6 编辑器与纯浏览器离线双向格式互转引擎（带 `ETag/304` 与 `immutable` 强缓存） |
 | `/auth/challenge`、`/auth/login`、`/auth/logout` | `GET` / `POST` | 私有模式下签发矢量验证码 + PoW 挑战、校验密码登录并管理 `HttpOnly` 签名会话 |
 | `/auth/passkey/login/*`、`/auth/passkey/register/*`、`/auth/passkeys` | `GET` / `POST` / `DELETE` | WebAuthn Passkey 免密免验证码挑战签发、断言验签登录（0 KV 写入）及已登录管理员的设备绑定与解绑管理 |
 
@@ -134,7 +134,7 @@ npm run build:node && PORT=8787 node dist/node-server.cjs
 - [私有订阅聚合部署与安全防护指南](docs/private-deployment.md)（含 WebAuthn Passkey 免密登录与受限 `API_TOKEN` / AI Agent 自动化配置）
 - [多源聚合、无损去重与失效订阅/节点动态清理指南](docs/smart-subscription.md)
 - [客户端导入与订阅诊断常见问题排查指南](docs/troubleshooting.md)（含 FlClash `校验 TLS 证书` 报错、`HTTP 3xx` 迁移一键替换、`0 节点` 与 `超限` 诊断、`403` 机房拦截透传等）
-- [AI Agent 便携技能说明](skills/xuker/SKILL.md)（供 Claude Code / Codex / Gemini CLI 通过 `API_TOKEN` 调用 API 执行订阅体检与短链更新）
+- [AI Agent 便携技能说明](skills/subsinker/SKILL.md)（供 Claude Code / Codex / Gemini CLI 通过 `API_TOKEN` 调用 API 执行订阅体检与短链更新）
 
 ## 致谢
 

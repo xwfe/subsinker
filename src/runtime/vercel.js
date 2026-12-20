@@ -16,7 +16,7 @@ export function createVercelRuntime(env = process.env) {
             privateMode: env.PRIVATE_MODE === 'true' || (env.PRIVATE_MODE !== 'false' && hasAdminPassword),
             adminUsername: env.ADMIN_USERNAME,
             adminPassword: env.ADMIN_PASSWORD,
-            ...((env.API_TOKEN || env.XUKER_API_TOKEN) ? { apiToken: String(env.API_TOKEN || env.XUKER_API_TOKEN).trim() } : {}),
+            ...((env.API_TOKEN || env.SUBSINKER_API_TOKEN) ? { apiToken: String(env.API_TOKEN || env.SUBSINKER_API_TOKEN).trim() } : {}),
             ...(env.TURNSTILE_SITE_KEY ? { turnstileSiteKey: env.TURNSTILE_SITE_KEY } : {}),
             ...(env.TURNSTILE_SECRET_KEY ? { turnstileSecretKey: env.TURNSTILE_SECRET_KEY } : {})
         }

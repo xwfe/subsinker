@@ -100,7 +100,7 @@ describe('formLogic toString fix', () => {
     expect(data.generatedLinks).toBeNull();
   });
 
-  it('distinguishes same-origin Xuker short links from external airport /s/<token> URLs and protects private-mode client imports', async () => {
+  it('distinguishes same-origin Subsinker short links from external airport /s/<token> URLs and protects private-mode client imports', async () => {
     const sep = ':' + '//';
     const hostOrig = 'https' + sep + 'sub.example.com';
     const airportSub = 'https' + sep + 'airport.other.com/s/secretToken123';
@@ -110,14 +110,14 @@ describe('formLogic toString fix', () => {
     const run = new Function('window', 'fetch', 'localStorage', 'alert', '(' + formLogicFn.toString() + ')(); return window.formData();');
     const data = run(fakeWindow, fetchMock, storage, vi.fn());
 
-    // Foreign airport /s/<token> must NOT be mistaken for a Xuker short link
+    // Foreign airport /s/<token> must NOT be mistaken for a Subsinker short link
     expect(data.isSubscriptionUrl(airportSub)).toBe(false);
     expect(data.isSubscriptionUrl(`${hostOrig}/c/0123456789abcdef0123456789abcdef`)).toBe(true);
 
-    // Random 32-char token uses human-friendly 'Xuker' profile name instead of hex hash
+    // Random 32-char token uses human-friendly 'Subsinker' profile name instead of hex hash
     const generatedToken = data.generateRandomShortCode();
     expect(generatedToken).toMatch(/^[a-f0-9]{32}$/);
-    expect(data.getReadableProfileName()).toBe('Xuker');
+    expect(data.getReadableProfileName()).toBe('Subsinker');
 
     // In privateMode, HTTP 400 on invalid shortCode must abort importToClient rather than launching Basic-Auth raw URL
     data.customShortCode = 'too-short';
@@ -164,7 +164,7 @@ describe('formLogic toString fix', () => {
     await data.importToClient('clash');
     expect(data.shortenedLinks.clash).toBe(`${hostOrig}/c/${code}`);
     expect(fakeWindow.location.href).toContain(encodeURIComponent(`${hostOrig}/c/${code}`));
-    expect(fakeWindow.location.href).toContain('&name=Xuker');
+    expect(fakeWindow.location.href).toContain('&name=Subsinker');
     expect(fakeWindow.location.href.startsWith('clash' + sep + 'install-config?url=')).toBe(true);
 
     await data.importToClient('clash', 'flclash');
@@ -176,7 +176,7 @@ describe('formLogic toString fix', () => {
     expect(data.qrSvgHtml).toContain('<svg');
     data.updateQrModalMode('flclash');
     expect(data.qrModalUrl.startsWith('flclash' + sep + 'install-config?url=')).toBe(true);
-    expect(data.qrModalUrl).toContain('&name=Xuker');
+    expect(data.qrModalUrl).toContain('&name=Subsinker');
     expect(data.qrSvgHtml).toContain('<svg');
 
     data.localClashApiUrl = localApi;

@@ -9,7 +9,7 @@ import { buildNodePreview } from '../src/services/nodePreviewService.js';
 
 describe('Workbench layout hierarchy, persistent preview in primary card & Alpine v3 expression safety', () => {
     it('places #node-preview-panel at the bottom of #primary-workbench-card, contains zero Alpine v3 x-for destructuring or nested template x-cloak, and keeps a single bottom submit', async () => {
-        const origin = ['https:', '//sub.xuker.test'].join('');
+        const origin = ['https:', '//sub.subsinker.test'].join('');
 
         // ADMIN_PASSWORD automatically enables privateMode so 退出 is always present
         const autoPrivateRuntime = createCloudflareRuntime({ ADMIN_PASSWORD: 'test-password-123456789' });
@@ -97,10 +97,10 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
     });
 
     it('expands/collapses 节点清单 and source details, and keeps result panels persistently open across edits until explicitly collapsed', async () => {
-        const origin = ['https:', '//sub.xuker.test'].join('');
+        const origin = ['https:', '//sub.subsinker.test'].join('');
         const sep = ':' + '//';
-        const line1 = `vless${sep}11111111-1111-4111-8111-111111111111@jp.xuker.test:443?security=reality&pbk=demoKey&sid=01#🇯🇵 Tokyo-01`;
-        const line2 = `hy2${sep}pass@sg.xuker.test:8443?sni=sg.xuker.test#🇸🇬 Singapore-02`;
+        const line1 = `vless${sep}11111111-1111-4111-8111-111111111111@jp.subsinker.test:443?security=reality&pbk=demoKey&sid=01#🇯🇵 Tokyo-01`;
+        const line2 = `hy2${sep}pass@sg.subsinker.test:8443?sni=sg.subsinker.test#🇸🇬 Singapore-02`;
         const multiInput = `${line1}\n${line2}`;
 
         const realPreview = await buildNodePreview(multiInput, { mode: 'custom' });
@@ -228,8 +228,8 @@ describe('Backend KV storage deduplication for identical subscriptions & configs
         const putSpy = vi.spyOn(kv, 'put');
         const shortLinks = new ShortLinkService(kv);
 
-        const q1 = '?config=vless%3A%2F%2Fnode.xuker.test%3A443%23HK&ua=&group_by_country=true';
-        const q1Reordered = '?group_by_country=true&ua=&config=vless%3A%2F%2Fnode.xuker.test%3A443%23HK';
+        const q1 = '?config=vless%3A%2F%2Fnode.subsinker.test%3A443%23HK&ua=&group_by_country=true';
+        const q1Reordered = '?group_by_country=true&ua=&config=vless%3A%2F%2Fnode.subsinker.test%3A443%23HK';
 
         const firstCode = await shortLinks.createShortLink(q1);
         expect(firstCode).toHaveLength(32);

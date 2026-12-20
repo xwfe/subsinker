@@ -1,4 +1,5 @@
-export const PASSKEY_STORAGE_KEY = 'xuker:auth:passkeys:v1';
+export const PASSKEY_STORAGE_KEY = 'subsinker:auth:passkeys:v1';
+const LEGACY_PASSKEY_STORAGE_KEY = 'xuker:auth:passkeys:v1';
 const MAX_PASSKEYS = 10;
 const PASSKEY_CACHE_TTL_MS = 30 * 1000;
 
@@ -290,7 +291,7 @@ export async function readPasskeyStore(kv) {
     if (cachedStoreEntry && cachedStoreEntry.kvRef === kv && (now - cachedStoreEntry.ts) <= PASSKEY_CACHE_TTL_MS) {
         return cachedStoreEntry.credentials;
     }
-    const raw = await kv.get(PASSKEY_STORAGE_KEY);
+    const raw = (await kv.get(PASSKEY_STORAGE_KEY)) || (await kv.get(LEGACY_PASSKEY_STORAGE_KEY));
     let credentials = [];
     if (raw) {
         try {

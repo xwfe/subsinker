@@ -16,7 +16,7 @@ export function startNodeHttpServer(app, { port = 8787, logger = console } = {})
     });
 
     server.listen(port, () => {
-        logger.info?.(`Xuker listening on 0.0.0.0:${port}`);
+        logger.info?.(`Subsinker listening on 0.0.0.0:${port}`);
     });
 
     return server;

@@ -140,7 +140,7 @@ test('direct mode bypasses proxy DNS when the node is unavailable', async t => {
     const version = versionOutput.match(/sing-box version (1\.(?:11|12|14))\./)?.[1];
     assert.ok(version, `Expected sing-box 1.11, 1.12 or 1.14; got ${versionOutput}`);
     const baseConfig = version === '1.11' ? SING_BOX_CONFIG_V1_11 : SING_BOX_CONFIG;
-    const directory = await mkdtemp(join(tmpdir(), 'xuker-dns-direct-'));
+    const directory = await mkdtemp(join(tmpdir(), 'subsinker-dns-direct-'));
     t.after(() => rm(directory, { recursive: true, force: true }));
 
     const direct = await dnsFixture(t);
@@ -201,7 +201,7 @@ test('generated DNS policy preserves bootstrap and real-IP routing', async t => 
     const version = versionOutput.match(/sing-box version (1\.(?:11|12|14))\./)?.[1];
     assert.ok(version, `Expected sing-box 1.11, 1.12 or 1.14; got ${versionOutput}`);
     const baseConfig = version === '1.11' ? SING_BOX_CONFIG_V1_11 : SING_BOX_CONFIG;
-    const directory = await mkdtemp(join(tmpdir(), 'xuker-dns-'));
+    const directory = await mkdtemp(join(tmpdir(), 'subsinker-dns-'));
     t.after(() => rm(directory, { recursive: true, force: true }));
 
     for (const scenario of [

@@ -14,7 +14,7 @@
 工作台采用**「顶部胶囊三工作区 + 虚拟路由（`订阅聚合 /` · `格式互转 /converter` · `规则与底包 /rules`）」**架构，点击顶部胶囊切换时通过 `history.pushState` 零 Worker 请求瞬时响应，并完整共享当前内存中的体检节点池与规则策略：
 
 1. **顶部导航栏（三工作区胶囊 + `操作历史` + `退出`）**：居中胶囊支持在「订阅聚合」「格式互转（离线）」「规则与底包（带自定义项计数徽标）」间自由切换（切换至「格式互转」时工作台自动拓宽至 `max-w-7xl` 双栏宽屏）；右侧集中放置「操作历史」（带历史条数与还原态高亮）、语言切换、主题切换与醒目「退出」按钮（只要配置了 `ADMIN_PASSWORD` 或 `PRIVATE_MODE=true` 即自动启用）。
-   - **「格式互转（`/converter`）」纯浏览器离线双向转换**：由 `/assets/xuker-converter.js` 在本地浏览器内存驱动，**0 Worker 请求、0 KV 消耗、0 凭据上传**。支持 12 种代理协议与 9 种目标格式（`Clash Meta`、`Clash Legacy / Premium`、`Sing-Box`、`Surge 5`、`Loon`、`Quantumult X`、`Surfboard`、`URI 节点链接`、`Base64`）实时双向互转，提供**「完整可运行配置 / 仅节点段」**切换、**「⇄ 互换方向（配置 ↔ 链接）」**、目标内核不兼容协议自动剔除明细横幅、离线文件下载，以及**一键从体检内存池零请求导入节点 / 送回订阅聚合生成固定短链**。
+   - **「格式互转（`/converter`）」纯浏览器离线双向转换**：由 `/assets/subsinker-converter.js` 在本地浏览器内存驱动，**0 Worker 请求、0 KV 消耗、0 凭据上传**。支持 12 种代理协议与 9 种目标格式（`Clash Meta`、`Clash Legacy / Premium`、`Sing-Box`、`Surge 5`、`Loon`、`Quantumult X`、`Surfboard`、`URI 节点链接`、`Base64`）实时双向互转，提供**「完整可运行配置 / 仅节点段」**切换、**「⇄ 互换方向（配置 ↔ 链接）」**、目标内核不兼容协议自动剔除明细横幅、离线文件下载，以及**一键从体检内存池零请求导入节点 / 送回订阅聚合生成固定短链**。
 2. **主工作台卡片内嵌常驻「节点体检」、缓存优先零请求操作与单节点二维码直享**：
    - 工作台右上角提供**「节点体检」**入口，**体检结果直接呈现在主输入卡片（`#primary-workbench-card`）底部**，与上方编辑器同屏对照；
    - **常驻不自动消失**：无论是主卡片底部的体检面板还是页面底部的订阅链接面板，在修改输入源或切换配置后均**常驻保持显示**（仅提示可刷新），除非用户主动点击「收起 / 收起面板」或执行「重置」；
@@ -32,7 +32,7 @@
      - `@include="香港|日本|IEPL"`、`@exclude="倍率|测试"`（单源正则保留/排除，不影响其他机场订阅）；
      - `@dialer="🇭🇰 香港专线 01"` 与 `@dialer-copy`（**跨源链式落地代理**：将该源节点挂载到任意其他源节点或策略组之后作为落地出口，自动转换为 Clash `dialer-proxy`、Sing-Box `detour` 与 Surge `underlying-proxy`；加 `@dialer-copy` 时同时保留原始直连节点与 `[链式]` 克隆节点；若前置中转源失联或被目标客户端跳过，服务端自动安全剔除对应链式节点以防直连暴露真实本机 IP）；
      - `@redirect=follow`（允许该源最多 3 跳 HTTPS 3xx 重定向跟随，且每一跳均执行公网域名与防内网 SSRF 校验；若机场已迁移域名，节点体检支持一键替换为 3xx 指向的新地址并自动注释保留原地址）；
-     - `@expand-providers`（**单层嵌套 `proxy-providers` 安全展开**：部分上游机场返回的 Clash YAML 顶层 `proxies` 为空，而将节点放在 `proxy-providers` 中；Xuker 默认对**与父订阅完全同域名**的公网 HTTPS `type: http` 及 `type: inline` 子订阅自动执行 `depth = 1` 单层展开，并按 `proxy-groups[].use` 引用顺序优先提取、完整应用 `filter` / `exclude-filter` / `override`；若子订阅位于不同 CDN 域名，勾选或声明 `@expand-providers` 即可在通过防 SSRF 校验并**自动剥离父源自定义 `@headers` 防跨站泄密**的前提下安全展开，同时严格禁止 `depth > 1` 套娃递归）；
+     - `@expand-providers`（**单层嵌套 `proxy-providers` 安全展开**：部分上游机场返回的 Clash YAML 顶层 `proxies` 为空，而将节点放在 `proxy-providers` 中；Subsinker 默认对**与父订阅完全同域名**的公网 HTTPS `type: http` 及 `type: inline` 子订阅自动执行 `depth = 1` 单层展开，并按 `proxy-groups[].use` 引用顺序优先提取、完整应用 `filter` / `exclude-filter` / `override`；若子订阅位于不同 CDN 域名，勾选或声明 `@expand-providers` 即可在通过防 SSRF 校验并**自动剥离父源自定义 `@headers` 防跨站泄密**的前提下安全展开，同时严格禁止 `depth > 1` 套娃递归）；
      - `@passthrough=provider`（当机场开启 Cloudflare Bot Fight 封禁 Worker 机房 IP 导致改 UA 仍 403 时，在 `custom` Clash 配置中生成携带独立 `header.User-Agent` / `filter` / `override` 含 `dialer-proxy` 的原生 `proxy-providers`，交由本机 Clash 客户端直连拉取）；
      - `@headers="X-Custom-Token: xxx"`（单源自定义安全请求头，自动剥离 `Host`/`Cookie`/`CF-*` 等敏感或逐跳头，跨域名跳转或跨域名嵌套子订阅时自动隔离剥离，且 `/api/preview` 仅回显键名绝不泄露密钥值）。
    - **第 2 层 · 全局拉取、命名模板与客户端自动更新周期（体检与所有输出模式共用）**：「全局默认拉取头」默认采用 `clash.meta`（绝不向上游机场透传浏览器 `Mozilla/5.0` UA）；全局 `replace`（正则/字面量替换）与 `rename`（变量命名模板）在跨源去重后统一执行，保证 `$Index` 与 `$DupIndex` 连续无断号；配置 `update_interval=<小时数>`（`1..8760`）后，`/clash`（含 `inline` 与 `custom`）自动返回标准 `profile-update-interval` 响应头，`/surge` 与 `/surfboard` 同步写入 `#!MANAGED-CONFIG interval=<秒>`。
@@ -40,7 +40,7 @@
 
 ## 无损深层指纹去重与现代协议保真机制
 
-当多条订阅（如机场主备链接、多聚合源或混贴片段）包含底层完全一致的重复节点时，Xuker 默认执行**无损深层指纹去重**（也可在界面取消勾选「无损合并同参数重复节点」，传 `dedupe=false` 保留 100% 原始条目）：
+当多条订阅（如机场主备链接、多聚合源或混贴片段）包含底层完全一致的重复节点时，Subsinker 默认执行**无损深层指纹去重**（也可在界面取消勾选「无损合并同参数重复节点」，传 `dedupe=false` 保留 100% 原始条目）：
 
 1. **全协议深层握手路由指纹**：完整纳入 VLESS / Trojan Reality `public-key` + `short-id` + `spider-x` (`spx`) + 后量子 `mldsa65-verify` (`pqv`)、`ech`、`flow`、`sni`、`alpn`、WS/gRPC/HTTPUpgrade/XHTTP 传输参数、SSR `protocol-param`/`obfs-param`、Hysteria2 `user:pass` / `@` 密码与端口跳跃 `ports`/`obfs`、HTTP/SOCKS5 认证与 `headers`、WireGuard 隧道地址与 `reserved` 字节以及链式 `dialer-proxy`。
 2. **反占位吞噬保护**：去重器遇到同指纹的真实业务节点时，会**原位替换掉前面的提示占位节点**，绝不让假提示节点吞掉真节点。

@@ -12,7 +12,7 @@ import {
     verifyPasskeyAssertion
 } from '../services/passkeyAuthService.js';
 
-export const SESSION_COOKIE_NAME = 'xuker_session';
+export const SESSION_COOKIE_NAME = 'subsinker_session';
 const REMEMBER_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
 const TRANSIENT_SESSION_SECONDS = 24 * 60 * 60; // 24 hours ceiling when "remember" is unchecked
 const CHALLENGE_TTL_SECONDS = 5 * 60; // 5 minutes per captcha challenge
@@ -308,7 +308,7 @@ async function verifyAdminCredentials(username, password, config) {
 }
 
 async function getHmacKey(config, purpose) {
-    const secretBytes = encoder.encode(`xuker-${purpose}-v1:${config.adminUsername}:${config.adminPassword}`);
+    const secretBytes = encoder.encode(`subsinker-${purpose}-v1:${config.adminUsername}:${config.adminPassword}`);
     return crypto.subtle.importKey(
         'raw',
         secretBytes,
@@ -514,8 +514,8 @@ async function verifyScopedApiToken(candidateToken, config) {
         return false;
     }
     const [actualHash, expectedHash] = await Promise.all([
-        crypto.subtle.digest('SHA-256', encoder.encode(`xuker-api-token:${candidateToken}`)),
-        crypto.subtle.digest('SHA-256', encoder.encode(`xuker-api-token:${configured}`))
+        crypto.subtle.digest('SHA-256', encoder.encode(`subsinker-api-token:${candidateToken}`)),
+        crypto.subtle.digest('SHA-256', encoder.encode(`subsinker-api-token:${configured}`))
     ]);
     return constantTimeEqualBytes(new Uint8Array(actualHash), new Uint8Array(expectedHash));
 }
@@ -607,7 +607,7 @@ export function withPrivateAccess(app, config, kv = null) {
 
     const secured = new Hono();
 
-    const STATIC_BUNDLE_PATHS = new Set(['/assets/xuker-editor.js', '/assets/xuker-converter.js']);
+    const STATIC_BUNDLE_PATHS = new Set(['/assets/subsinker-editor.js', '/assets/subsinker-converter.js']);
     const WORKSPACE_VIEW_PATHS = new Set(['/', '/converter', '/rules']);
 
     secured.use('*', async (c, next) => {
@@ -932,11 +932,11 @@ export function withPrivateAccess(app, config, kv = null) {
                     challengeToken,
                     options: {
                         challenge,
-                        rp: { name: 'Xuker', id: rpId },
+                        rp: { name: 'Subsinker', id: rpId },
                         user: {
                             id: bytesToBase64Url(encoder.encode(`admin:${config.adminUsername}`)),
                             name: config.adminUsername,
-                            displayName: `${config.adminUsername} (Xuker)`
+                            displayName: `${config.adminUsername} (Subsinker)`
                         },
                         pubKeyCredParams: [
                             { type: 'public-key', alg: -7 },

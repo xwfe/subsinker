@@ -946,7 +946,7 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
 
         const dumped = yaml.dump(this.config, { noRefs: true, lineWidth: -1 });
         if (this.clashKernel === 'legacy' && this.skippedLegacyProtocols.length > 0) {
-            return `# Xuker 内核兼容保护：Clash Legacy (Premium) 模式已自动跳过 ${this.skippedLegacyProtocols.length} 个不兼容现代协议节点\n${dumped}`;
+            return `# Subsinker 内核兼容保护：Clash Legacy (Premium) 模式已自动跳过 ${this.skippedLegacyProtocols.length} 个不兼容现代协议节点\n${dumped}`;
         }
         return dumped;
     }

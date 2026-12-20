@@ -83,25 +83,25 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
 
     const inlineScript = `
       (function () {
-        var form = document.getElementById('xuker-login-form');
+        var form = document.getElementById('subsinker-login-form');
         if (!form) return;
-        var userEl = document.getElementById('xuker-username');
-        var passEl = document.getElementById('xuker-password');
-        var captchaEl = document.getElementById('xuker-captcha-answer');
-        var captchaBox = document.getElementById('xuker-captcha-svg');
-        var powBadge = document.getElementById('xuker-pow-status');
-        var honeypotEl = document.getElementById('xuker-website-hp');
-        var remEl = document.getElementById('xuker-remember');
-        var toggleBtn = document.getElementById('xuker-toggle-pw');
-        var toggleIcon = document.getElementById('xuker-toggle-pw-icon');
-        var errBox = document.getElementById('xuker-login-error');
-        var errText = document.getElementById('xuker-login-error-text');
-        var submitBtn = document.getElementById('xuker-login-submit');
-        var submitLabel = document.getElementById('xuker-login-submit-label');
-        var passkeyBox = document.getElementById('xuker-passkey-box');
-        var passkeyBtn = document.getElementById('xuker-passkey-login-btn');
-        var passkeyLabel = document.getElementById('xuker-passkey-login-label');
-        var passkeyBadge = document.getElementById('xuker-passkey-ready-badge');
+        var userEl = document.getElementById('subsinker-username');
+        var passEl = document.getElementById('subsinker-password');
+        var captchaEl = document.getElementById('subsinker-captcha-answer');
+        var captchaBox = document.getElementById('subsinker-captcha-svg');
+        var powBadge = document.getElementById('subsinker-pow-status');
+        var honeypotEl = document.getElementById('subsinker-website-hp');
+        var remEl = document.getElementById('subsinker-remember');
+        var toggleBtn = document.getElementById('subsinker-toggle-pw');
+        var toggleIcon = document.getElementById('subsinker-toggle-pw-icon');
+        var errBox = document.getElementById('subsinker-login-error');
+        var errText = document.getElementById('subsinker-login-error-text');
+        var submitBtn = document.getElementById('subsinker-login-submit');
+        var submitLabel = document.getElementById('subsinker-login-submit-label');
+        var passkeyBox = document.getElementById('subsinker-passkey-box');
+        var passkeyBtn = document.getElementById('subsinker-passkey-login-btn');
+        var passkeyLabel = document.getElementById('subsinker-passkey-login-label');
+        var passkeyBadge = document.getElementById('subsinker-passkey-ready-badge');
 
         var MSG_EMPTY_PW = ${JSON.stringify(copy.emptyPassword)};
         var TXT_PK_BTN = ${JSON.stringify(copy.passkeyBtn)};
@@ -433,15 +433,15 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
                             </div>
 
                             {passkeySupported ? (
-                                <div id="xuker-passkey-box" class="hidden mb-4 space-y-3.5">
+                                <div id="subsinker-passkey-box" class="hidden mb-4 space-y-3.5">
                                     <button
-                                        id="xuker-passkey-login-btn"
+                                        id="subsinker-passkey-login-btn"
                                         type="button"
                                         class="w-full py-2.5 px-4 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-sm font-semibold shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                                     >
                                         <i class="fas fa-fingerprint text-sm"></i>
-                                        <span id="xuker-passkey-login-label">{copy.passkeyBtn}</span>
-                                        <span id="xuker-passkey-ready-badge" class="hidden px-1.5 py-0.5 rounded text-[10px] font-mono bg-white/20 text-white">{copy.passkeyReadyBadge}</span>
+                                        <span id="subsinker-passkey-login-label">{copy.passkeyBtn}</span>
+                                        <span id="subsinker-passkey-ready-badge" class="hidden px-1.5 py-0.5 rounded text-[10px] font-mono bg-white/20 text-white">{copy.passkeyReadyBadge}</span>
                                     </button>
                                     <div class="flex items-center gap-3 text-[11px] text-slate-400 dark:text-slate-500">
                                         <div class="h-px flex-1 bg-slate-200/80 dark:bg-slate-800"></div>
@@ -451,14 +451,14 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
                                 </div>
                             ) : null}
 
-                            <form id="xuker-login-form" class="space-y-4" novalidate>
+                            <form id="subsinker-login-form" class="space-y-4" novalidate>
                                 {/* Hidden honeypot field against automated bot form-fillers */}
                                 <div class="hidden" aria-hidden="true">
-                                    <input id="xuker-website-hp" name="website" type="text" tabindex="-1" autocomplete="off" />
+                                    <input id="subsinker-website-hp" name="website" type="text" tabindex="-1" autocomplete="off" />
                                 </div>
 
                                 <div>
-                                    <label for="xuker-username" class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                                    <label for="subsinker-username" class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                                         {copy.usernameLabel}
                                     </label>
                                     <div class="relative">
@@ -466,7 +466,7 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
                                             <i class="fas fa-user text-xs"></i>
                                         </span>
                                         <input
-                                            id="xuker-username"
+                                            id="subsinker-username"
                                             name="username"
                                             type="text"
                                             value={defaultUsername}
@@ -477,7 +477,7 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
                                 </div>
 
                                 <div>
-                                    <label for="xuker-password" class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                                    <label for="subsinker-password" class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                                         {copy.passwordLabel}
                                     </label>
                                     <div class="relative">
@@ -485,7 +485,7 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
                                             <i class="fas fa-key text-xs"></i>
                                         </span>
                                         <input
-                                            id="xuker-password"
+                                            id="subsinker-password"
                                             name="password"
                                             type="password"
                                             placeholder={copy.passwordPlaceholder}
@@ -494,28 +494,28 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
                                             class="w-full pl-9 pr-10 py-2.5 text-sm rounded-xl bg-slate-50/90 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500/30 focus:border-primary-500 transition-all font-mono"
                                         />
                                         <button
-                                            id="xuker-toggle-pw"
+                                            id="subsinker-toggle-pw"
                                             type="button"
                                             aria-label={copy.showPassword}
                                             class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
                                         >
-                                            <i id="xuker-toggle-pw-icon" class="fas fa-eye text-xs"></i>
+                                            <i id="subsinker-toggle-pw-icon" class="fas fa-eye text-xs"></i>
                                         </button>
                                     </div>
                                 </div>
 
                                 <div>
                                     <div class="flex items-center justify-between mb-1.5">
-                                        <label for="xuker-captcha-answer" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                                        <label for="subsinker-captcha-answer" class="block text-xs font-medium text-slate-700 dark:text-slate-300">
                                             {copy.captchaLabel}
                                         </label>
-                                        <span id="xuker-pow-status" class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+                                        <span id="subsinker-pow-status" class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
                                             {copy.captchaLoading}
                                         </span>
                                     </div>
                                     <div class="flex items-center gap-2.5">
                                         <input
-                                            id="xuker-captcha-answer"
+                                            id="subsinker-captcha-answer"
                                             name="captchaAnswer"
                                             type="text"
                                             inputmode="numeric"
@@ -525,7 +525,7 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
                                             class="flex-1 min-w-0 px-3.5 py-2.5 text-sm font-mono rounded-xl bg-slate-50/90 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500/30 focus:border-primary-500 transition-all"
                                         />
                                         <button
-                                            id="xuker-captcha-svg"
+                                            id="subsinker-captcha-svg"
                                             type="button"
                                             title={copy.captchaRefreshTitle}
                                             class="shrink-0 w-[164px] h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 overflow-hidden flex items-center justify-center text-[11px] text-slate-400 hover:border-primary-400 transition-colors cursor-pointer"
@@ -544,7 +544,7 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
                                 <div class="pt-0.5">
                                     <label class="flex items-start gap-2.5 cursor-pointer select-none">
                                         <input
-                                            id="xuker-remember"
+                                            id="subsinker-remember"
                                             name="remember"
                                             type="checkbox"
                                             checked
@@ -558,21 +558,21 @@ export const LoginPage = ({ lang = 'zh-CN', defaultUsername = 'admin', turnstile
                                 </div>
 
                                 <div
-                                    id="xuker-login-error"
+                                    id="subsinker-login-error"
                                     role="alert"
                                     class="hidden flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-900/70 text-xs text-rose-700 dark:text-rose-300"
                                 >
                                     <i class="fas fa-circle-exclamation text-rose-500 shrink-0"></i>
-                                    <span id="xuker-login-error-text"></span>
+                                    <span id="subsinker-login-error-text"></span>
                                 </div>
 
                                 <button
-                                    id="xuker-login-submit"
+                                    id="subsinker-login-submit"
                                     type="submit"
                                     class="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500 text-white text-sm font-semibold shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                                 >
                                     <i class="fas fa-arrow-right-to-bracket text-xs"></i>
-                                    <span id="xuker-login-submit-label">{copy.submitBtn}</span>
+                                    <span id="subsinker-login-submit-label">{copy.submitBtn}</span>
                                 </button>
                             </form>
 

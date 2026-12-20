@@ -189,7 +189,7 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                     </div>
 
                     <div x-show="!passkeyAvailable" class="px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-800 dark:text-amber-200">
-                        当前运行环境尚未绑定 KV 存储（<code class="font-mono">XUKER_KV</code>），绑定 KV 后即可启用通行密钥持久化。
+                        当前运行环境尚未绑定 KV 存储（<code class="font-mono">SUBSINKER_KV</code>），绑定 KV 后即可启用通行密钥持久化。
                     </div>
 
                     <div x-show="passkeyMessage" class="px-3.5 py-2.5 rounded-xl border text-xs" x-bind:class="passkeyMessageType === 'success' ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200' : (passkeyMessageType === 'error' ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300' : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200')" x-text="passkeyMessage"></div>

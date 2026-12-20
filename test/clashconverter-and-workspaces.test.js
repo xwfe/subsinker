@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import yaml from 'js-yaml';
 import { createApp } from '../src/app/createApp.jsx';
 import { MemoryKVAdapter } from '../src/adapters/kv/memoryKv.js';
-import { convertOffline, XukerConverter } from '../src/client/converterEntry.js';
+import { convertOffline, SubsinkerConverter } from '../src/client/converterEntry.js';
 import {
     detectClientTargetFromUserAgent,
     isRecognizedProxyClientUa,
@@ -61,7 +61,7 @@ describe('Three-workspace architecture, extended client targets & 100% offline b
         vi.restoreAllMocks();
     });
 
-    it('renders /, /converter, and /rules SSR workspaces, protects them in privateMode, and serves /assets/xuker-converter.js with ETag/304', async () => {
+    it('renders /, /converter, and /rules SSR workspaces, protects them in privateMode, and serves /assets/subsinker-converter.js with ETag/304', async () => {
         const publicApp = createApp({ kv: new MemoryKVAdapter() });
 
         const hubRes = await publicApp.request(appUrl('/'));
@@ -87,19 +87,19 @@ describe('Three-workspace architecture, extended client targets & 100% offline b
         expect(rulesHtml).toContain('window.INITIAL_WORKSPACE = "rules"');
         expect(rulesHtml).toContain("appData('rules')");
 
-        const bundleRes = await publicApp.request(appUrl('/assets/xuker-converter.js'));
+        const bundleRes = await publicApp.request(appUrl('/assets/subsinker-converter.js'));
         expect(bundleRes.status).toBe(200);
         expect(bundleRes.headers.get('cache-control')).toContain('max-age=3600');
         const etag = bundleRes.headers.get('etag');
         expect(etag).toBeTruthy();
         const bundleBody = await bundleRes.text();
-        expect(bundleBody).toContain('XukerConverter');
+        expect(bundleBody).toContain('SubsinkerConverter');
 
-        const versionedBundleRes = await publicApp.request(appUrl(`/assets/xuker-converter.js?v=${etag.replace(/"/g, '')}`));
+        const versionedBundleRes = await publicApp.request(appUrl(`/assets/subsinker-converter.js?v=${etag.replace(/"/g, '')}`));
         expect(versionedBundleRes.status).toBe(200);
         expect(versionedBundleRes.headers.get('cache-control')).toContain('immutable');
 
-        const cachedRes = await publicApp.request(appUrl('/assets/xuker-converter.js'), {
+        const cachedRes = await publicApp.request(appUrl('/assets/subsinker-converter.js'), {
             headers: { 'If-None-Match': etag }
         });
         expect(cachedRes.status).toBe(304);
@@ -347,7 +347,7 @@ describe('Three-workspace architecture, extended client targets & 100% offline b
                 history: { pushState: vi.fn() },
                 addEventListener: vi.fn(),
                 dispatchEvent: vi.fn(),
-                XukerConverter,
+                SubsinkerConverter,
                 APP_TRANSLATIONS: {
                     processing: '处理中',
                     convert: '生成订阅',
@@ -396,7 +396,7 @@ describe('Three-workspace architecture, extended client targets & 100% offline b
             };
 
             // 1. Import from health-check RAM cache to Offline Converter (0 network calls)
-            const impRes = await vm.importFromAggregatorToConverter(XukerConverter);
+            const impRes = await vm.importFromAggregatorToConverter(SubsinkerConverter);
             expect(impRes).toEqual({ ok: true, source: 'previewCache', count: 2 });
             expect(vm.activeWorkspace).toBe('converter');
             expect(vm.converterStats.totalParsed).toBe(2);
@@ -404,19 +404,19 @@ describe('Three-workspace architecture, extended client targets & 100% offline b
             expect(vm.converterOutput).toContain('proxies:');
 
             // 2. Switch converter target to Loon -> Reality node auto-filtered
-            await vm.setConverterTarget('loon', XukerConverter);
+            await vm.setConverterTarget('loon', SubsinkerConverter);
             expect(vm.converterStats.exportedCount).toBe(1);
             expect(vm.converterStats.skippedNodes).toHaveLength(1);
             expect(vm.converterOutput).toContain('[Remote Rule]');
 
             // 3. Swap direction (Loon config -> Share URI)
-            await vm.swapConverterDirection(XukerConverter);
+            await vm.swapConverterDirection(SubsinkerConverter);
             expect(vm.converterTarget).toBe('uri');
             expect(vm.converterOutput).toContain(`trojan${SEP}`);
             expect(vm.converterStats.exportedCount).toBe(1);
 
             // 4. Send back to Subscription Hub & generate 9-target links
-            const sendRes = await vm.sendConverterToAggregator(XukerConverter);
+            const sendRes = await vm.sendConverterToAggregator(SubsinkerConverter);
             expect(sendRes.ok).toBe(true);
             expect(vm.activeWorkspace).toBe('hub');
             expect(vm.input).toContain(`trojan${SEP}`);

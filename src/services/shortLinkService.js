@@ -1,6 +1,6 @@
 import { MissingDependencyError } from './errors.js';
 
-const SHORTLINK_HASH_INDEX_PREFIX = 'xuker:shortlink:idx:';
+const SHORTLINK_HASH_INDEX_PREFIX = 'subsinker:shortlink:idx:';
 const encoder = new TextEncoder();
 
 export function canonicalizeQueryString(rawQuery = '') {

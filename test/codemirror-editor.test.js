@@ -6,10 +6,10 @@ import { createApp } from '../src/app/createApp.jsx';
 import { formLogicFn } from '../src/components/formLogic.js';
 import { CODEMIRROR_BUNDLE_ETAG } from '../src/generated/codemirrorBundle.js';
 import {
-    xukerMixedLanguage,
-    xukerExcludeLanguage,
-    xukerJsoncLanguage,
-    xukerFoldExtension
+    subsinkerMixedLanguage,
+    subsinkerExcludeLanguage,
+    subsinkerJsoncLanguage,
+    subsinkerFoldExtension
 } from '../src/client/codemirrorEntry.js';
 
 describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold integration', () => {
@@ -21,20 +21,20 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
                 adminPassword: 'strong-secret-password-2026'
             }
         });
-        const origin = ['https:', '//sub.xuker.test'].join('');
+        const origin = ['https:', '//sub.subsinker.test'].join('');
 
         // Static bundle is accessible and immutable-cached even under privateMode
-        const bundleRes = await app.request(`${origin}/assets/xuker-editor.js?v=${CODEMIRROR_BUNDLE_ETAG}`);
+        const bundleRes = await app.request(`${origin}/assets/subsinker-editor.js?v=${CODEMIRROR_BUNDLE_ETAG}`);
         expect(bundleRes.status).toBe(200);
         expect(bundleRes.headers.get('content-type')).toContain('application/javascript');
         expect(bundleRes.headers.get('cache-control')).toContain('immutable');
         const etag = bundleRes.headers.get('etag');
         expect(etag).toBe(`"${CODEMIRROR_BUNDLE_ETAG}"`);
         const jsBody = await bundleRes.text();
-        expect(jsBody).toContain('XukerEditor');
+        expect(jsBody).toContain('SubsinkerEditor');
 
         // Conditional If-None-Match returns 304 Not Modified with empty body
-        const cachedRes = await app.request(`${origin}/assets/xuker-editor.js?v=${CODEMIRROR_BUNDLE_ETAG}`, {
+        const cachedRes = await app.request(`${origin}/assets/subsinker-editor.js?v=${CODEMIRROR_BUNDLE_ETAG}`, {
             headers: { 'If-None-Match': etag }
         });
         expect(cachedRes.status).toBe(304);
@@ -42,11 +42,11 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
         // Public home HTML wires all 4 editors to CodeMirror 6 modes
         const publicApp = createApp();
         const html = await (await publicApp.request(`${origin}/`)).text();
-        expect(html).toContain(`/assets/xuker-editor.js?v=${CODEMIRROR_BUNDLE_ETAG}`);
-        expect(html).toContain('data-xuker-cm="mixed"');
-        expect(html).toContain('data-xuker-cm="exclude"');
-        expect(html).toContain('data-xuker-cm="config"');
-        expect(html).toContain('data-xuker-cm="jsonc"');
+        expect(html).toContain(`/assets/subsinker-editor.js?v=${CODEMIRROR_BUNDLE_ETAG}`);
+        expect(html).toContain('data-subsinker-cm="mixed"');
+        expect(html).toContain('data-subsinker-cm="exclude"');
+        expect(html).toContain('data-subsinker-cm="config"');
+        expect(html).toContain('data-subsinker-cm="jsonc"');
     });
 
     it('tokenizes heterogeneous mixed inputs without misclassifying URI #fragments as comments and folds /* */ & YAML/JSON blocks', () => {
@@ -54,9 +54,9 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
         const doc = [
             '# 顶部注释',
             '/*',
-            ` * 归档源: https${sep}old.xuker.test/sub`,
+            ` * 归档源: https${sep}old.subsinker.test/sub`,
             ' */',
-            `vless${sep}11111111-1111-4111-8111-111111111111@jp.xuker.test:443?security=tls#🇯🇵 东京 #1 // 晚高峰低延迟`,
+            `vless${sep}11111111-1111-4111-8111-111111111111@jp.subsinker.test:443?security=tls#🇯🇵 东京 #1 // 晚高峰低延迟`,
             'proxies:',
             '  - name: "🇭🇰 香港"',
             '    type: trojan'
@@ -64,7 +64,7 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
 
         const state = EditorState.create({
             doc,
-            extensions: [xukerMixedLanguage, xukerFoldExtension, history()]
+            extensions: [subsinkerMixedLanguage, subsinkerFoldExtension, history()]
         });
 
         const tree = ensureSyntaxTree(state, state.doc.length, 2000);
@@ -103,7 +103,7 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
         // Exclude grammar keeps `#1` inside `exact:🇭🇰 香港 #1` as target label while parsing trailing `//` as comment
         const exState = EditorState.create({
             doc: 'exact:🇭🇰 香港 #1 // 实测超时\n倍率|测试',
-            extensions: [xukerExcludeLanguage]
+            extensions: [subsinkerExcludeLanguage]
         });
         const exTree = ensureSyntaxTree(exState, exState.doc.length, 1000);
         const exTokens = [];
@@ -121,7 +121,7 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
         // JSONC grammar supports // and /* */ comments + brace folding + transaction undo/redo
         let jsonState = EditorState.create({
             doc: '{\n  // 注释\n  "mixed_port": 7890\n}',
-            extensions: [xukerJsoncLanguage, xukerFoldExtension, history()]
+            extensions: [subsinkerJsoncLanguage, subsinkerFoldExtension, history()]
         });
         const jsonFold = foldable(jsonState, jsonState.doc.line(1).from, jsonState.doc.line(1).to);
         expect(jsonFold).not.toBeNull();
@@ -138,9 +138,9 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
         expect(dispatched.doc.toString()).toContain('7897');
     });
 
-    it('delegates comment toggles, configType switching, empty-submit focus, and preview source line jumps to window.XukerEditor when mounted', async () => {
+    it('delegates comment toggles, configType switching, empty-submit focus, and preview source line jumps to window.SubsinkerEditor when mounted', async () => {
         const focusSpy = vi.fn();
-        const xukerEditorSpy = {
+        const subsinkerEditorSpy = {
             has: vi.fn((id) => id === 'input' || id === 'configEditor'),
             getView: vi.fn((id) => (id === 'input' ? { focus: focusSpy } : null)),
             toggleLineComment: vi.fn(),
@@ -148,12 +148,12 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
             setConfigType: vi.fn(),
             jumpToLine: vi.fn()
         };
-        const origin = ['https:', '//sub.xuker.test'].join('');
+        const origin = ['https:', '//sub.subsinker.test'].join('');
         const fakeWindow = {
             APP_TRANSLATIONS: {},
             PREDEFINED_RULE_SETS: {},
             location: { origin, search: '' },
-            XukerEditor: xukerEditorSpy
+            SubsinkerEditor: subsinkerEditorSpy
         };
         const run = new Function('window', '(' + formLogicFn.toString() + ')(); return window.formData();');
         const data = run(fakeWindow);
@@ -164,16 +164,16 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
         expect(focusSpy).toHaveBeenCalledTimes(1);
 
         data.toggleLineComment('input', 'input');
-        expect(xukerEditorSpy.toggleLineComment).toHaveBeenCalledWith('input', '# ');
+        expect(subsinkerEditorSpy.toggleLineComment).toHaveBeenCalledWith('input', '# ');
 
         data.configType = 'singbox';
         data.toggleLineComment('configEditor', 'configEditor');
-        expect(xukerEditorSpy.toggleLineComment).toHaveBeenCalledWith('configEditor', '// ');
+        expect(subsinkerEditorSpy.toggleLineComment).toHaveBeenCalledWith('configEditor', '// ');
 
         data.toggleBlockComment('input', 'input');
-        expect(xukerEditorSpy.toggleBlockComment).toHaveBeenCalledWith('input');
+        expect(subsinkerEditorSpy.toggleBlockComment).toHaveBeenCalledWith('input');
 
         data.jumpToSourceLine({ index: 2, startLine: 12, endLine: 15 });
-        expect(xukerEditorSpy.jumpToLine).toHaveBeenCalledWith('input', 12, 15);
+        expect(subsinkerEditorSpy.jumpToLine).toHaveBeenCalledWith('input', 12, 15);
     });
 });

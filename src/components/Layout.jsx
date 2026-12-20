@@ -19,8 +19,8 @@ export const Layout = (props) => {
         <script src="https://cdn.tailwindcss.com"></script>
         <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet" />
         <script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
-        <script defer src="/assets/xuker-editor.js?v=${CODEMIRROR_BUNDLE_ETAG}"></script>
-        <script defer src="/assets/xuker-converter.js?v=${CONVERTER_BUNDLE_ETAG}"></script>
+        <script defer src="/assets/subsinker-editor.js?v=${CODEMIRROR_BUNDLE_ETAG}"></script>
+        <script defer src="/assets/subsinker-converter.js?v=${CONVERTER_BUNDLE_ETAG}"></script>
         <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.10/dist/cdn.min.js" onerror="window.__alpineFailed=true"></script>
         <script>
           window.__alpineLoaded = false;
@@ -116,12 +116,12 @@ export const Layout = (props) => {
             background-color: rgba(148, 163, 184, 0.35);
             border-radius: 9999px;
           }
-          .xuker-cm-shell > [data-cm-mount],
-          .xuker-cm-shell .cm-editor {
+          .subsinker-cm-shell > [data-cm-mount],
+          .subsinker-cm-shell .cm-editor {
             height: 100%;
             max-height: 100%;
           }
-          .xuker-cm-shell .cm-scroller {
+          .subsinker-cm-shell .cm-scroller {
             min-height: 0;
             max-height: 100%;
             overflow: auto !important;
@@ -191,13 +191,13 @@ export const Layout = (props) => {
                     window.history.pushState({ workspace: next }, '', nextPath + search);
                   }
                 }
-                window.dispatchEvent(new CustomEvent('xuker:workspace-changed', { detail: { workspace: next } }));
-                if (window.XukerEditor && typeof window.XukerEditor.refreshAllMeasures === 'function') {
-                  requestAnimationFrame(() => window.XukerEditor.refreshAllMeasures());
+                window.dispatchEvent(new CustomEvent('subsinker:workspace-changed', { detail: { workspace: next } }));
+                if (window.SubsinkerEditor && typeof window.SubsinkerEditor.refreshAllMeasures === 'function') {
+                  requestAnimationFrame(() => window.SubsinkerEditor.refreshAllMeasures());
                 }
               },
               openHistory() {
-                window.dispatchEvent(new CustomEvent('xuker:open-history'));
+                window.dispatchEvent(new CustomEvent('subsinker:open-history'));
               },
               async openPasskeyModal() {
                 this.passkeyModalOpen = true;
@@ -351,11 +351,11 @@ export const Layout = (props) => {
                 if (this.darkMode) {
                   document.documentElement.classList.add('dark');
                 }
-                window.addEventListener('xuker:history-state', (e) => {
+                window.addEventListener('subsinker:history-state', (e) => {
                   this.historyCount = Number(e.detail?.count) || 0;
                   this.historyRestored = Boolean(e.detail?.restored);
                 });
-                window.addEventListener('xuker:workspace-sync', (e) => {
+                window.addEventListener('subsinker:workspace-sync', (e) => {
                   if (e.detail?.workspace) {
                     this.activeWorkspace = e.detail.workspace;
                   }
@@ -381,12 +381,12 @@ export const Layout = (props) => {
               },
               async checkForUpdates() {
                 try {
-                  const dismissedVersion = localStorage.getItem('xuker_dismissed_version');
-                  const lastCheck = localStorage.getItem('xuker_last_version_check');
+                  const dismissedVersion = localStorage.getItem('subsinker_dismissed_version');
+                  const lastCheck = localStorage.getItem('subsinker_last_version_check');
                   const now = Date.now();
 
                   if (lastCheck && (now - parseInt(lastCheck, 10)) < 3600000) {
-                    const cachedVersion = localStorage.getItem('xuker_latest_version');
+                    const cachedVersion = localStorage.getItem('subsinker_latest_version');
                     if (cachedVersion && cachedVersion !== dismissedVersion && this.compareVersions(cachedVersion, this.currentVersion) > 0) {
                       this.latestVersion = cachedVersion;
                       this.showUpdateToast = true;
@@ -403,8 +403,8 @@ export const Layout = (props) => {
                   const data = await response.json();
                   const latestVersion = (data.tag_name || '').replace(/^v/, '');
 
-                  localStorage.setItem('xuker_latest_version', latestVersion);
-                  localStorage.setItem('xuker_last_version_check', now.toString());
+                  localStorage.setItem('subsinker_latest_version', latestVersion);
+                  localStorage.setItem('subsinker_last_version_check', now.toString());
 
                   if (latestVersion && latestVersion !== dismissedVersion && this.compareVersions(latestVersion, this.currentVersion) > 0) {
                     this.latestVersion = latestVersion;
@@ -427,7 +427,7 @@ export const Layout = (props) => {
               },
               dismissUpdate() {
                 this.showUpdateToast = false;
-                localStorage.setItem('xuker_dismissed_version', this.latestVersion);
+                localStorage.setItem('subsinker_dismissed_version', this.latestVersion);
               }
             }
           }

@@ -1,20 +1,20 @@
 ---
-name: xuker
-description: Inspect proxy subscription health, remaining airport traffic and expiry, clean/rename nodes with @replace and @rename ($Flag $Country$DupIndex), and publish or rotate fixed multi-client shortlinks on a private or self-hosted Xuker instance via API_TOKEN.
+name: subsinker
+description: Inspect proxy subscription health, remaining airport traffic and expiry, clean/rename nodes with @replace and @rename ($Flag $Country$DupIndex), and publish or rotate fixed multi-client shortlinks on a private or self-hosted Subsinker instance via API_TOKEN.
 ---
 
-# Xuker Subscription Hub Skill
+# Subsinker Subscription Hub Skill
 
-Use this skill when the user asks an AI coding assistant (Claude Code, Codex, Gemini CLI) to inspect proxy subscriptions, check airport remaining traffic or expiration dates, filter/rename/chain nodes, convert proxy configs across Clash Meta / Clash Legacy / Sing-Box / Surge / Loon / Quantumult X / Surfboard / Base64 URI, or publish and rotate fixed shortlinks on their Xuker deployment.
+Use this skill when the user asks an AI coding assistant (Claude Code, Codex, Gemini CLI) to inspect proxy subscriptions, check airport remaining traffic or expiration dates, filter/rename/chain nodes, convert proxy configs across Clash Meta / Clash Legacy / Sing-Box / Surge / Loon / Quantumult X / Surfboard / Base64 URI, or publish and rotate fixed shortlinks on their Subsinker deployment.
 
 ## Required Environment Variables
 
 Read connection parameters from environment variables (never hardcode tokens or real subscription URLs into repository files):
 
-- `XUKER_URL`: Base URL of the deployed Xuker service (for example, `https://sub.example.com`).
-- `XUKER_API_TOKEN`: Scoped programmatic token matching `API_TOKEN` configured in Xuker's Worker secrets or `.dev.vars`.
+- `SUBSINKER_URL`: Base URL of the deployed Subsinker service (for example, `https://sub.example.com`).
+- `SUBSINKER_API_TOKEN`: Scoped programmatic token matching `API_TOKEN` configured in Subsinker's Worker secrets or `.dev.vars`.
 
-> **Security Scope**: `XUKER_API_TOKEN` authenticates via `Authorization: Bearer $XUKER_API_TOKEN` (or `X-API-Key: $XUKER_API_TOKEN`) without requiring browser SVG CAPTCHAs or SHA-256 PoW, and is strictly scoped to subscription inspection, conversion, base config storage, and shortlink APIs (it cannot modify administrator passwords or WebAuthn Passkeys).
+> **Security Scope**: `SUBSINKER_API_TOKEN` authenticates via `Authorization: Bearer $SUBSINKER_API_TOKEN` (or `X-API-Key: $SUBSINKER_API_TOKEN`) without requiring browser SVG CAPTCHAs or SHA-256 PoW, and is strictly scoped to subscription inspection, conversion, base config storage, and shortlink APIs (it cannot modify administrator passwords or WebAuthn Passkeys).
 
 ## Core Workflows
 
@@ -34,8 +34,8 @@ jq -n \
     replace: "\\[.*?官网.*?\\]=>;;专线=>IEPL",
     rename: "$Flag $Country$DupIndex · $Protocol",
     includeNodePayloads: false
-  }' | curl -fsSL -X POST "$XUKER_URL/api/preview" \
-  -H "Authorization: Bearer $XUKER_API_TOKEN" \
+  }' | curl -fsSL -X POST "$SUBSINKER_URL/api/preview" \
+  -H "Authorization: Bearer $SUBSINKER_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d @-
 ```
@@ -82,24 +82,24 @@ print(urllib.parse.urlencode(params))
 ')
 
 SHORT_CODE=$(jq -n \
-  --arg url "$XUKER_URL/clash?$QUERY" \
-  '{ url: $url }' | curl -fsSL -X POST "$XUKER_URL/shorten-v2" \
-  -H "Authorization: Bearer $XUKER_API_TOKEN" \
+  --arg url "$SUBSINKER_URL/clash?$QUERY" \
+  '{ url: $url }' | curl -fsSL -X POST "$SUBSINKER_URL/shorten-v2" \
+  -H "Authorization: Bearer $SUBSINKER_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d @-)
 ```
 
 All client targets share the exact same `$SHORT_CODE` without login:
-- Adaptive Universal (auto-detects client UA): `$XUKER_URL/a/$SHORT_CODE`
-- Clash Meta / Mihomo / FlClash / Clash Party: `$XUKER_URL/c/$SHORT_CODE`
-- Clash Legacy / Premium: `$XUKER_URL/k/$SHORT_CODE`
-- Sing-Box (`1.11` / `1.12` / `1.14` auto-tier by UA): `$XUKER_URL/b/$SHORT_CODE`
-- Surge 5: `$XUKER_URL/s/$SHORT_CODE`
-- Loon: `$XUKER_URL/l/$SHORT_CODE`
-- Quantumult X: `$XUKER_URL/q/$SHORT_CODE`
-- Surfboard: `$XUKER_URL/f/$SHORT_CODE`
-- Base64 Share URIs (v2rayNG / Shadowrocket / NekoBox): `$XUKER_URL/x/$SHORT_CODE`
+- Adaptive Universal (auto-detects client UA): `$SUBSINKER_URL/a/$SHORT_CODE`
+- Clash Meta / Mihomo / FlClash / Clash Party: `$SUBSINKER_URL/c/$SHORT_CODE`
+- Clash Legacy / Premium: `$SUBSINKER_URL/k/$SHORT_CODE`
+- Sing-Box (`1.11` / `1.12` / `1.14` auto-tier by UA): `$SUBSINKER_URL/b/$SHORT_CODE`
+- Surge 5: `$SUBSINKER_URL/s/$SHORT_CODE`
+- Loon: `$SUBSINKER_URL/l/$SHORT_CODE`
+- Quantumult X: `$SUBSINKER_URL/q/$SHORT_CODE`
+- Surfboard: `$SUBSINKER_URL/f/$SHORT_CODE`
+- Base64 Share URIs (v2rayNG / Shadowrocket / NekoBox): `$SUBSINKER_URL/x/$SHORT_CODE`
 
 - **In-place update**: Pass `"shortCode": "$EXISTING_CODE"` in `POST /shorten-v2` so subscribed devices receive updated nodes without re-importing links.
 - **Emergency rotation (revoke leaked link)**: Pass `"revokeCode": "$OLD_CODE", "forceRotate": true` in `POST /shorten-v2` to delete the old KV key and issue a fresh 32-char random code immediately.
-- **Inspect existing shortlink**: `curl -fsSL "$XUKER_URL/resolve?url=$XUKER_URL/c/$SHORT_CODE" -H "Authorization: Bearer $XUKER_API_TOKEN"`
+- **Inspect existing shortlink**: `curl -fsSL "$SUBSINKER_URL/resolve?url=$SUBSINKER_URL/c/$SHORT_CODE" -H "Authorization: Bearer $SUBSINKER_API_TOKEN"`

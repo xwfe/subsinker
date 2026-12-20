@@ -301,9 +301,9 @@ export function createApp(bindings = {}) {
                 });
                 const inlineHeaders = {
                     'Content-Type': 'text/yaml; charset=utf-8',
-                    'X-Xuker-Mode': result.mode,
-                    'X-Xuker-Node-Count': String(result.nodeCount),
-                    'X-Xuker-Warning-Count': String(result.warnings.length)
+                    'X-Subsinker-Mode': result.mode,
+                    'X-Subsinker-Node-Count': String(result.nodeCount),
+                    'X-Subsinker-Warning-Count': String(result.warnings.length)
                 };
                 if (result.subscriptionUserinfo) {
                     inlineHeaders['subscription-userinfo'] = result.subscriptionUserinfo;
@@ -740,8 +740,8 @@ export function createApp(bindings = {}) {
         });
     };
 
-    app.get('/assets/xuker-editor.js', serveStaticJsBundle(CODEMIRROR_BUNDLE_ETAG, CODEMIRROR_BUNDLE_JS));
-    app.get('/assets/xuker-converter.js', serveStaticJsBundle(CONVERTER_BUNDLE_ETAG, CONVERTER_BUNDLE_JS));
+    app.get('/assets/subsinker-editor.js', serveStaticJsBundle(CODEMIRROR_BUNDLE_ETAG, CODEMIRROR_BUNDLE_JS));
+    app.get('/assets/subsinker-converter.js', serveStaticJsBundle(CONVERTER_BUNDLE_ETAG, CONVERTER_BUNDLE_JS));
 
     app.get('/favicon.ico', async (c) => {
         if (!runtime.assetFetcher) {

@@ -365,8 +365,8 @@ export const CustomRules = (props) => {
             },
 
             toggleJsonLineComment() {
-              if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.has('customRulesJson')) {
-                window.XukerEditor.toggleLineComment('customRulesJson', '// ');
+              if (typeof window !== 'undefined' && window.SubsinkerEditor && window.SubsinkerEditor.has('customRulesJson')) {
+                window.SubsinkerEditor.toggleLineComment('customRulesJson', '// ');
                 return;
               }
               const el = document.getElementById('customRulesJson');
@@ -389,8 +389,8 @@ export const CustomRules = (props) => {
             },
 
             toggleJsonBlockComment() {
-              if (typeof window !== 'undefined' && window.XukerEditor && window.XukerEditor.has('customRulesJson')) {
-                window.XukerEditor.toggleBlockComment('customRulesJson');
+              if (typeof window !== 'undefined' && window.SubsinkerEditor && window.SubsinkerEditor.has('customRulesJson')) {
+                window.SubsinkerEditor.toggleBlockComment('customRulesJson');
                 return;
               }
               const el = document.getElementById('customRulesJson');
