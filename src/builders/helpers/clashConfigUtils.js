@@ -55,7 +55,22 @@ export function emitClashRules(rules = [], translator) {
     return results;
 }
 
+import { coerceYamlBool } from '../../utils.js';
+
 const normalize = (s) => typeof s === 'string' ? s.trim() : s;
+const GROUP_BOOLEAN_KEYS = ['lazy', 'hidden', 'disable-udp', 'include-all', 'include-all-providers', 'udp'];
+
+export function sanitizeClashGroupBooleans(group) {
+    if (!group || typeof group !== 'object') return group;
+    const out = { ...group };
+    for (const key of GROUP_BOOLEAN_KEYS) {
+        if (out[key] !== undefined) {
+            const coerced = coerceYamlBool(out[key]);
+            if (coerced !== undefined) out[key] = coerced;
+        }
+    }
+    return out;
+}
 
 export function sanitizeClashProxyGroups(config) {
     const groups = config['proxy-groups'] || [];
@@ -68,8 +83,10 @@ export function sanitizeClashProxyGroups(config) {
     proxyNames.forEach(n => validNames.add(n));
     groupNames.forEach(n => validNames.add(n));
 
-    config['proxy-groups'] = groups.map(group => {
-        if (!group || !Array.isArray(group.proxies)) return group;
+    config['proxy-groups'] = groups.map(rawGroup => {
+        if (!rawGroup || typeof rawGroup !== 'object') return rawGroup;
+        const group = sanitizeClashGroupBooleans(rawGroup);
+        if (!Array.isArray(group.proxies)) return group;
         const normalizedProxies = group.proxies
             .map(x => typeof x === 'string' ? x.trim() : x)
             .filter(x => typeof x === 'string');

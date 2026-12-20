@@ -1,6 +1,6 @@
 import yaml from 'js-yaml';
 import { splitMixedInput, parseLocalSegment } from '../parsers/mixedInputParser.js';
-import { applyPerSourceTransforms } from '../parsers/sourceDirectives.js';
+import { applyNodeNamingTransforms, applyPerSourceTransforms } from '../parsers/sourceDirectives.js';
 import { proxyToUri } from '../parsers/proxyToUri.js';
 import { deduplicateProxies, filterProxiesByOptions, isValidProxyNode } from '../builders/helpers/proxyHelpers.js';
 import { ClashConfigBuilder } from '../builders/ClashConfigBuilder.js';
@@ -81,6 +81,8 @@ export async function convertOffline(inputText, options = {}) {
     const dedupe = options.dedupe !== false;
     const filterInfoNodes = Boolean(options.filterInfoNodes);
     const exclude = compactExcludeRules(typeof options.exclude === 'string' ? options.exclude : '');
+    const replace = typeof options.replace === 'string' ? options.replace : '';
+    const rename = typeof options.rename === 'string' ? options.rename.trim() : '';
     const groupByCountry = Boolean(options.groupByCountry);
     const includeAutoSelect = options.includeAutoSelect !== false;
     const rulesetMirror = options.rulesetMirror || 'gh-proxy';
@@ -129,7 +131,10 @@ export async function convertOffline(inputText, options = {}) {
         filterInfoNodes,
         exclude
     });
-    const cleanedProxies = deduplicateProxies(filtered, { enabled: dedupe }).proxies;
+    let cleanedProxies = deduplicateProxies(filtered, { enabled: dedupe }).proxies;
+    if (replace || rename) {
+        cleanedProxies = applyNodeNamingTransforms(cleanedProxies, { replace, rename }).proxies;
+    }
     const totalParsed = cleanedProxies.length;
 
     if (totalParsed === 0) {
@@ -155,11 +160,13 @@ export async function convertOffline(inputText, options = {}) {
 
     for (const proxy of cleanedProxies) {
         const hasReality = Boolean(proxy.tls?.reality?.enabled);
-        const supported = isProtocolSupportedByTarget(proxy.type, targetFormat, hasReality);
+        const transportType = proxy.transport?.type || '';
+        const isXhttp = transportType === 'xhttp' || transportType === 'splithttp';
+        const supported = isProtocolSupportedByTarget(proxy.type, targetFormat, hasReality, transportType);
         if (!supported) {
             const protoName = hasReality
                 ? `${String(proxy.type).toUpperCase()}+Reality`
-                : String(proxy.type).toUpperCase();
+                : (isXhttp ? `${String(proxy.type).toUpperCase()}+XHTTP` : String(proxy.type).toUpperCase());
             skippedNodes.push({
                 name: proxy.tag,
                 protocol: protoName

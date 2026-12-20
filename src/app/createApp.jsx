@@ -156,12 +156,14 @@ export function createApp(bindings = {}) {
 
     app.post('/clash/validate', async (c) => {
         try {
-            const { config, mode, ua, dedupe = true, filterInfoNodes = false, exclude = '' } = await c.req.json();
+            const { config, mode, ua, dedupe = true, filterInfoNodes = false, exclude = '', replace = '', rename = '' } = await c.req.json();
             const result = await buildClashProfile(config, mode, {
                 userAgent: resolveExplicitUpstreamUa(ua),
                 dedupe: dedupe !== false,
                 filterInfoNodes: Boolean(filterInfoNodes),
-                exclude: typeof exclude === 'string' ? exclude.trim() : ''
+                exclude: typeof exclude === 'string' ? exclude.trim() : '',
+                replace: typeof replace === 'string' ? replace : '',
+                rename: typeof rename === 'string' ? rename.trim() : ''
             });
             return c.json({
                 nodeCount: result.nodeCount,
@@ -186,6 +188,8 @@ export function createApp(bindings = {}) {
                 dedupe = true,
                 filterInfoNodes = false,
                 exclude = '',
+                replace = '',
+                rename = '',
                 includeNodePayloads = false
             } = await c.req.json();
             const resolvedUa = resolveExplicitUpstreamUa(ua);
@@ -195,6 +199,8 @@ export function createApp(bindings = {}) {
                 dedupe: dedupe !== false,
                 filterInfoNodes: Boolean(filterInfoNodes),
                 exclude: typeof exclude === 'string' ? exclude.trim() : '',
+                replace: typeof replace === 'string' ? replace : '',
+                rename: typeof rename === 'string' ? rename.trim() : '',
                 includeNodePayloads: Boolean(includeNodePayloads)
             });
             return c.json(preview);
@@ -286,6 +292,7 @@ export function createApp(bindings = {}) {
             }
             const filterOptions = extractQueryFilterOptions(c.req);
             const upstreamUa = resolveExplicitUpstreamUa(c.req.query('ua'));
+            const updateIntervalHours = parseUpdateIntervalHours(c.req.query('update_interval'));
             const clashMode = c.req.query('clash_mode') || 'custom';
             if (clashMode !== 'custom' && clashMode !== 'standard') {
                 const result = await buildClashProfile(config, clashMode, {
@@ -300,6 +307,9 @@ export function createApp(bindings = {}) {
                 };
                 if (result.subscriptionUserinfo) {
                     inlineHeaders['subscription-userinfo'] = result.subscriptionUserinfo;
+                }
+                if (updateIntervalHours !== null) {
+                    inlineHeaders['profile-update-interval'] = String(updateIntervalHours);
                 }
                 return c.text(result.yaml, 200, inlineHeaders);
             }
@@ -348,6 +358,9 @@ export function createApp(bindings = {}) {
             if (userinfo) {
                 headers['subscription-userinfo'] = userinfo;
             }
+            if (updateIntervalHours !== null) {
+                headers['profile-update-interval'] = String(updateIntervalHours);
+            }
             return c.text(builder.formatConfig(), 200, headers);
         } catch (error) {
             return handleError(c, error, runtime.logger);
@@ -393,6 +406,10 @@ export function createApp(bindings = {}) {
             builder.setFilterOptions(extractQueryFilterOptions(c.req));
             builder.setRulesetMirror(c.req.query('ruleset_mirror'));
             builder.setSubscriptionUrl(c.req.url);
+            const surgeIntervalHours = parseUpdateIntervalHours(c.req.query('update_interval'));
+            if (surgeIntervalHours !== null) {
+                builder.setUpdateIntervalHours(surgeIntervalHours);
+            }
             await builder.build();
 
             const userinfo = builder.getSubscriptionUserinfo();
@@ -506,6 +523,10 @@ export function createApp(bindings = {}) {
             builder.setRulesetMirror(c.req.query('ruleset_mirror'));
             if (attachManagedUrl && typeof builder.setSubscriptionUrl === 'function') {
                 builder.setSubscriptionUrl(c.req.url);
+                const iniIntervalHours = parseUpdateIntervalHours(c.req.query('update_interval'));
+                if (iniIntervalHours !== null && typeof builder.setUpdateIntervalHours === 'function') {
+                    builder.setUpdateIntervalHours(iniIntervalHours);
+                }
             }
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
@@ -566,7 +587,9 @@ export function createApp(bindings = {}) {
                     userAgent: resolveExplicitUpstreamUa(sp.get('ua')),
                     dedupe: dedupeParam === null ? true : !(dedupeParam === 'false' || dedupeParam === '0'),
                     filterInfoNodes: sp.get('filter_info_nodes') === 'true',
-                    exclude: (sp.get('exclude') || '').trim()
+                    exclude: (sp.get('exclude') || '').trim(),
+                    replace: sp.get('replace') || '',
+                    rename: (sp.get('rename') || '').trim()
                 });
             }
 
@@ -740,7 +763,17 @@ function extractQueryFilterOptions(req) {
     const dedupe = dedupeRaw === undefined ? true : !(dedupeRaw === 'false' || dedupeRaw === '0');
     const filterInfoNodes = parseBooleanFlag(req.query('filter_info_nodes'));
     const exclude = (req.query('exclude') || '').trim();
-    return { dedupe, filterInfoNodes, exclude };
+    const replace = req.query('replace') || '';
+    const rename = (req.query('rename') || '').trim();
+    return { dedupe, filterInfoNodes, exclude, replace, rename };
+}
+
+export function parseUpdateIntervalHours(raw) {
+    if (raw === undefined || raw === null) return null;
+    const trimmed = String(raw).trim();
+    if (!trimmed || !/^\d+$/.test(trimmed)) return null;
+    const hours = Number(trimmed);
+    return (Number.isInteger(hours) && hours >= 1 && hours <= 8760) ? hours : null;
 }
 
 export function parseSelectedRules(raw) {

@@ -25,11 +25,18 @@ function sanitizeConfigSnapshot(rawConfig = {}) {
     if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
         return {};
     }
+    const rawInterval = Number(String(rawConfig.updateIntervalHours || '').trim());
+    const validInterval = Number.isInteger(rawInterval) && rawInterval >= 1 && rawInterval <= 8760
+        ? String(rawInterval)
+        : '';
     return {
         clashMode: (rawConfig.clashMode === 'inline' || rawConfig.clashMode === 'smart') ? 'inline' : 'custom',
         dedupeNodes: rawConfig.dedupeNodes !== false,
         filterInfoNodes: Boolean(rawConfig.filterInfoNodes),
         excludeNodes: typeof rawConfig.excludeNodes === 'string' ? rawConfig.excludeNodes : '',
+        nodeReplace: typeof rawConfig.nodeReplace === 'string' ? rawConfig.nodeReplace : '',
+        nodeRename: typeof rawConfig.nodeRename === 'string' ? rawConfig.nodeRename : '',
+        updateIntervalHours: validInterval,
         rulesetMirror: typeof rawConfig.rulesetMirror === 'string' && rawConfig.rulesetMirror ? rawConfig.rulesetMirror : 'gh-proxy',
         clientOnlyShortLink: Boolean(rawConfig.clientOnlyShortLink),
         selectedRules: Array.isArray(rawConfig.selectedRules) ? rawConfig.selectedRules.map(String) : [],
@@ -62,6 +69,9 @@ function buildEffectiveLinkDescriptor(input, config, linkTargets) {
         dedupeNodes: config.dedupeNodes,
         filterInfoNodes: config.filterInfoNodes,
         excludeNodes: compactExcludeRules(String(config.excludeNodes || '')),
+        ...(config.nodeReplace ? { nodeReplace: String(config.nodeReplace).trim() } : {}),
+        ...(config.nodeRename ? { nodeRename: String(config.nodeRename).trim() } : {}),
+        ...(config.updateIntervalHours ? { updateIntervalHours: String(config.updateIntervalHours).trim() } : {}),
         ...(config.clientOnlyShortLink ? { clientOnlyShortLink: true } : {})
     };
     if (config.clashMode !== 'inline') {

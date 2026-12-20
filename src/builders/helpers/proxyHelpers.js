@@ -197,6 +197,8 @@ export function isValidProxyNode(proxy) {
         case 'socks5':
         case 'http':
         case 'mieru':
+        case 'sudoku':
+        case 'masque':
         case 'ssh':
             return true;
         default:
@@ -216,12 +218,25 @@ function extractTlsAndRealitySignature(proxy, normalizedServer) {
     const realitySid = String(
         proxy.tls?.reality?.short_id ?? proxy['reality-opts']?.['short-id'] ?? ''
     ).trim();
-    const realitySig = (realityPub || realitySid) ? `reality:${realityPub}:${realitySid}` : '';
+    const realitySpx = String(
+        proxy.tls?.reality?.spider_x ?? proxy['reality-opts']?.['spider-x'] ?? ''
+    ).trim();
+    const realityPqv = String(
+        proxy.tls?.reality?.mldsa65_verify ?? proxy['reality-opts']?.['mldsa65-verify'] ?? ''
+    ).trim();
+    const realitySig = (realityPub || realitySid || realitySpx || realityPqv)
+        ? `reality:${realityPub}:${realitySid}:${realitySpx}:${realityPqv}`
+        : '';
+
+    const echCfg = String(
+        proxy.tls?.ech?.config ?? proxy.tls?.ech?.query_server_name ?? proxy['ech-opts']?.config ?? proxy['ech-opts']?.['query-server-name'] ?? ''
+    ).trim();
+    const echSig = echCfg ? `ech:${echCfg}` : '';
 
     const alpnRaw = proxy.tls?.alpn ?? proxy.alpn;
     const alpn = Array.isArray(alpnRaw) ? alpnRaw.map(x => String(x).trim().toLowerCase()).filter(Boolean).join(',') : String(alpnRaw || '').trim().toLowerCase();
 
-    return `${sni}|${realitySig}|${alpn}`;
+    return `${sni}|${realitySig}|${echSig}|${alpn}`;
 }
 
 function extractVirtualHost(proxy, normalizedServer) {

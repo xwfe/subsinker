@@ -937,6 +937,7 @@ export const formLogicFn = (t) => {
             'ua', 'user-agent', 'user_agent',
             'name', 'alias', 'tag',
             'prefix', 'suffix',
+            'replace', 'rename', 'naming', 'template',
             'include', 'filter',
             'exclude', 'exclude-filter', 'exclude_filter',
             'dialer', 'dialer-proxy', 'dialer_proxy', 'relay', 'detour',
@@ -951,6 +952,8 @@ export const formLogicFn = (t) => {
             ua: '',
             prefix: '',
             suffix: '',
+            replace: '',
+            rename: '',
             include: '',
             exclude: '',
             dialer: '',
@@ -1301,6 +1304,8 @@ export const formLogicFn = (t) => {
                     else if (key === 'name' || key === 'alias' || key === 'tag') parsed.name = val.trim();
                     else if (key === 'prefix') parsed.prefix = val;
                     else if (key === 'suffix') parsed.suffix = val;
+                    else if (key === 'replace') parsed.replace = parsed.replace ? `${parsed.replace};;${val}` : val;
+                    else if (key === 'rename' || key === 'naming' || key === 'template') parsed.rename = val;
                     else if (key === 'include' || key === 'filter') parsed.include = val.trim();
                     else if (key === 'exclude' || key === 'exclude-filter' || key === 'exclude_filter') parsed.exclude = val.trim();
                     else if (key === 'dialer' || key === 'dialer-proxy' || key === 'dialer_proxy' || key === 'relay' || key === 'detour') parsed.dialer = val.trim();
@@ -1370,8 +1375,10 @@ export const formLogicFn = (t) => {
             const parts = [];
             if (draft?.name && draft.name.trim()) parts.push(`@name=${formatDirectiveVal(draft.name.trim())}`);
             if (draft?.ua && draft.ua.trim()) parts.push(`@ua=${formatDirectiveVal(draft.ua.trim())}`);
+            if (draft?.replace && draft.replace.trim()) parts.push(`@replace=${formatDirectiveVal(draft.replace)}`);
             if (draft?.prefix) parts.push(`@prefix=${formatDirectiveVal(draft.prefix)}`);
             if (draft?.suffix) parts.push(`@suffix=${formatDirectiveVal(draft.suffix)}`);
+            if (draft?.rename && draft.rename.trim()) parts.push(`@rename=${formatDirectiveVal(draft.rename.trim())}`);
             if (draft?.include && draft.include.trim()) parts.push(`@include=${formatDirectiveVal(draft.include.trim())}`);
             if (draft?.exclude && draft.exclude.trim()) parts.push(`@exclude=${formatDirectiveVal(draft.exclude.trim())}`);
             if (draft?.dialer && draft.dialer.trim()) {
@@ -1526,6 +1533,207 @@ export const formLogicFn = (t) => {
             return rules.map(buildPatternMatcherLocal).filter(Boolean);
         };
 
+        const LOCAL_COUNTRY_TABLE = [
+            ['HK', '香港', 'Hong Kong', '🇭🇰', ['香港', 'Hong Kong', 'HK']],
+            ['TW', '台湾', 'Taiwan', '🇹🇼', ['台湾', 'Taiwan', 'TW']],
+            ['JP', '日本', 'Japan', '🇯🇵', ['日本', 'Japan', 'JP']],
+            ['KR', '韩国', 'Korea', '🇰🇷', ['韩国', 'Korea', 'KR']],
+            ['SG', '新加坡', 'Singapore', '🇸🇬', ['新加坡', 'Singapore', 'SG']],
+            ['US', '美国', 'United States', '🇺🇸', ['美国', 'United States', 'US']],
+            ['GB', '英国', 'United Kingdom', '🇬🇧', ['英国', 'United Kingdom', 'UK', 'GB']],
+            ['DE', '德国', 'Germany', '🇩🇪', ['德国', 'Germany']],
+            ['FR', '法国', 'France', '🇫🇷', ['法国', 'France']],
+            ['RU', '俄罗斯', 'Russia', '🇷🇺', ['俄罗斯', 'Russia']],
+            ['CA', '加拿大', 'Canada', '🇨🇦', ['加拿大', 'Canada']],
+            ['AU', '澳大利亚', 'Australia', '🇦🇺', ['澳大利亚', 'Australia']],
+            ['IN', '印度', 'India', '🇮🇳', ['印度', 'India']],
+            ['BR', '巴西', 'Brazil', '🇧🇷', ['巴西', 'Brazil']],
+            ['ZA', '南非', 'South Africa', '🇿🇦', ['南非', 'South Africa']],
+            ['AR', '阿根廷', 'Argentina', '🇦🇷', ['阿根廷', 'Argentina']],
+            ['TR', '土耳其', 'Turkey', '🇹🇷', ['土耳其', 'Turkey']],
+            ['NL', '荷兰', 'Netherlands', '🇳🇱', ['荷兰', 'Netherlands']],
+            ['CH', '瑞士', 'Switzerland', '🇨🇭', ['瑞士', 'Switzerland']],
+            ['SE', '瑞典', 'Sweden', '🇸🇪', ['瑞典', 'Sweden']],
+            ['IT', '意大利', 'Italy', '🇮🇹', ['意大利', 'Italy']],
+            ['ES', '西班牙', 'Spain', '🇪🇸', ['西班牙', 'Spain']],
+            ['IE', '爱尔兰', 'Ireland', '🇮🇪', ['爱尔兰', 'Ireland']],
+            ['MY', '马来西亚', 'Malaysia', '🇲🇾', ['马来西亚', 'Malaysia']],
+            ['TH', '泰国', 'Thailand', '🇹🇭', ['泰国', 'Thailand']],
+            ['VN', '越南', 'Vietnam', '🇻🇳', ['越南', 'Vietnam']],
+            ['PH', '菲律宾', 'Philippines', '🇵🇭', ['菲律宾', 'Philippines']],
+            ['ID', '印度尼西亚', 'Indonesia', '🇮🇩', ['印度尼西亚', 'Indonesia']],
+            ['NZ', '新西兰', 'New Zealand', '🇳🇿', ['新西兰', 'New Zealand']],
+            ['AE', '阿联酋', 'United Arab Emirates', '🇦🇪', ['阿联酋', 'United Arab Emirates']]
+        ];
+
+        const { LOCAL_COUNTRY_RE, LOCAL_COUNTRY_MAP } = (() => {
+            const entries = [];
+            for (const [code, zhName, enName, emoji, aliases] of LOCAL_COUNTRY_TABLE) {
+                for (const tok of [...aliases, emoji]) {
+                    entries.push({
+                        code,
+                        zhName,
+                        enName,
+                        emoji,
+                        tok,
+                        esc: tok.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')
+                    });
+                }
+            }
+            entries.sort((a, b) => b.tok.length - a.tok.length);
+            const map = new Map();
+            for (const e of entries) {
+                const k = e.tok.toLowerCase();
+                if (!map.has(k)) map.set(k, e);
+            }
+            const pats = entries.map(e => (e.tok.length <= 3 && /^[A-Za-z]+$/.test(e.tok)) ? `\\b${e.esc}\\b` : e.esc);
+            return { LOCAL_COUNTRY_RE: new RegExp(pats.join('|'), 'i'), LOCAL_COUNTRY_MAP: map };
+        })();
+
+        const parseCountryLocal = (nodeName) => {
+            if (!nodeName || typeof nodeName !== 'string') return null;
+            const m = nodeName.match(LOCAL_COUNTRY_RE);
+            return m ? (LOCAL_COUNTRY_MAP.get(m[0].toLowerCase()) || null) : null;
+        };
+
+        const compileReplaceRulesLocal = (replaceSpec) => {
+            if (!replaceSpec || typeof replaceSpec !== 'string') return [];
+            const segs = replaceSpec.split(/(?:;;|\r?\n)+/);
+            const out = [];
+            for (const rawSeg of segs) {
+                const chk = rawSeg.trim();
+                if (!chk || chk.startsWith('#') || chk.startsWith('//')) continue;
+                const a1 = rawSeg.indexOf('=>');
+                const a2 = a1 < 0 ? rawSeg.indexOf('->') : -1;
+                const sep = a1 >= 0 ? a1 : a2;
+                const rawPat = sep >= 0 ? rawSeg.slice(0, sep) : rawSeg;
+                const rawRep = sep >= 0 ? rawSeg.slice(sep + 2) : '';
+                const pat = rawPat.trim() ? rawPat.replace(/^\s+/, '') : rawPat;
+                if (!pat) continue;
+                if (pat.toLowerCase().startsWith('exact:')) {
+                    const lit = pat.slice(6);
+                    if (lit) out.push(s => s.split(lit).join(rawRep));
+                    continue;
+                }
+                if (pat.length <= 240) {
+                    try {
+                        const re = new RegExp(pat, 'gi');
+                        out.push(s => s.replace(re, rawRep));
+                        continue;
+                    } catch {}
+                }
+                out.push(s => s.split(pat).join(rawRep));
+            }
+            return out;
+        };
+
+        const applyReplaceRulesLocal = (name, rules) => {
+            if (!name || !rules || rules.length === 0) return name;
+            let cur = name;
+            for (const fn of rules) cur = fn(cur);
+            return cur.trim() || name;
+        };
+
+        const LOCAL_TPL_RE = /\$(?:\{([A-Za-z][A-Za-z0-9]*)(?::(\d+))?\}|([A-Za-z]+?)(?::(\d+)|(0\d+))?(?![A-Za-z0-9]))/g;
+        const LOCAL_DUP_RE = /([-_\s·.]?)\x00DUP:(\d+)\x00/g;
+
+        const computeNamedListLocal = (entries, { replace = '', prefix = '', suffix = '', rename = '', sourceName = '' } = {}) => {
+            const repRules = compileReplaceRulesLocal(replace);
+            const hasPfx = typeof prefix === 'string' && prefix.length > 0;
+            const hasSfx = typeof suffix === 'string' && suffix.length > 0;
+            const tpl = typeof rename === 'string' ? rename.trim() : '';
+            if (repRules.length === 0 && !hasPfx && !hasSfx && !tpl) {
+                return { names: entries.map(e => e.currentName), renamedMap: new Map() };
+            }
+            const staged = entries.map((e, idx) => {
+                let cur = String(e.currentName || '').trim();
+                if (cur && repRules.length > 0) cur = applyReplaceRulesLocal(cur, repRules);
+                if (cur && hasPfx && !cur.startsWith(prefix)) cur = `${prefix}${cur}`;
+                if (cur && hasSfx && !cur.endsWith(suffix)) cur = `${cur}${suffix}`;
+                return { ...e, stageName: cur, index1: idx + 1 };
+            });
+            if (tpl) {
+                const pass1List = staged.map((it) => {
+                    const c = parseCountryLocal(it.stageName) || parseCountryLocal(it.origName);
+                    const vars = {
+                        flag: c?.emoji || '🌐',
+                        countryZh: c?.zhName || '其他',
+                        countryEn: c?.enName || 'Other',
+                        countryCode: c?.code || 'UN',
+                        protocol: it.protocol || 'PROXY',
+                        source: sourceName || '',
+                        name: it.stageName,
+                        origName: it.origName || it.stageName,
+                        index: it.index1
+                    };
+                    const p1 = tpl.replace(LOCAL_TPL_RE, (full, bName, bPad, sName, sPad, zPad) => {
+                        const k = (bName || sName || '').toLowerCase();
+                        const ps = bPad || sPad || (zPad ? String(zPad.length) : '');
+                        const pw = ps ? Math.min(6, Math.max(0, parseInt(ps, 10) || 0)) : 0;
+                        if (k === 'flag' || k === 'emoji') return vars.flag;
+                        if (k === 'country' || k === 'region') return vars.countryZh;
+                        if (k === 'countryen') return vars.countryEn;
+                        if (k === 'countrycode' || k === 'code') return vars.countryCode;
+                        if (k === 'protocol' || k === 'type') return vars.protocol;
+                        if (k === 'source') return vars.source;
+                        if (k === 'name') return vars.name;
+                        if (k === 'origname') return vars.origName;
+                        if (k === 'index' || k === 'num') return pw > 0 ? String(vars.index).padStart(pw, '0') : String(vars.index);
+                        if (k === 'dupindex') return `\x00DUP:${pw}\x00`;
+                        return full;
+                    });
+                    const gk = p1.replace(LOCAL_DUP_RE, '').replace(/\s{2,}/g, ' ').trim();
+                    return { p1, gk };
+                });
+                const totals = new Map();
+                for (const p of pass1List) totals.set(p.gk, (totals.get(p.gk) || 0) + 1);
+                const curSeq = new Map();
+                pass1List.forEach((p, i) => {
+                    const tot = totals.get(p.gk) || 1;
+                    const seq = (curSeq.get(p.gk) || 0) + 1;
+                    curSeq.set(p.gk, seq);
+                    const rendered = p.p1.replace(LOCAL_DUP_RE, (_m, sep, ws) => {
+                        if (tot <= 1) return '';
+                        const w = parseInt(ws, 10) || 0;
+                        const ns = w > 0 ? String(seq).padStart(w, '0') : String(seq);
+                        return `${sep || '-'}${ns}`;
+                    }).replace(/\s{2,}/g, ' ').trim();
+                    staged[i].stageName = rendered || staged[i].stageName || staged[i].currentName;
+                });
+            }
+            const counts = new Map();
+            for (const it of staged) if (it.stageName) counts.set(it.stageName, (counts.get(it.stageName) || 0) + 1);
+            if ([...counts.values()].some(c => c > 1)) {
+                const seen = new Map();
+                const used = new Set();
+                for (const it of staged) {
+                    const base = it.stageName;
+                    if (!base || (counts.get(base) || 0) <= 1) {
+                        if (base) used.add(base);
+                        continue;
+                    }
+                    let seq = (seen.get(base) || 0) + 1;
+                    seen.set(base, seq);
+                    if (!tpl && seq === 1 && !used.has(base)) {
+                        used.add(base);
+                        continue;
+                    }
+                    const sep = tpl ? '-' : ' ';
+                    let cand = `${base}${sep}${seq}`;
+                    while (used.has(cand)) { seq += 1; cand = `${base}${sep}${seq}`; }
+                    it.stageName = cand;
+                    used.add(cand);
+                }
+            }
+            const renamedMap = new Map();
+            for (const it of staged) {
+                if (it.currentName && it.stageName && it.currentName !== it.stageName && !renamedMap.has(it.currentName)) {
+                    renamedMap.set(it.currentName, it.stageName);
+                }
+            }
+            return { names: staged.map(it => it.stageName), renamedMap };
+        };
+
         const buildPreviewCacheBaseLocal = (previewData) => {
             if (!previewData || !Array.isArray(previewData.sources)) return null;
             // Only enable full local recomputation when all non-empty sources include all their nodes in memory
@@ -1555,7 +1763,7 @@ export const formLogicFn = (t) => {
             };
         };
 
-        const recomputePreviewDataLocal = (base, { dedupeNodes = true, filterInfoNodes = false, excludeNodes = '' } = {}) => {
+        const recomputePreviewDataLocal = (base, { dedupeNodes = true, filterInfoNodes = false, excludeNodes = '', nodeReplace = '', nodeRename = '' } = {}) => {
             if (!base || !Array.isArray(base.sources)) return null;
             // Guard: if any source initially had a fetch-time @include/@exclude that was removed or broadened, bail out to Worker
             for (const src of base.sources) {
@@ -1584,8 +1792,10 @@ export const formLogicFn = (t) => {
                 const dir = src.directives || {};
                 const incMatcher = src.canRecomputeTransformsLocally ? buildPatternMatcherLocal(dir.include) : null;
                 const excMatcher = src.canRecomputeTransformsLocally ? buildPatternMatcherLocal(dir.exclude) : null;
-                const prefix = src.canRecomputeTransformsLocally ? String(dir.prefix || '') : String(dir.prefix || '');
-                const suffix = src.canRecomputeTransformsLocally ? String(dir.suffix || '') : String(dir.suffix || '');
+                const prefix = String(dir.prefix || '');
+                const suffix = String(dir.suffix || '');
+                const perSourceReplace = String(dir.replace || '');
+                const perSourceRename = String(dir.rename || '');
 
                 let working = src.baseNodes || [];
                 if (src.canRecomputeTransformsLocally && (incMatcher || excMatcher)) {
@@ -1655,20 +1865,35 @@ export const formLogicFn = (t) => {
                         nodePayload: nextPayload
                     };
                     if (!effectiveDialer) delete item.dialerProxy;
+                    const nextCountry = parseCountryLocal(finalName);
+                    item.region = nextCountry ? `${nextCountry.emoji} ${nextCountry.code}` : '🌐 其他';
                     if (item.isInfoHint) infoNodeCount += 1;
                     srcProtocolCounts[item.protocol] = (srcProtocolCounts[item.protocol] || 0) + 1;
                     srcRegionCounts[item.region] = (srcRegionCounts[item.region] || 0) + 1;
                     return item;
                 };
 
+                const perSourceNames = src.canRecomputeTransformsLocally
+                    ? computeNamedListLocal(
+                        working.map(nd => ({
+                            currentName: nd.baseName || nd.name || '',
+                            origName: nd.baseName || nd.nodePayload?.origName || nd.name || '',
+                            protocol: nd.protocol || ''
+                        })),
+                        {
+                            replace: perSourceReplace,
+                            prefix,
+                            suffix,
+                            rename: perSourceRename,
+                            sourceName: dir.name || `#${src.index}`
+                        }
+                    ).names
+                    : working.map(nd => nd.name);
+
                 const transformedNodes = [];
-                for (const nd of working) {
-                    const rawBase = src.canRecomputeTransformsLocally ? (nd.baseName || nd.name) : nd.name;
-                    let finalName = rawBase;
-                    if (src.canRecomputeTransformsLocally) {
-                        if (prefix && !finalName.startsWith(prefix)) finalName = `${prefix}${finalName}`;
-                        if (suffix && !finalName.endsWith(suffix)) finalName = `${finalName}${suffix}`;
-                    }
+                for (let wIdx = 0; wIdx < working.length; wIdx++) {
+                    const nd = working[wIdx];
+                    const finalName = perSourceNames[wIdx] || nd.name;
                     if (wantDialerCopy) {
                         transformedNodes.push(buildTransformedNodeItem(nd, finalName, transformedNodes.length, ''));
                         if (finalName !== targetDialer) {
@@ -1770,6 +1995,54 @@ export const formLogicFn = (t) => {
                 warnings.push(`已自动合并去重 ${dedupedCount} 个连接参数完全相同的重复节点。`);
             }
 
+            if ((nodeReplace && nodeReplace.trim()) || (nodeRename && nodeRename.trim())) {
+                const { names: globalNames, renamedMap } = computeNamedListLocal(
+                    allNodes.map(nd => ({
+                        currentName: nd.name || '',
+                        origName: nd.nodePayload?.origName || nd.baseName || nd.name || '',
+                        protocol: nd.protocol || ''
+                    })),
+                    {
+                        replace: nodeReplace,
+                        rename: nodeRename
+                    }
+                );
+                allNodes = allNodes.map((nd, idx) => {
+                    const nextName = globalNames[idx] || nd.name;
+                    const prevDialer = nd.dialerProxy || nd.nodePayload?.dialerProxy || '';
+                    const nextDialer = (prevDialer && renamedMap.has(prevDialer)) ? renamedMap.get(prevDialer) : prevDialer;
+                    const nextCountry = parseCountryLocal(nextName);
+                    const nextRegion = nextCountry ? `${nextCountry.emoji} ${nextCountry.code}` : '🌐 其他';
+                    let nextPayload = nd.nodePayload || null;
+                    if (nextPayload && (nextName !== nd.name || nextDialer !== prevDialer)) {
+                        const nextClash = nextPayload.clashObj ? { ...nextPayload.clashObj, name: nextName } : null;
+                        if (nextClash && nextDialer) nextClash['dialer-proxy'] = nextDialer;
+                        const nextSingbox = nextPayload.singboxObj ? { ...nextPayload.singboxObj, tag: nextName } : null;
+                        if (nextSingbox && nextDialer) nextSingbox.detour = nextDialer;
+                        let nextSurge = nextPayload.surgeLine ? renameSurgeLineLocal(nextPayload.surgeLine, nextName) : '';
+                        if (nextSurge && nextDialer && nextSurge.includes('underlying-proxy=')) {
+                            nextSurge = nextSurge.replace(/underlying-proxy=[^,\r\n]+/, `underlying-proxy=${nextDialer}`);
+                        }
+                        nextPayload = {
+                            ...nextPayload,
+                            dialerProxy: nextDialer,
+                            shareUri: nextPayload.shareUri ? renameShareUriFragmentLocal(nextPayload.shareUri, nextName) : '',
+                            surgeLine: nextSurge,
+                            clashObj: nextClash,
+                            singboxObj: nextSingbox
+                        };
+                    }
+                    const updated = {
+                        ...nd,
+                        name: nextName,
+                        region: nextRegion,
+                        nodePayload: nextPayload
+                    };
+                    if (nextDialer) updated.dialerProxy = nextDialer;
+                    return updated;
+                });
+            }
+
             const protocolCounts = {};
             const regionCounts = {};
             for (const nd of allNodes) {
@@ -1799,10 +2072,14 @@ export const formLogicFn = (t) => {
             dedupeNodes: true,
             filterInfoNodes: true,
             excludeNodes: '',
+            nodeReplace: '',
+            nodeRename: '',
+            updateIntervalHours: '',
             rulesetMirror: 'gh-proxy',
             clientOnlyShortLink: false,
             rotatingShortCode: false,
             showExcludeEditor: false,
+            showNamingEditor: false,
             showGlobalFetchEditor: false,
             validationMessage: '',
             showAdvanced: false,
@@ -1937,7 +2214,11 @@ export const formLogicFn = (t) => {
                 this.dedupeNodes = localStorage.getItem('xukerDedupeNodes') !== 'false';
                 this.filterInfoNodes = localStorage.getItem('xukerFilterInfoNodes') !== 'false';
                 this.excludeNodes = localStorage.getItem('xukerExcludeNodes') || '';
+                this.nodeReplace = localStorage.getItem('xukerNodeReplace') || '';
+                this.nodeRename = localStorage.getItem('xukerNodeRename') || '';
+                this.updateIntervalHours = localStorage.getItem('xukerUpdateIntervalHours') || '';
                 this.showExcludeEditor = Boolean(this.excludeNodes.trim());
+                this.showNamingEditor = Boolean(this.nodeReplace.trim() || this.nodeRename.trim());
                 this.showAdvanced = localStorage.getItem('advancedToggle') === 'true';
                 this.groupByCountry = localStorage.getItem('groupByCountry') === 'true';
                 this.includeAutoSelect = localStorage.getItem('includeAutoSelect') !== 'false';
@@ -2074,6 +2355,33 @@ export const formLogicFn = (t) => {
                 this.$watch('customShortCode', val => { localStorage.setItem('customShortCode', val); this.markSnapshotDirty(); });
                 this.$watch('rulesetMirror', val => { localStorage.setItem('xukerRulesetMirror', val || 'gh-proxy'); this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('clientOnlyShortLink', val => { localStorage.setItem('xukerClientOnlyShortLink', Boolean(val)); this.markSnapshotDirty(); this.markLinksStale(); });
+                this.$watch('updateIntervalHours', val => { localStorage.setItem('xukerUpdateIntervalHours', String(val || '').trim()); this.markSnapshotDirty(); this.markLinksStale(); this.syncWorkspaceBadge(); });
+                this.$watch('nodeReplace', val => {
+                    localStorage.setItem('xukerNodeReplace', val || '');
+                    if (this._restoringSnapshot) return;
+                    this.markSnapshotDirty();
+                    this.markLinksStale();
+                    this.syncWorkspaceBadge();
+                    if (!this.recomputePreviewFromCache()) {
+                        this.markPreviewStale();
+                    }
+                    if (this.activeWorkspace === 'converter' && (this.converterInput || '').trim()) {
+                        this.scheduleOfflineConvert();
+                    }
+                });
+                this.$watch('nodeRename', val => {
+                    localStorage.setItem('xukerNodeRename', val || '');
+                    if (this._restoringSnapshot) return;
+                    this.markSnapshotDirty();
+                    this.markLinksStale();
+                    this.syncWorkspaceBadge();
+                    if (!this.recomputePreviewFromCache()) {
+                        this.markPreviewStale();
+                    }
+                    if (this.activeWorkspace === 'converter' && (this.converterInput || '').trim()) {
+                        this.scheduleOfflineConvert();
+                    }
+                });
                 this.$watch('selectedRules', () => { this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('selectedPredefinedRule', () => { this.markSnapshotDirty(); this.markLinksStale(); });
                 this.$watch('dedupeNodes', val => {
@@ -2530,6 +2838,8 @@ export const formLogicFn = (t) => {
                             dedupe: this.dedupeNodes,
                             filterInfoNodes: this.filterInfoNodes,
                             exclude: cleanExclude,
+                            replace: this.nodeReplace || '',
+                            rename: (this.nodeRename || '').trim(),
                             includeNodePayloads: true
                         })
                     });
@@ -2575,7 +2885,9 @@ export const formLogicFn = (t) => {
                 const nextPreview = recomputePreviewDataLocal(this._cachedPreviewBase, {
                     dedupeNodes: Boolean(this.dedupeNodes),
                     filterInfoNodes: Boolean(this.filterInfoNodes),
-                    excludeNodes: this.excludeNodes || ''
+                    excludeNodes: this.excludeNodes || '',
+                    nodeReplace: this.nodeReplace || '',
+                    nodeRename: this.nodeRename || ''
                 });
                 if (!nextPreview) return false;
                 this.previewData = nextPreview;
@@ -2797,6 +3109,8 @@ export const formLogicFn = (t) => {
                     ua: typeof dir.ua === 'string' ? dir.ua : localParsed.ua,
                     prefix: typeof dir.prefix === 'string' ? dir.prefix : localParsed.prefix,
                     suffix: typeof dir.suffix === 'string' ? dir.suffix : localParsed.suffix,
+                    replace: typeof dir.replace === 'string' ? dir.replace : localParsed.replace,
+                    rename: typeof dir.rename === 'string' ? dir.rename : localParsed.rename,
                     include: typeof dir.include === 'string' ? dir.include : localParsed.include,
                     exclude: typeof dir.exclude === 'string' ? dir.exclude : localParsed.exclude,
                     dialer: typeof dir.dialer === 'string' ? dir.dialer : localParsed.dialer,
@@ -2804,6 +3118,19 @@ export const formLogicFn = (t) => {
                     redirect: dir.redirect === 'follow' || localParsed.redirect,
                     passthrough: dir.passthrough === 'provider' || localParsed.passthrough
                 };
+            },
+
+            appendRenameToken(scope, token) {
+                if (!token) return;
+                if (scope === 'source') {
+                    const cur = String(this.sourcePolicyDraft?.rename || '');
+                    const sep = cur && !cur.endsWith(' ') && token !== '$DupIndex' && token !== '$DupIndex:2' ? ' ' : '';
+                    this.sourcePolicyDraft.rename = `${cur}${sep}${token}`;
+                } else {
+                    const cur = String(this.nodeRename || '');
+                    const sep = cur && !cur.endsWith(' ') && token !== '$DupIndex' && token !== '$DupIndex:2' ? ' ' : '';
+                    this.nodeRename = `${cur}${sep}${token}`;
+                }
             },
 
             getDialerCandidatesForSource(excludeSourceIdx = 0) {
@@ -2899,8 +3226,10 @@ export const formLogicFn = (t) => {
                             const updatedDirectives = {};
                             if (nextDraft.name && nextDraft.name.trim()) updatedDirectives.name = nextDraft.name.trim();
                             if (nextDraft.ua && nextDraft.ua.trim()) updatedDirectives.ua = nextDraft.ua.trim();
+                            if (nextDraft.replace && nextDraft.replace.trim()) updatedDirectives.replace = nextDraft.replace;
                             if (nextDraft.prefix) updatedDirectives.prefix = nextDraft.prefix;
                             if (nextDraft.suffix) updatedDirectives.suffix = nextDraft.suffix;
+                            if (nextDraft.rename && nextDraft.rename.trim()) updatedDirectives.rename = nextDraft.rename.trim();
                             if (nextDraft.include && nextDraft.include.trim()) updatedDirectives.include = nextDraft.include.trim();
                             if (nextDraft.exclude && nextDraft.exclude.trim()) updatedDirectives.exclude = nextDraft.exclude.trim();
                             if (nextDraft.dialer && nextDraft.dialer.trim()) {
@@ -3982,7 +4311,9 @@ export const formLogicFn = (t) => {
                                     ua: this.customUA,
                                     dedupe: this.dedupeNodes,
                                     filterInfoNodes: this.filterInfoNodes,
-                                    exclude: cleanExclude
+                                    exclude: cleanExclude,
+                                    replace: this.nodeReplace || '',
+                                    rename: (this.nodeRename || '').trim()
                                 })
                             });
                             if (response.status === 401) {
@@ -3997,11 +4328,20 @@ export const formLogicFn = (t) => {
                         }
                         if (compactMixedInputWithLineMapLocal(this.input || '').compacted !== cleanConfig || this.clashMode !== mode) return;
                         this.validationMessage = `${result.nodeCount} 个有效节点。${(result.warnings || []).join(' ')}`;
+                        const validInterval = (() => {
+                            const rawInt = String(this.updateIntervalHours || '').trim();
+                            if (!/^\d+$/.test(rawInt)) return '';
+                            const n = Number(rawInt);
+                            return (Number.isInteger(n) && n >= 1 && n <= 8760) ? String(n) : '';
+                        })();
                         const params = new URLSearchParams({ config: cleanConfig, clash_mode: mode });
                         if (this.customUA && this.customUA.trim()) params.set('ua', this.customUA.trim());
                         if (!this.dedupeNodes) params.set('dedupe', 'false');
                         if (this.filterInfoNodes) params.set('filter_info_nodes', 'true');
                         if (cleanExclude) params.set('exclude', cleanExclude);
+                        if (this.nodeReplace && this.nodeReplace.trim()) params.set('replace', this.nodeReplace);
+                        if (this.nodeRename && this.nodeRename.trim()) params.set('rename', this.nodeRename.trim());
+                        if (validInterval) params.set('update_interval', validInterval);
                         if (this.clientOnlyShortLink) params.set('client_only', 'true');
                         this.generatedLinks = {
                             clash: `${window.location.origin}/clash?${params}`
@@ -4028,12 +4368,22 @@ export const formLogicFn = (t) => {
                     params.append('selectedRules', JSON.stringify(this.selectedRules));
                     params.append('customRules', JSON.stringify(customRules));
 
+                    const validInterval = (() => {
+                        const rawInt = String(this.updateIntervalHours || '').trim();
+                        if (!/^\d+$/.test(rawInt)) return '';
+                        const n = Number(rawInt);
+                        return (Number.isInteger(n) && n >= 1 && n <= 8760) ? String(n) : '';
+                    })();
+
                     if (this.groupByCountry) params.append('group_by_country', 'true');
                     if (!this.includeAutoSelect) params.append('include_auto_select', 'false');
                     if (this.expandProviders) params.append('expand_providers', 'true');
                     if (!this.dedupeNodes) params.set('dedupe', 'false');
                     if (this.filterInfoNodes) params.set('filter_info_nodes', 'true');
                     if (cleanExclude) params.set('exclude', cleanExclude);
+                    if (this.nodeReplace && this.nodeReplace.trim()) params.set('replace', this.nodeReplace);
+                    if (this.nodeRename && this.nodeRename.trim()) params.set('rename', this.nodeRename.trim());
+                    if (validInterval) params.set('update_interval', validInterval);
                     if (this.rulesetMirror && this.rulesetMirror !== 'gh-proxy') params.set('ruleset_mirror', this.rulesetMirror.trim());
                     if (this.clientOnlyShortLink) params.set('client_only', 'true');
                     if (this.enableClashUI) params.append('enable_clash_ui', 'true');
@@ -4325,9 +4675,13 @@ export const formLogicFn = (t) => {
                 this.dedupeNodes = params.get('dedupe') !== 'false';
                 this.filterInfoNodes = params.has('filter_info_nodes') ? params.get('filter_info_nodes') === 'true' : false;
                 this.excludeNodes = params.get('exclude') || '';
+                this.nodeReplace = params.get('replace') || '';
+                this.nodeRename = params.get('rename') || '';
+                this.updateIntervalHours = params.get('update_interval') || '';
                 this.rulesetMirror = params.get('ruleset_mirror') || 'gh-proxy';
                 this.clientOnlyShortLink = params.get('client_only') === 'true';
                 this.showExcludeEditor = Boolean(this.excludeNodes.trim());
+                this.showNamingEditor = Boolean(this.nodeReplace.trim() || this.nodeRename.trim());
                 this.enableClashUI = params.get('enable_clash_ui') === 'true';
 
                 const externalController = params.get('external_controller');
@@ -4376,6 +4730,9 @@ export const formLogicFn = (t) => {
                         dedupeNodes: Boolean(this.dedupeNodes),
                         filterInfoNodes: Boolean(this.filterInfoNodes),
                         excludeNodes: this.excludeNodes || '',
+                        nodeReplace: this.nodeReplace || '',
+                        nodeRename: this.nodeRename || '',
+                        updateIntervalHours: String(this.updateIntervalHours || '').trim(),
                         rulesetMirror: this.rulesetMirror || 'gh-proxy',
                         clientOnlyShortLink: Boolean(this.clientOnlyShortLink),
                         selectedRules: Array.isArray(this.selectedRules) ? [...this.selectedRules] : [],
@@ -4409,9 +4766,13 @@ export const formLogicFn = (t) => {
                 this.dedupeNodes = cfg.dedupeNodes !== false;
                 this.filterInfoNodes = Boolean(cfg.filterInfoNodes);
                 this.excludeNodes = typeof cfg.excludeNodes === 'string' ? cfg.excludeNodes : '';
+                this.nodeReplace = typeof cfg.nodeReplace === 'string' ? cfg.nodeReplace : '';
+                this.nodeRename = typeof cfg.nodeRename === 'string' ? cfg.nodeRename : '';
+                this.updateIntervalHours = typeof cfg.updateIntervalHours === 'string' ? cfg.updateIntervalHours : '';
                 this.rulesetMirror = typeof cfg.rulesetMirror === 'string' && cfg.rulesetMirror ? cfg.rulesetMirror : 'gh-proxy';
                 this.clientOnlyShortLink = Boolean(cfg.clientOnlyShortLink);
                 this.showExcludeEditor = Boolean(this.excludeNodes.trim());
+                this.showNamingEditor = Boolean(this.nodeReplace.trim() || this.nodeRename.trim());
                 this.selectedPredefinedRule = typeof cfg.selectedPredefinedRule === 'string' ? cfg.selectedPredefinedRule : 'balanced';
                 if (Array.isArray(cfg.selectedRules)) {
                     this.selectedRules = [...cfg.selectedRules];
@@ -4440,6 +4801,9 @@ export const formLogicFn = (t) => {
                     localStorage.setItem('xukerDedupeNodes', this.dedupeNodes);
                     localStorage.setItem('xukerFilterInfoNodes', this.filterInfoNodes);
                     localStorage.setItem('xukerExcludeNodes', this.excludeNodes);
+                    localStorage.setItem('xukerNodeReplace', this.nodeReplace);
+                    localStorage.setItem('xukerNodeRename', this.nodeRename);
+                    localStorage.setItem('xukerUpdateIntervalHours', this.updateIntervalHours);
                     localStorage.setItem('xukerRulesetMirror', this.rulesetMirror);
                     localStorage.setItem('xukerClientOnlyShortLink', this.clientOnlyShortLink);
                     localStorage.setItem('groupByCountry', this.groupByCountry);
@@ -5082,6 +5446,8 @@ export const formLogicFn = (t) => {
                 let count = 0;
                 if (!this.dedupeNodes || !this.filterInfoNodes) count += 1;
                 if ((this.excludeNodes || '').trim()) count += 1;
+                if ((this.nodeReplace || '').trim() || (this.nodeRename || '').trim()) count += 1;
+                if ((this.updateIntervalHours || '').toString().trim()) count += 1;
                 if ((this.customUA || '').trim()) count += 1;
                 if (this.selectedPredefinedRule && this.selectedPredefinedRule !== 'balanced') count += 1;
                 if (this.groupByCountry) count += 1;
@@ -5107,6 +5473,9 @@ export const formLogicFn = (t) => {
                 pills.push(this.dedupeNodes ? '自动去重' : '保留重复');
                 if (this.filterInfoNodes) pills.push('过滤流量提示');
                 if ((this.excludeNodes || '').trim()) pills.push('排除词生效');
+                if ((this.nodeReplace || '').trim()) pills.push('名称替换');
+                if ((this.nodeRename || '').trim()) pills.push('变量重命名');
+                if ((this.updateIntervalHours || '').toString().trim()) pills.push(`更新 ${String(this.updateIntervalHours).trim()}h`);
                 if (this.groupByCountry && this.clashMode !== 'inline') pills.push('按国家分组');
                 if (this.rulesetMirror && this.rulesetMirror !== 'gh-proxy' && this.clashMode !== 'inline') {
                     pills.push(`镜像: ${this.rulesetMirror === 'github' ? 'GitHub直连' : (this.rulesetMirror === 'jsdelivr' ? 'jsDelivr' : '自定义')}`);
@@ -5228,6 +5597,8 @@ export const formLogicFn = (t) => {
                         dedupe: this.dedupeNodes,
                         filterInfoNodes: this.filterInfoNodes,
                         exclude: this.excludeNodes,
+                        replace: this.nodeReplace,
+                        rename: this.nodeRename,
                         groupByCountry: this.groupByCountry,
                         includeAutoSelect: this.includeAutoSelect,
                         rulesetMirror: this.rulesetMirror,

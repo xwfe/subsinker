@@ -1,3 +1,5 @@
+import { parseEchParam, parseXhttpTransportFromParams } from './parsers/protocols/vlessXhttp.js';
+
 const PATH_LENGTH = 7;
 const FNV_32_OFFSET_BASIS = 0x811c9dc5;
 const FNV_32_PRIME = 0x01000193;
@@ -290,32 +292,69 @@ export function parseUrlParams(url) {
 export function createTlsConfig(params) {
 	let tls = { enabled: false };
 	if (params.security && params.security !== 'none') {
+		const rawInsecure = params?.allowInsecure ?? params?.insecure ?? params?.allow_insecure;
+		const parsedInsecure = parseBool(rawInsecure);
+		const alpn = parseArray(params.alpn);
 		tls = {
 			enabled: true,
 			server_name: params.sni || params.host,
-			insecure: !!params?.allowInsecure || !!params?.insecure || !!params?.allow_insecure,
-			// utls: {
-			//   enabled: true,
-			//   fingerprint: "chrome"
-			// },
+			insecure: parsedInsecure !== undefined ? parsedInsecure : Boolean(rawInsecure),
+			...(alpn && alpn.length > 0 ? { alpn } : {})
 		};
+		if (params.fp) {
+			tls.utls = {
+				enabled: true,
+				fingerprint: params.fp
+			};
+		} else if (params.security === 'reality') {
+			tls.utls = {
+				enabled: true,
+				fingerprint: 'chrome'
+			};
+		}
 		if (params.security === 'reality') {
 			tls.reality = {
 				enabled: true,
 				public_key: params.pbk,
 				short_id: params.sid,
+				...(params.spx ? { spider_x: params.spx } : {}),
+				...(params.pqv ? { mldsa65_verify: params.pqv } : {})
 			};
+		}
+		if (params.ech) {
+			const ech = parseEchParam(params.ech);
+			if (ech) {
+				tls.ech = ech;
+			}
 		}
 	}
 	return tls;
 }
 
 export function createTransportConfig(params) {
+	const rawType = typeof params.type === 'string' ? params.type.trim().toLowerCase() : params.type;
+	if (rawType === 'xhttp' || rawType === 'splithttp') {
+		return parseXhttpTransportFromParams(params);
+	}
+	if (rawType === 'h2') {
+		return {
+			type: 'h2',
+			path: params.path ?? undefined,
+			...(params.host ? { host: parseArray(params.host) } : {})
+		};
+	}
+	if (rawType === 'httpupgrade') {
+		return {
+			type: 'httpupgrade',
+			path: params.path ?? undefined,
+			...(params.host ? { host: params.host } : {})
+		};
+	}
 	return {
-		type: params.type,
+		type: rawType || params.type,
 		path: params.path ?? undefined,
 		...(params.host && { 'headers': { 'host': params.host } }),
-		...(params.type === 'grpc' && {
+		...(rawType === 'grpc' && {
 			service_name: params.serviceName ?? undefined,
 		})
 	};
@@ -325,9 +364,20 @@ export function createTransportConfig(params) {
 export function parseBool(value, fallback = undefined) {
 	if (value === undefined || value === null) return fallback;
 	if (typeof value === 'boolean') return value;
-	const lowered = String(value).toLowerCase();
+	const lowered = String(value).trim().toLowerCase();
 	if (lowered === 'true' || lowered === '1') return true;
 	if (lowered === 'false' || lowered === '0') return false;
+	return fallback;
+}
+
+// Coerce YAML boolean or quoted "true"/"false" string without touching numeric/string IDs
+export function coerceYamlBool(value, fallback = undefined) {
+	if (typeof value === 'boolean') return value;
+	if (typeof value === 'string') {
+		const lowered = value.trim().toLowerCase();
+		if (lowered === 'true') return true;
+		if (lowered === 'false') return false;
+	}
 	return fallback;
 }
 
@@ -349,36 +399,36 @@ export function parseArray(value) {
 }
 
 export const COUNTRY_DATA = {
-	'HK': { name: 'Hong Kong', emoji: '🇭🇰', aliases: ['香港', 'Hong Kong', 'HK'] },
-	'TW': { name: 'Taiwan', emoji: '🇹🇼', aliases: ['台湾', 'Taiwan', 'TW'] },
-	'JP': { name: 'Japan', emoji: '🇯🇵', aliases: ['日本', 'Japan', 'JP'] },
-	'KR': { name: 'Korea', emoji: '🇰🇷', aliases: ['韩国', 'Korea', 'KR'] },
-	'SG': { name: 'Singapore', emoji: '🇸🇬', aliases: ['新加坡', 'Singapore', 'SG'] },
-	'US': { name: 'United States', emoji: '🇺🇸', aliases: ['美国', 'United States', 'US'] },
-	'GB': { name: 'United Kingdom', emoji: '🇬🇧', aliases: ['英国', 'United Kingdom', 'UK', 'GB'] },
-	'DE': { name: 'Germany', emoji: '🇩🇪', aliases: ['德国', 'Germany'] },
-	'FR': { name: 'France', emoji: '🇫🇷', aliases: ['法国', 'France'] },
-	'RU': { name: 'Russia', emoji: '🇷🇺', aliases: ['俄罗斯', 'Russia'] },
-	'CA': { name: 'Canada', emoji: '🇨🇦', aliases: ['加拿大', 'Canada'] },
-	'AU': { name: 'Australia', emoji: '🇦🇺', aliases: ['澳大利亚', 'Australia'] },
-	'IN': { name: 'India', emoji: '🇮🇳', aliases: ['印度', 'India'] },
-	'BR': { name: 'Brazil', emoji: '🇧🇷', aliases: ['巴西', 'Brazil'] },
-	'ZA': { name: 'South Africa', emoji: '🇿🇦', aliases: ['南非', 'South Africa'] },
-	'AR': { name: 'Argentina', emoji: '🇦🇷', aliases: ['阿根廷', 'Argentina'] },
-	'TR': { name: 'Turkey', emoji: '🇹🇷', aliases: ['土耳其', 'Turkey'] },
-	'NL': { name: 'Netherlands', emoji: '🇳🇱', aliases: ['荷兰', 'Netherlands'] },
-	'CH': { name: 'Switzerland', emoji: '🇨🇭', aliases: ['瑞士', 'Switzerland'] },
-	'SE': { name: 'Sweden', emoji: '🇸🇪', aliases: ['瑞典', 'Sweden'] },
-	'IT': { name: 'Italy', emoji: '🇮🇹', aliases: ['意大利', 'Italy'] },
-	'ES': { name: 'Spain', emoji: '🇪🇸', aliases: ['西班牙', 'Spain'] },
-	'IE': { name: 'Ireland', emoji: '🇮🇪', aliases: ['爱尔兰', 'Ireland'] },
-	'MY': { name: 'Malaysia', emoji: '🇲🇾', aliases: ['马来西亚', 'Malaysia'] },
-	'TH': { name: 'Thailand', emoji: '🇹🇭', aliases: ['泰国', 'Thailand'] },
-	'VN': { name: 'Vietnam', emoji: '🇻🇳', aliases: ['越南', 'Vietnam'] },
-	'PH': { name: 'Philippines', emoji: '🇵🇭', aliases: ['菲律宾', 'Philippines'] },
-	'ID': { name: 'Indonesia', emoji: '🇮🇩', aliases: ['印度尼西亚', 'Indonesia'] },
-	'NZ': { name: 'New Zealand', emoji: '🇳🇿', aliases: ['新西兰', 'New Zealand'] },
-	'AE': { name: 'United Arab Emirates', emoji: '🇦🇪', aliases: ['阿联酋', 'United Arab Emirates'] },
+	'HK': { name: 'Hong Kong', zhName: '香港', emoji: '🇭🇰', aliases: ['香港', 'Hong Kong', 'HK'] },
+	'TW': { name: 'Taiwan', zhName: '台湾', emoji: '🇹🇼', aliases: ['台湾', 'Taiwan', 'TW'] },
+	'JP': { name: 'Japan', zhName: '日本', emoji: '🇯🇵', aliases: ['日本', 'Japan', 'JP'] },
+	'KR': { name: 'Korea', zhName: '韩国', emoji: '🇰🇷', aliases: ['韩国', 'Korea', 'KR'] },
+	'SG': { name: 'Singapore', zhName: '新加坡', emoji: '🇸🇬', aliases: ['新加坡', 'Singapore', 'SG'] },
+	'US': { name: 'United States', zhName: '美国', emoji: '🇺🇸', aliases: ['美国', 'United States', 'US'] },
+	'GB': { name: 'United Kingdom', zhName: '英国', emoji: '🇬🇧', aliases: ['英国', 'United Kingdom', 'UK', 'GB'] },
+	'DE': { name: 'Germany', zhName: '德国', emoji: '🇩🇪', aliases: ['德国', 'Germany'] },
+	'FR': { name: 'France', zhName: '法国', emoji: '🇫🇷', aliases: ['法国', 'France'] },
+	'RU': { name: 'Russia', zhName: '俄罗斯', emoji: '🇷🇺', aliases: ['俄罗斯', 'Russia'] },
+	'CA': { name: 'Canada', zhName: '加拿大', emoji: '🇨🇦', aliases: ['加拿大', 'Canada'] },
+	'AU': { name: 'Australia', zhName: '澳大利亚', emoji: '🇦🇺', aliases: ['澳大利亚', 'Australia'] },
+	'IN': { name: 'India', zhName: '印度', emoji: '🇮🇳', aliases: ['印度', 'India'] },
+	'BR': { name: 'Brazil', zhName: '巴西', emoji: '🇧🇷', aliases: ['巴西', 'Brazil'] },
+	'ZA': { name: 'South Africa', zhName: '南非', emoji: '🇿🇦', aliases: ['南非', 'South Africa'] },
+	'AR': { name: 'Argentina', zhName: '阿根廷', emoji: '🇦🇷', aliases: ['阿根廷', 'Argentina'] },
+	'TR': { name: 'Turkey', zhName: '土耳其', emoji: '🇹🇷', aliases: ['土耳其', 'Turkey'] },
+	'NL': { name: 'Netherlands', zhName: '荷兰', emoji: '🇳🇱', aliases: ['荷兰', 'Netherlands'] },
+	'CH': { name: 'Switzerland', zhName: '瑞士', emoji: '🇨🇭', aliases: ['瑞士', 'Switzerland'] },
+	'SE': { name: 'Sweden', zhName: '瑞典', emoji: '🇸🇪', aliases: ['瑞典', 'Sweden'] },
+	'IT': { name: 'Italy', zhName: '意大利', emoji: '🇮🇹', aliases: ['意大利', 'Italy'] },
+	'ES': { name: 'Spain', zhName: '西班牙', emoji: '🇪🇸', aliases: ['西班牙', 'Spain'] },
+	'IE': { name: 'Ireland', zhName: '爱尔兰', emoji: '🇮🇪', aliases: ['爱尔兰', 'Ireland'] },
+	'MY': { name: 'Malaysia', zhName: '马来西亚', emoji: '🇲🇾', aliases: ['马来西亚', 'Malaysia'] },
+	'TH': { name: 'Thailand', zhName: '泰国', emoji: '🇹🇭', aliases: ['泰国', 'Thailand'] },
+	'VN': { name: 'Vietnam', zhName: '越南', emoji: '🇻🇳', aliases: ['越南', 'Vietnam'] },
+	'PH': { name: 'Philippines', zhName: '菲律宾', emoji: '🇵🇭', aliases: ['菲律宾', 'Philippines'] },
+	'ID': { name: 'Indonesia', zhName: '印度尼西亚', emoji: '🇮🇩', aliases: ['印度尼西亚', 'Indonesia'] },
+	'NZ': { name: 'New Zealand', zhName: '新西兰', emoji: '🇳🇿', aliases: ['新西兰', 'New Zealand'] },
+	'AE': { name: 'United Arab Emirates', zhName: '阿联酋', emoji: '🇦🇪', aliases: ['阿联酋', 'United Arab Emirates'] },
 };
 
 const { COMPILED_COUNTRY_REGEX, COMPILED_COUNTRY_LOOKUP } = (() => {

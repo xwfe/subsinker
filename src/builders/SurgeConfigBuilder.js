@@ -11,12 +11,19 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
         this.selectedRules = selectedRules;
         this.customRules = customRules;
         this.subscriptionUrl = null;
+        this.updateIntervalHours = null;
         this.countryGroupNames = [];
         this.manualGroupName = null;
     }
 
     setSubscriptionUrl(url) {
         this.subscriptionUrl = url;
+        return this;
+    }
+
+    setUpdateIntervalHours(hours) {
+        const parsed = Number(hours);
+        this.updateIntervalHours = (Number.isInteger(parsed) && parsed >= 1 && parsed <= 8760) ? parsed : null;
         return this;
     }
 
@@ -163,6 +170,8 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
                     surgeProxy += `, obfs=${proxy.obfs_opts.mode}`;
                     if (proxy.obfs_opts.host) surgeProxy += `, obfs-host=${proxy.obfs_opts.host}`;
                 }
+                if (proxy.tfo !== undefined) surgeProxy += `, tfo=${proxy.tfo ? 'true' : 'false'}`;
+                if (proxy.reuse !== undefined) surgeProxy += `, reuse=${proxy.reuse ? 'true' : 'false'}`;
                 break;
             default:
                 this.skippedUnsupportedProtocols = this.skippedUnsupportedProtocols || [];
@@ -482,7 +491,8 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
         let finalConfig = [];
 
         if (this.subscriptionUrl) {
-            finalConfig.push(`#!MANAGED-CONFIG ${this.subscriptionUrl} interval=43200 strict=false`);
+            const intervalSeconds = this.updateIntervalHours ? this.updateIntervalHours * 3600 : 43200;
+            finalConfig.push(`#!MANAGED-CONFIG ${this.subscriptionUrl} interval=${intervalSeconds} strict=false`);
             finalConfig.push('');  // 添加一个空行
         }
 

@@ -2,6 +2,7 @@ import yaml from 'js-yaml';
 import { CLASH_CONFIG, generateRules, generateClashRuleSets, getOutbounds, PREDEFINED_RULE_SETS, DIRECT_DEFAULT_RULES } from '../config/index.js';
 import { BaseConfigBuilder } from './BaseConfigBuilder.js';
 import { deepCopy, groupProxiesByCountry, buildCountryNameFilter } from '../utils.js';
+import { buildClashEchOpts, buildClashXhttpOpts } from '../parsers/protocols/vlessXhttp.js';
 import { addProxyWithDedup, isSameProxyEndpoint } from './helpers/proxyHelpers.js';
 import { buildSelectorMembers, buildNodeSelectMembers, buildCustomRuleMembers, uniqueNames } from './helpers/groupBuilder.js';
 import { emitClashRules, sanitizeClashProxyGroups } from './helpers/clashConfigUtils.js';
@@ -176,9 +177,12 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
 
     convertProxy(proxy) {
         if (this.clashKernel === 'legacy' && proxy && typeof proxy === 'object') {
-            const legacyUnsupported = new Set(['vless', 'hysteria', 'hysteria2', 'tuic', 'anytls']);
-            if (legacyUnsupported.has(proxy.type) || proxy.tls?.reality?.enabled) {
-                const label = proxy.tls?.reality?.enabled ? `${proxy.type}+reality` : proxy.type;
+            const legacyUnsupported = new Set(['vless', 'hysteria', 'hysteria2', 'tuic', 'anytls', 'mieru', 'sudoku', 'masque', 'ssh']);
+            const hasModernTransport = proxy.transport?.type === 'xhttp' || proxy.transport?.type === 'splithttp';
+            if (legacyUnsupported.has(proxy.type) || proxy.tls?.reality?.enabled || hasModernTransport) {
+                const label = proxy.tls?.reality?.enabled
+                    ? `${proxy.type}+reality`
+                    : (hasModernTransport ? `${proxy.type}+xhttp` : proxy.type);
                 this.skippedLegacyProtocols.push(`${proxy.tag} (${label})`);
                 return null;
             }
@@ -216,15 +220,22 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
                     alterId: proxy.alter_id ?? 0,
                     cipher: proxy.security,
                     tls: proxy.tls?.enabled || false,
+                    ...(proxy.tls?.utls?.fingerprint ? { 'client-fingerprint': proxy.tls.utls.fingerprint } : {}),
                     servername: proxy.tls?.server_name || '',
                     'skip-cert-verify': !!proxy.tls?.insecure,
-                    network: proxy.transport?.type || proxy.network || 'tcp',
+                    network: proxy.transport?.type === 'httpupgrade' ? 'ws' : (proxy.transport?.type || proxy.network || 'tcp'),
                     'ws-opts': proxy.transport?.type === 'ws'
                         ? {
                             path: proxy.transport.path,
                             headers: proxy.transport.headers
                         }
-                        : undefined,
+                        : (proxy.transport?.type === 'httpupgrade'
+                            ? {
+                                path: proxy.transport.path,
+                                ...(proxy.transport.host ? { headers: { Host: proxy.transport.host } } : (proxy.transport.headers ? { headers: proxy.transport.headers } : {})),
+                                'v2ray-http-upgrade': true
+                            }
+                            : undefined),
                     'http-opts': proxy.transport?.type === 'http'
                         ? (() => {
                             const opts = {
@@ -250,7 +261,11 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
                         : undefined,
                     udp: getClashUdpValue(proxy)
                 };
-            case 'vless':
+            case 'vless': {
+                const rawNet = proxy.transport?.type === 'splithttp' ? 'xhttp' : (proxy.transport?.type || 'tcp');
+                const network = rawNet === 'httpupgrade' ? 'ws' : rawNet;
+                const alpn = proxy.alpn ?? proxy.tls?.alpn;
+                const echOpts = proxy.tls?.ech?.enabled ? buildClashEchOpts(proxy.tls.ech) : undefined;
                 return {
                     name: proxy.tag,
                     type: proxy.type,
@@ -258,28 +273,55 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
                     port: proxy.server_port,
                     uuid: proxy.uuid,
                     cipher: proxy.security,
+                    ...(proxy.encryption && proxy.encryption !== 'none' ? { encryption: proxy.encryption } : {}),
                     tls: proxy.tls?.enabled || false,
                     'client-fingerprint': proxy.tls?.utls?.fingerprint,
                     servername: proxy.tls?.server_name || '',
-                    network: proxy.transport?.type || 'tcp',
-                    'ws-opts': proxy.transport?.type === 'ws' ? {
-                        path: proxy.transport.path,
-                        headers: proxy.transport.headers
-                    } : undefined,
+                    network,
+                    'ws-opts': rawNet === 'ws'
+                        ? {
+                            path: proxy.transport.path,
+                            headers: proxy.transport.headers
+                        }
+                        : (rawNet === 'httpupgrade'
+                            ? {
+                                path: proxy.transport.path,
+                                ...(proxy.transport.host ? { headers: { Host: proxy.transport.host } } : (proxy.transport.headers ? { headers: proxy.transport.headers } : {})),
+                                'v2ray-http-upgrade': true
+                            }
+                            : undefined),
+                    'http-opts': rawNet === 'http'
+                        ? {
+                            method: proxy.transport.method || 'GET',
+                            path: Array.isArray(proxy.transport.path) ? proxy.transport.path : [proxy.transport.path || '/'],
+                            ...(proxy.transport.headers && Object.keys(proxy.transport.headers).length > 0 ? { headers: proxy.transport.headers } : {})
+                        }
+                        : undefined,
+                    'h2-opts': rawNet === 'h2'
+                        ? {
+                            path: proxy.transport.path,
+                            host: proxy.transport.host
+                        }
+                        : undefined,
+                    'xhttp-opts': rawNet === 'xhttp' ? buildClashXhttpOpts({ ...proxy.transport, type: 'xhttp' }) : undefined,
                     'reality-opts': proxy.tls?.reality?.enabled ? {
                         'public-key': proxy.tls.reality.public_key,
-                        'short-id': proxy.tls.reality.short_id,
+                        ...(proxy.tls.reality.short_id !== undefined ? { 'short-id': proxy.tls.reality.short_id } : {}),
+                        ...(proxy.tls.reality.spider_x ? { 'spider-x': proxy.tls.reality.spider_x } : {}),
+                        ...(proxy.tls.reality.mldsa65_verify ? { 'mldsa65-verify': proxy.tls.reality.mldsa65_verify } : {})
                     } : undefined,
-                    'grpc-opts': proxy.transport?.type === 'grpc' ? {
+                    ...(echOpts ? { 'ech-opts': echOpts } : {}),
+                    'grpc-opts': rawNet === 'grpc' ? {
                         'grpc-service-name': proxy.transport.service_name,
                     } : undefined,
                     tfo: proxy.tcp_fast_open,
                     'skip-cert-verify': !!proxy.tls?.insecure,
                     udp: getClashUdpValue(proxy),
-                    ...(proxy.alpn ? { alpn: proxy.alpn } : {}),
+                    ...(alpn ? { alpn } : {}),
                     ...(proxy.packet_encoding ? { 'packet-encoding': proxy.packet_encoding } : {}),
                     'flow': proxy.flow ?? undefined,
                 };
+            }
             case 'hysteria2':
                 return {
                     name: proxy.tag,
@@ -300,7 +342,11 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
                     ...(proxy.alpn ? { alpn: proxy.alpn } : {}),
                     ...(proxy.fast_open !== undefined ? { 'fast-open': proxy.fast_open } : {}),
                 };
-            case 'trojan':
+            case 'trojan': {
+                const rawNet = proxy.transport?.type === 'splithttp' ? 'xhttp' : (proxy.transport?.type || 'tcp');
+                const network = rawNet === 'httpupgrade' ? 'ws' : rawNet;
+                const alpn = proxy.alpn ?? proxy.tls?.alpn;
+                const echOpts = this.clashKernel !== 'legacy' && proxy.tls?.ech?.enabled ? buildClashEchOpts(proxy.tls.ech) : undefined;
                 return {
                     name: proxy.tag,
                     type: proxy.type,
@@ -311,24 +357,37 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
                     tls: proxy.tls?.enabled || false,
                     'client-fingerprint': proxy.tls?.utls?.fingerprint,
                     sni: proxy.tls?.server_name || '',
-                    network: proxy.transport?.type || 'tcp',
-                    'ws-opts': proxy.transport?.type === 'ws' ? {
-                        path: proxy.transport.path,
-                        headers: proxy.transport.headers
-                    } : undefined,
+                    network,
+                    'ws-opts': rawNet === 'ws'
+                        ? {
+                            path: proxy.transport.path,
+                            headers: proxy.transport.headers
+                        }
+                        : (rawNet === 'httpupgrade'
+                            ? {
+                                path: proxy.transport.path,
+                                ...(proxy.transport.host ? { headers: { Host: proxy.transport.host } } : (proxy.transport.headers ? { headers: proxy.transport.headers } : {})),
+                                'v2ray-http-upgrade': true
+                            }
+                            : undefined),
+                    'xhttp-opts': rawNet === 'xhttp' ? buildClashXhttpOpts({ ...proxy.transport, type: 'xhttp' }) : undefined,
                     'reality-opts': proxy.tls?.reality?.enabled ? {
                         'public-key': proxy.tls.reality.public_key,
-                        'short-id': proxy.tls.reality.short_id,
+                        ...(proxy.tls.reality.short_id !== undefined ? { 'short-id': proxy.tls.reality.short_id } : {}),
+                        ...(proxy.tls.reality.spider_x ? { 'spider-x': proxy.tls.reality.spider_x } : {}),
+                        ...(proxy.tls.reality.mldsa65_verify ? { 'mldsa65-verify': proxy.tls.reality.mldsa65_verify } : {})
                     } : undefined,
-                    'grpc-opts': proxy.transport?.type === 'grpc' ? {
+                    ...(echOpts ? { 'ech-opts': echOpts } : {}),
+                    'grpc-opts': rawNet === 'grpc' ? {
                         'grpc-service-name': proxy.transport.service_name,
                     } : undefined,
                     tfo: proxy.tcp_fast_open,
                     'skip-cert-verify': !!proxy.tls?.insecure,
-                    ...(proxy.alpn ? { alpn: proxy.alpn } : {}),
+                    ...(alpn ? { alpn } : {}),
                     'flow': proxy.flow ?? undefined,
                     udp: getClashUdpValue(proxy),
                 };
+            }
             case 'tuic':
                 return {
                     name: proxy.tag,
@@ -463,8 +522,22 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
                     psk: proxy.psk,
                     ...(proxy.version !== undefined ? { version: proxy.version } : {}),
                     ...(proxy.obfs_opts ? { 'obfs-opts': proxy.obfs_opts } : {}),
+                    ...(proxy.tfo !== undefined ? { tfo: proxy.tfo } : {}),
+                    ...(proxy.mptcp !== undefined ? { mptcp: proxy.mptcp } : {}),
+                    ...(proxy.reuse !== undefined ? { reuse: proxy.reuse } : {}),
                     ...(proxy.udp !== undefined ? { udp: proxy.udp } : {})
                 };
+            case 'mieru':
+            case 'sudoku':
+            case 'masque': {
+                if (proxy.raw_clash && typeof proxy.raw_clash === 'object') {
+                    const out = { ...deepCopy(proxy.raw_clash), name: proxy.tag, type: proxy.type, server: proxy.server, port: proxy.server_port };
+                    delete out.tag;
+                    return out;
+                }
+                const { tag, server_port, raw_clash: _rc, ...rest } = proxy;
+                return { ...rest, name: tag, port: server_port };
+            }
             default:
                 return proxy; // Return as-is if no specific conversion is defined
         }

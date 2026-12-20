@@ -1,4 +1,5 @@
 import { encodeBase64 } from '../utils.js';
+import { serializeEchParam, serializeXhttpExtraJson } from './protocols/vlessXhttp.js';
 
 function toUrlSafeBase64(input) {
     return encodeBase64(input).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -11,10 +12,45 @@ function formatHost(server) {
         : String(server);
 }
 
+function encodeHy2Password(rawPassword) {
+    const str = String(rawPassword);
+    const colonIdx = str.indexOf(':');
+    if (colonIdx >= 0) {
+        return `${encodeURIComponent(str.slice(0, colonIdx))}:${encodeURIComponent(str.slice(colonIdx + 1))}`;
+    }
+    return encodeURIComponent(str);
+}
+
+function appendCommonTransportParams(params, net, transport) {
+    if (!transport) return;
+    if (net === 'ws') {
+        if (transport.path) params.set('path', transport.path);
+        const wsHost = transport.headers?.host || transport.headers?.Host;
+        if (wsHost) params.set('host', wsHost);
+    } else if (net === 'grpc') {
+        if (transport.service_name) params.set('serviceName', transport.service_name);
+    } else if (net === 'xhttp') {
+        if (transport.path) params.set('path', transport.path);
+        const xHost = transport.host || transport.headers?.host || transport.headers?.Host;
+        if (xHost) params.set('host', xHost);
+        if (transport.mode) params.set('mode', transport.mode);
+        const extraJson = serializeXhttpExtraJson(transport);
+        if (extraJson) params.set('extra', extraJson);
+    } else if (net === 'h2' || net === 'http' || net === 'httpupgrade') {
+        if (transport.path) {
+            params.set('path', Array.isArray(transport.path) ? transport.path[0] : transport.path);
+        }
+        const hHost = Array.isArray(transport.host)
+            ? transport.host.join(',')
+            : (transport.host || transport.headers?.host || transport.headers?.Host);
+        if (hHost) params.set('host', hHost);
+    }
+}
+
 /**
  * Serialize an internal proxy object back to a shareable URI so Base64
- * subscriptions (/xray) can include nodes extracted from Clash YAML, Sing-Box JSON,
- * Surge INI, and mixed manual inputs.
+ * subscriptions (/xray) and the offline converter can round-trip nodes extracted
+ * from Clash YAML, Sing-Box JSON, Surge INI, and mixed manual inputs.
  */
 export function proxyToUri(proxy) {
     if (!proxy || typeof proxy !== 'object' || !proxy.server || !proxy.server_port) {
@@ -64,38 +100,50 @@ export function proxyToUri(proxy) {
         case 'vless': {
             if (!proxy.uuid) return null;
             const params = new URLSearchParams();
-            params.set('encryption', 'none');
-            const net = proxy.transport?.type || 'tcp';
+            params.set('encryption', proxy.encryption || 'none');
+            const net = proxy.transport?.type === 'splithttp' ? 'xhttp' : (proxy.transport?.type || 'tcp');
             params.set('type', net);
             if (proxy.tls?.reality?.enabled) {
                 params.set('security', 'reality');
                 if (proxy.tls.reality.public_key) params.set('pbk', proxy.tls.reality.public_key);
                 if (proxy.tls.reality.short_id) params.set('sid', proxy.tls.reality.short_id);
+                if (proxy.tls.reality.spider_x) params.set('spx', proxy.tls.reality.spider_x);
+                if (proxy.tls.reality.mldsa65_verify) params.set('pqv', proxy.tls.reality.mldsa65_verify);
             } else if (proxy.tls?.enabled) {
                 params.set('security', 'tls');
             }
             if (proxy.tls?.server_name) params.set('sni', proxy.tls.server_name);
             if (proxy.tls?.utls?.fingerprint) params.set('fp', proxy.tls.utls.fingerprint);
+            const alpn = proxy.tls?.alpn || proxy.alpn;
+            if (Array.isArray(alpn) && alpn.length > 0) params.set('alpn', alpn.join(','));
+            const echVal = serializeEchParam(proxy.tls?.ech);
+            if (echVal) params.set('ech', echVal);
             if (proxy.tls?.insecure) params.set('allowInsecure', '1');
             if (proxy.flow) params.set('flow', proxy.flow);
-            if (net === 'ws') {
-                if (proxy.transport?.path) params.set('path', proxy.transport.path);
-                const wsHost = proxy.transport?.headers?.host || proxy.transport?.headers?.Host;
-                if (wsHost) params.set('host', wsHost);
-            } else if (net === 'grpc' && proxy.transport?.service_name) {
-                params.set('serviceName', proxy.transport.service_name);
-            }
+            appendCommonTransportParams(params, net, proxy.transport);
             return `vless://${encodeURIComponent(proxy.uuid)}@${host}:${port}?${params.toString()}#${tag}`;
         }
         case 'trojan': {
             if (proxy.password === undefined) return null;
             const params = new URLSearchParams();
-            const net = proxy.transport?.type || 'tcp';
+            const net = proxy.transport?.type === 'splithttp' ? 'xhttp' : (proxy.transport?.type || 'tcp');
             if (net !== 'tcp') params.set('type', net);
+            if (proxy.tls?.reality?.enabled) {
+                params.set('security', 'reality');
+                if (proxy.tls.reality.public_key) params.set('pbk', proxy.tls.reality.public_key);
+                if (proxy.tls.reality.short_id) params.set('sid', proxy.tls.reality.short_id);
+                if (proxy.tls.reality.spider_x) params.set('spx', proxy.tls.reality.spider_x);
+                if (proxy.tls.reality.mldsa65_verify) params.set('pqv', proxy.tls.reality.mldsa65_verify);
+            }
             if (proxy.tls?.server_name) params.set('sni', proxy.tls.server_name);
+            if (proxy.tls?.utls?.fingerprint) params.set('fp', proxy.tls.utls.fingerprint);
+            const alpn = proxy.tls?.alpn || proxy.alpn;
+            if (Array.isArray(alpn) && alpn.length > 0) params.set('alpn', alpn.join(','));
+            const echVal = serializeEchParam(proxy.tls?.ech);
+            if (echVal) params.set('ech', echVal);
             if (proxy.tls?.insecure) params.set('allowInsecure', '1');
-            if (net === 'ws' && proxy.transport?.path) params.set('path', proxy.transport.path);
-            if (net === 'grpc' && proxy.transport?.service_name) params.set('serviceName', proxy.transport.service_name);
+            if (proxy.flow) params.set('flow', proxy.flow);
+            appendCommonTransportParams(params, net, proxy.transport);
             const qs = params.toString();
             return `trojan://${encodeURIComponent(proxy.password)}@${host}:${port}${qs ? `?${qs}` : ''}#${tag}`;
         }
@@ -103,13 +151,18 @@ export function proxyToUri(proxy) {
             const params = new URLSearchParams();
             if (proxy.tls?.server_name) params.set('sni', proxy.tls.server_name);
             if (proxy.tls?.insecure) params.set('insecure', '1');
+            const alpn = proxy.alpn || proxy.tls?.alpn;
+            if (Array.isArray(alpn) && alpn.length > 0) params.set('alpn', alpn.join(','));
             if (proxy.obfs?.type) {
                 params.set('obfs', proxy.obfs.type);
                 if (proxy.obfs.password) params.set('obfs-password', proxy.obfs.password);
             }
             if (proxy.ports) params.set('mport', proxy.ports);
+            if (proxy.hop_interval !== undefined) params.set('hop-interval', String(proxy.hop_interval));
             const qs = params.toString();
-            const auth = proxy.password !== undefined && proxy.password !== null ? `${encodeURIComponent(proxy.password)}@` : '';
+            const auth = proxy.password !== undefined && proxy.password !== null
+                ? `${encodeHy2Password(proxy.password)}@`
+                : '';
             return `hy2://${auth}${host}:${port}${qs ? `?${qs}` : ''}#${tag}`;
         }
         case 'hysteria': {
@@ -176,6 +229,21 @@ export function proxyToUri(proxy) {
             if (proxy.mtu) params.set('mtu', String(proxy.mtu));
             if (Array.isArray(proxy.reserved)) params.set('reserved', proxy.reserved.join(','));
             return `wireguard://${encodeURIComponent(proxy.private_key)}@${host}:${port}?${params.toString()}#${tag}`;
+        }
+        case 'snell': {
+            if (!proxy.psk) return null;
+            const params = new URLSearchParams();
+            params.set('psk', String(proxy.psk));
+            if (proxy.version !== undefined) params.set('version', String(proxy.version));
+            if (proxy.obfs_opts?.mode) {
+                params.set('obfs', String(proxy.obfs_opts.mode));
+                if (proxy.obfs_opts.host) params.set('obfs-host', String(proxy.obfs_opts.host));
+            }
+            if (proxy.udp !== undefined) params.set('udp', proxy.udp ? '1' : '0');
+            if (proxy.tfo !== undefined) params.set('tfo', proxy.tfo ? '1' : '0');
+            if (proxy.mptcp !== undefined) params.set('mptcp', proxy.mptcp ? '1' : '0');
+            if (proxy.reuse !== undefined) params.set('reuse', proxy.reuse ? '1' : '0');
+            return `snell://${host}:${port}?${params.toString()}#${tag}`;
         }
         default:
             return null;

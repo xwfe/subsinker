@@ -272,6 +272,7 @@ const COMPACT_RECOGNIZED_DIRECTIVE_KEYS = new Set([
     'ua', 'user-agent', 'user_agent',
     'name', 'alias', 'tag',
     'prefix', 'suffix',
+    'replace', 'rename', 'naming', 'template',
     'include', 'filter',
     'exclude', 'exclude-filter', 'exclude_filter',
     'redirect', 'follow-redirect', 'follow_redirect',

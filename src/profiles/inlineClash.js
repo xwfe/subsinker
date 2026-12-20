@@ -1,5 +1,6 @@
 import yaml from 'js-yaml';
 import { ProxyParser } from '../parsers/ProxyParser.js';
+import { sanitizeClashProxyBooleans } from '../parsers/convertYamlProxyToObject.js';
 import { convertSurgeProxyToObject } from '../parsers/convertSurgeProxyToObject.js';
 import { parseInlineProxyObject, splitMixedInput } from '../parsers/mixedInputParser.js';
 import {
@@ -12,6 +13,7 @@ import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
 import {
     AUTO_RETRY_USER_AGENTS,
     DEFAULT_UPSTREAM_USER_AGENT,
+    applyNodeNamingTransforms,
     applyPerSourceTransforms,
     extractSourceDirectivesByLine,
     resolveUpstreamUserAgent
@@ -31,7 +33,7 @@ const MAX_SOURCES = 24;
 const MAX_NODES = 4000;
 const BUILTIN = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'GLOBAL']);
 const PROXY_TYPES = new Set(['ss', 'ssr', 'vmess', 'vless', 'trojan', 'hysteria', 'hysteria2',
-    'tuic', 'socks5', 'http', 'wireguard', 'snell', 'anytls', 'mieru', 'ssh']);
+    'tuic', 'socks5', 'http', 'wireguard', 'snell', 'anytls', 'mieru', 'sudoku', 'masque', 'ssh']);
 const converter = new ClashConfigBuilder('', [], [], {}, 'zh-CN');
 
 export function validateReferences(config) {
@@ -306,8 +308,10 @@ async function normalizeSource(text) {
     const names = new Map();
     const proxies = [];
     for (let i = 0; i < materialized.length; i++) {
-        const proxy = materialized[i];
-        if (!proxy || typeof proxy !== 'object' || !PROXY_TYPES.has(proxy.type) || !isValidProxyNode(proxy)) {
+        const rawItem = materialized[i];
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const proxy = sanitizeClashProxyBooleans({ ...rawItem, type: String(rawItem.type || '').trim().toLowerCase() });
+        if (!PROXY_TYPES.has(proxy.type) || !isValidProxyNode(proxy)) {
             continue;
         }
         const original = String(proxy.name || `${proxy.type}-${i + 1}`).trim();
@@ -533,6 +537,8 @@ async function runInlineCollection(input, {
     dedupe = true,
     filterInfoNodes = false,
     exclude = '',
+    replace = '',
+    rename = '',
     userAgent = DEFAULT_UPSTREAM_USER_AGENT
 } = {}) {
     if (typeof input !== 'string') {
@@ -588,6 +594,7 @@ async function runInlineCollection(input, {
                 }
                 const { proxies: normalizedProxies, strippedGroupDialers } = await normalizeSource(text);
                 const { proxies } = applyPerSourceTransforms(normalizedProxies, directives, {
+                    sourceName: directives?.name || `#${index}`,
                     getName: (p) => p?.name,
                     setName: (p, next) => { if (p) p.name = next; },
                     getDialer: (p) => p?.['dialer-proxy'],
@@ -679,6 +686,17 @@ async function runInlineCollection(input, {
     });
     if (skippedMissingCrossRelay > 0) {
         warnings.push(`已跳过 ${skippedMissingCrossRelay} 个前置中转节点未就绪的跨源链式节点（防止直连泄露）。`);
+    }
+
+    if (replace || rename) {
+        proxies = applyNodeNamingTransforms(proxies, {
+            replace,
+            rename,
+            getName: (p) => p?.name,
+            setName: (p, next) => { if (p) p.name = next; },
+            getDialer: (p) => p?.['dialer-proxy'],
+            setDialer: (p, next) => { if (p && p['dialer-proxy'] !== undefined) p['dialer-proxy'] = next; }
+        }).proxies;
     }
 
     if (filteredInfoCount > 0) {

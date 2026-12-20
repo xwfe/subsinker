@@ -1,17 +1,38 @@
 import { parseServerInfo, parseUrlParams, createTlsConfig, parseMaybeNumber, parseArray, parseBool } from '../../utils.js';
 
+function decodeHy2Userinfo(rawUserinfo) {
+    if (typeof rawUserinfo !== 'string') return rawUserinfo;
+    const colonIdx = rawUserinfo.indexOf(':');
+    if (colonIdx >= 0) {
+        const rawUser = rawUserinfo.slice(0, colonIdx);
+        const rawPass = rawUserinfo.slice(colonIdx + 1);
+        let user = rawUser;
+        let pass = rawPass;
+        try { user = decodeURIComponent(rawUser); } catch { /* keep literal */ }
+        try { pass = decodeURIComponent(rawPass); } catch { /* keep literal */ }
+        return `${user}:${pass}`;
+    }
+    try {
+        return decodeURIComponent(rawUserinfo);
+    } catch {
+        return rawUserinfo;
+    }
+}
+
 export function parseHysteria2(url) {
     const { addressPart, params, name } = parseUrlParams(url);
     let host;
     let port;
     let password = null;
 
-    if (addressPart.includes('@')) {
-        const [uuid, serverInfo] = addressPart.split('@');
+    const atIdx = addressPart.lastIndexOf('@');
+    if (atIdx >= 0) {
+        const rawUserinfo = addressPart.slice(0, atIdx);
+        const serverInfo = addressPart.slice(atIdx + 1);
         const parsed = parseServerInfo(serverInfo);
         host = parsed.host;
         port = parsed.port;
-        password = decodeURIComponent(uuid);
+        password = decodeHy2Userinfo(rawUserinfo);
     } else {
         const parsed = parseServerInfo(addressPart);
         host = parsed.host;
@@ -23,9 +44,11 @@ export function parseHysteria2(url) {
     if (!params.security) params.security = 'tls';
     const tls = createTlsConfig(params);
     const obfs = {};
-    if (params['obfs-password']) {
+    if (params.obfs || params['obfs-password']) {
         obfs.type = params.obfs;
-        obfs.password = params['obfs-password'];
+        if (params['obfs-password']) {
+            obfs.password = params['obfs-password'];
+        }
     }
 
     const hopInterval = parseMaybeNumber(params['hop-interval'] ?? params['hop_interval']);

@@ -778,7 +778,7 @@ export const Form = (props) => {
                           x-text="src.directives && ('UA: ' + src.directives.ua)"
                         ></span>
                         <span
-                          x-show="src.directives && (src.directives.prefix || src.directives.suffix)"
+                          x-show="src.directives && (src.directives.prefix || src.directives.suffix || src.directives.replace || src.directives.rename)"
                           class="px-1.5 py-0.5 rounded text-[10px] bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/60 dark:border-violet-800/50"
                         >命名修饰</span>
                         <span
@@ -1101,6 +1101,41 @@ export const Form = (props) => {
                               type="text"
                               x-model="sourcePolicyDraft.suffix"
                               placeholder="如： · 主力"
+                              class="w-full px-2.5 py-1 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label class="block text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">正则替换清洗 (@replace，多条用 ;; 分隔)</label>
+                            <input
+                              type="text"
+                              x-model="sourcePolicyDraft.replace"
+                              placeholder="如：\[官网.*?\]=>;;专线=>IEPL"
+                              class="w-full px-2.5 py-1 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                            />
+                          </div>
+                          <div>
+                            <div class="flex flex-wrap items-center justify-between gap-1 mb-0.5">
+                              <label class="block text-[11px] text-slate-500 dark:text-slate-400">变量重命名模板 (@rename)</label>
+                              <div class="flex flex-wrap items-center gap-1">
+                                {['$Flag', '$Country', '$DupIndex', '$Protocol', '$Source'].map((tok) => (
+                                  <button
+                                    type="button"
+                                    key={tok}
+                                    x-on:click={`appendRenameToken('source', '${tok}')`}
+                                    class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400"
+                                  >
+                                    {tok}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <input
+                              type="text"
+                              x-model="sourcePolicyDraft.rename"
+                              placeholder="如：$Flag $Country$DupIndex | $Protocol"
                               class="w-full px-2.5 py-1 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
                             />
                           </div>
@@ -1508,6 +1543,18 @@ export const Form = (props) => {
 
                 <button
                   type="button"
+                  x-on:click="showNamingEditor = !showNamingEditor"
+                  class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border"
+                  x-bind:class="((nodeReplace && nodeReplace.trim()) || (nodeRename && nodeRename.trim()))
+                    ? 'bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 border-violet-200/80 dark:border-violet-800/70'
+                    : 'bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100'"
+                >
+                  <i class="fas fa-signature text-[10px]"></i>
+                  <span x-text="((nodeReplace && nodeReplace.trim()) || (nodeRename && nodeRename.trim())) ? '全局替换/重命名已启用' : '节点替换与变量重命名'"></span>
+                </button>
+
+                <button
+                  type="button"
                   x-on:click="showExcludeEditor = !showExcludeEditor"
                   class="px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border"
                   x-bind:class="getExcludeLineCount() > 0
@@ -1625,6 +1672,110 @@ export const Form = (props) => {
                 placeholder={'# 支持单行与 /* ... */ 多行注释\n倍率|维护|测试\nexact:🇭🇰 香港失效节点 03'}
                 preserveLabelSpace={false}
               />
+            </div>
+
+            {/* Global Regex Replace & Variable Rename Template Panel */}
+            <div
+              id="global-node-naming-panel"
+              x-cloak
+              x-show="showNamingEditor"
+              class="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-2.5"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <span>全局节点名称清洗与统一变量命名（去重后顺序执行，在体检、纯净节点池、四端订阅与离线互转中即时同步；<code class="font-mono">$DupIndex</code> 仅对同名组编号，唯一节点无多余尾号）</span>
+                <button
+                  type="button"
+                  x-show="(nodeReplace && nodeReplace.trim()) || (nodeRename && nodeRename.trim())"
+                  x-on:click="nodeReplace = ''; nodeRename = ''"
+                  class="text-rose-600 dark:text-rose-400 hover:underline shrink-0"
+                >
+                  清空命名规则
+                </button>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div class="space-y-1">
+                  <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-300">全局名称正则替换（<code class="font-mono">匹配=&gt;替换</code>，多条用 <code class="font-mono">;;</code> 分隔）</label>
+                  <input
+                    type="text"
+                    x-model="nodeReplace"
+                    class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
+                    placeholder="如：\[.*?官网.*?\]=>;;专线=>IEPL"
+                  />
+                </div>
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center justify-between gap-1">
+                    <label class="block text-[11px] font-medium text-slate-600 dark:text-slate-300">全局重命名变量模板</label>
+                    <div class="flex flex-wrap items-center gap-1">
+                      {[
+                        { label: '旗帜+地区+去重序号', tpl: '$Flag $Country$DupIndex' },
+                        { label: '含协议标签', tpl: '$Flag $Country-$DupIndex:2 | $Protocol' }
+                      ].map((preset) => (
+                        <button
+                          type="button"
+                          key={preset.label}
+                          x-on:click={`nodeRename = '${preset.tpl}'`}
+                          class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-800/60 hover:border-violet-400"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    x-model="nodeRename"
+                    class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
+                    placeholder="如：$Flag $Country$DupIndex · $Protocol"
+                  />
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span class="text-[11px] text-slate-400 dark:text-slate-500">点击插入变量:</span>
+                {['$Flag', '$Country', '$CountryCode', '$Protocol', '$Name', '$OrigName', '$DupIndex', '$DupIndex:2', '$Index:2'].map((tok) => (
+                  <button
+                    type="button"
+                    key={tok}
+                    x-on:click={`appendRenameToken('global', '${tok}')`}
+                    class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-primary-400"
+                  >
+                    {tok}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Mode-Independent Client Auto-Update Interval (`profile-update-interval` & Surge `interval`) */}
+            <div class="pt-2 border-t border-slate-200/60 dark:border-slate-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-medium text-slate-700 dark:text-slate-200">客户端订阅自动更新周期（Clash <code class="font-mono text-[11px]">profile-update-interval</code> / Surge <code class="font-mono text-[11px]">interval</code>）</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400">下发标准响应头与托管间隔，让 FlClash / Clash Party / Surge 按设定小时数自动静默刷新订阅。</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <select
+                  x-model="updateIntervalHours"
+                  aria-label="客户端自动更新周期"
+                  class="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
+                >
+                  <option value="">跟随客户端默认</option>
+                  <option value="6">每 6 小时</option>
+                  <option value="12">每 12 小时</option>
+                  <option value="24">每 24 小时（推荐）</option>
+                  <option value="48">每 48 小时</option>
+                  <option value="72">每 72 小时</option>
+                  <option value="168">每 7 天 (168h)</option>
+                </select>
+                <input
+                  type="number"
+                  min="1"
+                  max="8760"
+                  x-model="updateIntervalHours"
+                  placeholder="小时"
+                  title="自定义更新间隔小时数 (1-8760)"
+                  class="w-20 px-2 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                />
+              </div>
             </div>
           </div>
 

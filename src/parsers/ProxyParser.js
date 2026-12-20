@@ -10,6 +10,7 @@ import { parseAnytls } from './protocols/anytlsParser.js';
 import { parseSocks } from './protocols/socksParser.js';
 import { parseHttpProxy } from './protocols/httpProxyParser.js';
 import { parseWireguard } from './protocols/wireguardParser.js';
+import { parseSnell } from './protocols/snellParser.js';
 import { fetchSubscription } from './subscription/httpSubscriptionFetcher.js';
 
 const protocolParsers = {
@@ -32,7 +33,8 @@ const protocolParsers = {
     tuic: parseTuic,
     anytls: parseAnytls,
     wireguard: parseWireguard,
-    wg: parseWireguard
+    wg: parseWireguard,
+    snell: parseSnell
 };
 
 export const SUPPORTED_NODE_SCHEMES = Object.keys(protocolParsers).filter(

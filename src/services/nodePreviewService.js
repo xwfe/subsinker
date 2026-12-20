@@ -18,6 +18,7 @@ import { SurgeConfigBuilder } from '../builders/SurgeConfigBuilder.js';
 import { ServiceError } from './errors.js';
 import {
     DEFAULT_UPSTREAM_USER_AGENT,
+    applyNodeNamingTransforms,
     applyPerSourceTransforms,
     extractSourceDirectivesByLine,
     hasPerSourceTransformDirectives,
@@ -57,7 +58,11 @@ const PROTOCOL_DISPLAY = {
     socks5: 'SOCKS5',
     http: 'HTTP',
     wireguard: 'WireGuard',
-    snell: 'Snell'
+    snell: 'Snell',
+    mieru: 'Mieru',
+    sudoku: 'Sudoku',
+    masque: 'Masque',
+    ssh: 'SSH'
 };
 
 const SOURCE_KIND_LABELS = {
@@ -162,6 +167,10 @@ function summarizeNodeSafe(proxy, originMeta = null, includeNodePayloads = false
     const isInfoHint = isInfoHintNodeName(name);
     const dialerProxy = String(proxy?.['dialer-proxy'] || proxy?.detour || '').trim();
     const compat = getProtocolClientCompatibility(protocol);
+    const isXhttp = ['xhttp', 'splithttp'].includes(String(transport).toLowerCase());
+    const unsupportedClients = isXhttp
+        ? [...new Set([...compat.unsupportedClients, 'Sing-Box', 'Surge'])]
+        : compat.unsupportedClients;
 
     // Default `/api/preview` never exposes server host/IP, port, passwords, UUIDs, or tokens.
     // Only when `includeNodePayloads` is requested by the authenticated workbench UI do we
@@ -176,7 +185,7 @@ function summarizeNodeSafe(proxy, originMeta = null, includeNodePayloads = false
         security: hasReality ? 'REALITY' : (hasTls ? 'TLS' : 'NONE'),
         isInfoHint,
         ...(dialerProxy ? { dialerProxy } : {}),
-        ...(compat.unsupportedClients.length > 0 ? { unsupportedClients: compat.unsupportedClients } : {})
+        ...(unsupportedClients.length > 0 ? { unsupportedClients } : {})
     };
 
     if (originMeta) {
@@ -312,7 +321,7 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
             rawRecords.push(...valid);
             return;
         }
-        const hasRename = Boolean(directives?.prefix || directives?.suffix);
+        const hasRename = Boolean(directives?.prefix || directives?.suffix || directives?.replace || directives?.rename);
         const rawUriByProxy = new WeakMap();
         const proxyList = valid.map((rec) => {
             if (rec.rawUri && !hasRename) {
@@ -334,17 +343,29 @@ export async function buildMergedUriList(inputString, userAgent, logger, filterO
         return null;
     };
 
+    const XRAY_ENDPOINT_SKIPPED_TYPES = new Set(['snell', 'mieru', 'sudoku', 'masque', 'ssh']);
+
     const finalizeUris = () => {
+        const hasGlobalNaming = Boolean(filterOptions.replace || filterOptions.rename);
         const rawMap = new WeakMap();
         const proxiesOnly = [];
         for (const rec of rawRecords) {
-            if (rec.rawUri) rawMap.set(rec.proxy, rec.rawUri);
+            if (rec.rawUri && !hasGlobalNaming) rawMap.set(rec.proxy, rec.rawUri);
             proxiesOnly.push(rec.proxy);
         }
         const { proxies: filtered } = filterProxiesByOptions(proxiesOnly, filterOptions);
-        const { proxies: deduped } = deduplicateProxies(filtered, { enabled: filterOptions.dedupe !== false });
+        let { proxies: deduped } = deduplicateProxies(filtered, { enabled: filterOptions.dedupe !== false });
+        if (hasGlobalNaming) {
+            deduped = applyNodeNamingTransforms(deduped, {
+                replace: filterOptions.replace,
+                rename: filterOptions.rename
+            }).proxies;
+        }
         const uris = [];
         for (const p of deduped) {
+            if (XRAY_ENDPOINT_SKIPPED_TYPES.has(String(p?.type || '').toLowerCase())) {
+                continue;
+            }
             const uri = rawMap.get(p) || proxyToUri(p);
             if (uri) uris.push(uri);
         }
@@ -488,6 +509,8 @@ export async function buildNodePreview(inputString, {
     dedupe = true,
     filterInfoNodes = false,
     exclude = '',
+    replace = '',
+    rename = '',
     includeNodePayloads = false
 } = {}) {
     const trimmed = (inputString || '').trim();
@@ -518,6 +541,8 @@ export async function buildNodePreview(inputString, {
             dedupe: dedupe !== false,
             filterInfoNodes: Boolean(filterInfoNodes),
             exclude,
+            replace,
+            rename,
             userAgent: globalUpstreamUa
         });
         const rawProxies = result.proxies || [];
@@ -818,11 +843,32 @@ export async function buildNodePreview(inputString, {
         warnings.push(`已按排除规则屏蔽 ${excludedCount} 个指定节点。`);
     }
 
-    const { proxies: allProxies, dedupedCount } = deduplicateProxies(filteredCandidates, {
+    const { proxies: dedupedProxies, dedupedCount } = deduplicateProxies(filteredCandidates, {
         enabled: dedupe !== false
     });
     if (dedupedCount > 0) {
         warnings.push(`已自动合并去重 ${dedupedCount} 个连接参数完全相同的重复节点。`);
+    }
+
+    let allProxies = dedupedProxies;
+    if (replace || rename) {
+        const nextOriginMap = new WeakMap();
+        const withRefs = dedupedProxies.map((p, idx) => ({ ...p, __origIdx: idx }));
+        const named = applyNodeNamingTransforms(withRefs, { replace, rename }).proxies;
+        allProxies = named.map((np) => {
+            const orig = dedupedProxies[np.__origIdx];
+            const origMeta = orig ? originMap.get(orig) : null;
+            delete np.__origIdx;
+            if (orig && orig[RAW_PROXY_META_SYM]) {
+                np[RAW_PROXY_META_SYM] = orig[RAW_PROXY_META_SYM];
+            }
+            if (origMeta) nextOriginMap.set(np, origMeta);
+            return np;
+        });
+        for (const np of allProxies) {
+            const m = nextOriginMap.get(np);
+            if (m) originMap.set(np, m);
+        }
     }
 
     const protocolCounts = {};
@@ -834,15 +880,15 @@ export async function buildNodePreview(inputString, {
         const summary = summarizeNodeSafe(p);
         protocolCounts[summary.protocol] = (protocolCounts[summary.protocol] || 0) + 1;
         regionCounts[summary.region] = (regionCounts[summary.region] || 0) + 1;
-        if (p.type === 'ssr' || p.type === 'snell') ssrOrSnellCount++;
-        if (p.type === 'vless' || p.type === 'anytls' || p.type === 'ssr' || p.type === 'wireguard') vlessOrAnytlsCount++;
+        if (['ssr', 'snell', 'mieru', 'sudoku', 'masque'].includes(p.type) || p.transport?.type === 'xhttp') ssrOrSnellCount++;
+        if (['vless', 'anytls', 'ssr', 'wireguard', 'mieru', 'sudoku', 'masque'].includes(p.type)) vlessOrAnytlsCount++;
     }
 
     if (ssrOrSnellCount > 0) {
-        warnings.push(`含 ${ssrOrSnellCount} 个 SSR/Snell 节点：Clash 可正常使用，Sing-Box 输出会自动跳过不兼容协议。`);
+        warnings.push(`含 ${ssrOrSnellCount} 个 SSR/Snell/XHTTP/Mihomo 专属协议节点：Clash Meta 可正常使用，Sing-Box 输出会自动跳过不兼容协议。`);
     }
     if (vlessOrAnytlsCount > 0) {
-        warnings.push(`含 ${vlessOrAnytlsCount} 个 VLESS/AnyTLS/SSR/WireGuard 节点：Surge 输出会将其标记为注释并从策略组排除。`);
+        warnings.push(`含 ${vlessOrAnytlsCount} 个 VLESS/AnyTLS/SSR/WireGuard/Mihomo 专属节点：Surge 输出会将其标记为注释并从策略组排除。`);
     }
 
     const trafficSummary = aggregateSubscriptionUserinfos(

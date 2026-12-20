@@ -1,3 +1,4 @@
+import { parseCountryFromNodeName } from '../utils.js';
 import { scanLinesWithComments } from '../utils/commentProcessor.js';
 
 export const DEFAULT_UPSTREAM_USER_AGENT = 'clash.meta';
@@ -17,6 +18,10 @@ const RECOGNIZED_DIRECTIVE_KEYS = new Set([
     'alias',
     'prefix',
     'suffix',
+    'replace',
+    'rename',
+    'naming',
+    'template',
     'include',
     'filter',
     'exclude',
@@ -53,10 +58,41 @@ const FORBIDDEN_HEADER_NAMES = new Set([
     'referer'
 ]);
 
+const PROTOCOL_TEMPLATE_LABELS = {
+    shadowsocks: 'SS',
+    ss: 'SS',
+    ssr: 'SSR',
+    vmess: 'VMess',
+    vless: 'VLESS',
+    trojan: 'Trojan',
+    hysteria2: 'Hysteria2',
+    hy2: 'Hysteria2',
+    hysteria: 'Hysteria',
+    tuic: 'TUIC',
+    anytls: 'AnyTLS',
+    socks: 'SOCKS5',
+    socks5: 'SOCKS5',
+    http: 'HTTP',
+    https: 'HTTPS',
+    wireguard: 'WireGuard',
+    wg: 'WireGuard',
+    snell: 'Snell',
+    mieru: 'Mieru',
+    sudoku: 'Sudoku',
+    masque: 'Masque',
+    ssh: 'SSH'
+};
+
+function formatCanonicalProtocol(rawType) {
+    const key = String(rawType || '').trim().toLowerCase();
+    return PROTOCOL_TEMPLATE_LABELS[key] || (key ? key.toUpperCase() : 'PROXY');
+}
+
 function normalizeDirectiveKey(rawKey) {
     const k = String(rawKey || '').trim().toLowerCase();
     if (k === 'user-agent') return 'ua';
     if (k === 'alias') return 'name';
+    if (k === 'naming' || k === 'template') return 'rename';
     if (k === 'filter') return 'include';
     if (k === 'provider') return 'passthrough';
     if (k === 'header') return 'headers';
@@ -151,10 +187,12 @@ export function parseDirectivesFromCommentText(commentText) {
             if (Object.keys(parsedHeaders).length > 0) {
                 found.headers = { ...(found.headers || {}), ...parsedHeaders };
             }
-        } else if (key === 'prefix' || key === 'suffix') {
-            // Preserve intentional leading/trailing spaces inside quoted prefix/suffix
+        } else if (key === 'prefix' || key === 'suffix' || key === 'replace' || key === 'rename') {
+            // Preserve intentional spaces inside quoted prefix/suffix/replace/rename
             if (val.length > 0 && !/[\r\n]/.test(val)) {
-                found[key] = val;
+                found[key] = (key === 'replace' && found.replace)
+                    ? `${found.replace};;${val}`
+                    : val;
             }
         } else {
             const trimmedVal = val.trim();
@@ -176,6 +214,8 @@ export function mergeDirectives(base, override) {
                 delete merged[k];
             } else if (k === 'headers' && typeof v === 'object') {
                 merged.headers = { ...(merged.headers || {}), ...v };
+            } else if (k === 'replace' && merged.replace && v) {
+                merged.replace = `${merged.replace};;${v}`;
             } else {
                 merged[k] = v;
             }
@@ -265,6 +305,8 @@ export function hasActiveDirectives(directives) {
         directives.ua ||
         directives.prefix ||
         directives.suffix ||
+        directives.replace ||
+        directives.rename ||
         directives.include ||
         directives.exclude ||
         directives.dialer ||
@@ -280,6 +322,8 @@ export function hasPerSourceTransformDirectives(directives) {
     return Boolean(
         directives.prefix ||
         directives.suffix ||
+        directives.replace ||
+        directives.rename ||
         directives.include ||
         directives.exclude ||
         directives.dialer
@@ -293,6 +337,8 @@ export function summarizeDirectivesSafe(directives) {
     if (directives.ua) summary.ua = directives.ua;
     if (directives.prefix) summary.prefix = directives.prefix;
     if (directives.suffix) summary.suffix = directives.suffix;
+    if (directives.replace) summary.replace = directives.replace;
+    if (directives.rename) summary.rename = directives.rename;
     if (directives.include) summary.include = directives.include;
     if (directives.exclude) summary.exclude = directives.exclude;
     if (directives.dialer) {
@@ -332,10 +378,265 @@ function buildSafeMatcher(patternStr) {
 }
 
 /**
- * Apply per-source `@include`, `@exclude`, `@prefix`, and `@suffix` strictly to
- * one source's proxy list while keeping intra-source `dialer-proxy` / `detour` intact.
+ * Compile `;;`- or newline-separated replacement rules (`pattern=>replacement` or `pattern->replacement`,
+ * or bare `pattern` to delete matched text). Supports regex capture groups (`$1`, `$2`) and `exact:` literal matching.
+ */
+export function compileReplaceRules(replaceSpec) {
+    if (!replaceSpec || typeof replaceSpec !== 'string') return [];
+    const segments = replaceSpec.split(/(?:;;|\r?\n)+/);
+    const compiled = [];
+
+    for (const rawSeg of segments) {
+        const trimmedCheck = rawSeg.trim();
+        if (!trimmedCheck || trimmedCheck.startsWith('#') || trimmedCheck.startsWith('//')) {
+            continue;
+        }
+        const arrowIdx = rawSeg.indexOf('=>');
+        const dashArrowIdx = arrowIdx < 0 ? rawSeg.indexOf('->') : -1;
+        const sepIdx = arrowIdx >= 0 ? arrowIdx : dashArrowIdx;
+
+        const rawPattern = sepIdx >= 0 ? rawSeg.slice(0, sepIdx) : rawSeg;
+        const rawReplacement = sepIdx >= 0 ? rawSeg.slice(sepIdx + 2) : '';
+        const pattern = rawPattern.trim() ? rawPattern.replace(/^\s+/, '') : rawPattern;
+        if (!pattern) continue;
+
+        if (pattern.toLowerCase().startsWith('exact:')) {
+            const literal = pattern.slice(6);
+            if (literal) {
+                compiled.push((str) => str.split(literal).join(rawReplacement));
+            }
+            continue;
+        }
+
+        if (pattern.length <= 240) {
+            try {
+                const re = new RegExp(pattern, 'gi');
+                compiled.push((str) => str.replace(re, rawReplacement));
+                continue;
+            } catch {
+                // Fall back to literal replacement when regex syntax is invalid.
+            }
+        }
+        compiled.push((str) => str.split(pattern).join(rawReplacement));
+    }
+
+    return compiled;
+}
+
+export function applyReplaceRulesToName(name, compiledRules = []) {
+    if (!name || typeof name !== 'string' || !Array.isArray(compiledRules) || compiledRules.length === 0) {
+        return name;
+    }
+    let cur = name;
+    for (const fn of compiledRules) {
+        cur = fn(cur);
+    }
+    const cleaned = cur.trim();
+    return cleaned || name;
+}
+
+const TEMPLATE_TOKEN_RE = /\$(?:\{([A-Za-z][A-Za-z0-9]*)(?::(\d+))?\}|([A-Za-z]+?)(?::(\d+)|(0\d+))?(?![A-Za-z0-9]))/g;
+const DUP_SENTINEL_RE = /([-_\s·.]?)\x00DUP:(\d+)\x00/g;
+
+function renderNodeTemplatePass1(template, vars) {
+    return template.replace(TEMPLATE_TOKEN_RE, (full, braceName, bracePad, bareName, bareColonPad, bareZeroPad) => {
+        const rawVar = (braceName || bareName || '').toLowerCase();
+        const padStr = bracePad || bareColonPad || (bareZeroPad ? String(bareZeroPad.length) : '');
+        const padWidth = padStr ? Math.min(6, Math.max(0, parseInt(padStr, 10) || 0)) : 0;
+
+        switch (rawVar) {
+            case 'flag':
+            case 'emoji':
+                return vars.flag;
+            case 'country':
+            case 'region':
+                return vars.countryZh;
+            case 'countryen':
+                return vars.countryEn;
+            case 'countrycode':
+            case 'code':
+                return vars.countryCode;
+            case 'protocol':
+            case 'type':
+                return vars.protocol;
+            case 'source':
+                return vars.source;
+            case 'name':
+                return vars.name;
+            case 'origname':
+                return vars.origName;
+            case 'index':
+            case 'num': {
+                const s = String(vars.index);
+                return padWidth > 0 ? s.padStart(padWidth, '0') : s;
+            }
+            case 'dupindex':
+                return `\x00DUP:${padWidth}\x00`;
+            default:
+                return full;
+        }
+    });
+}
+
+/**
+ * Apply `@replace`, `@prefix`, `@suffix`, and `@rename` (with `$Flag`, `$Country`,
+ * `$CountryCode`, `$Protocol`, `$Source`, `$Name`, `$OrigName`, `$Index`, and smart
+ * per-duplicate-group `$DupIndex`) while keeping `dialer-proxy` / `detour` intact.
+ */
+export function applyNodeNamingTransforms(proxies, {
+    replace = '',
+    prefix = '',
+    suffix = '',
+    rename = '',
+    sourceName = '',
+    getName = (p) => p?.name ?? p?.tag ?? '',
+    setName = (p, next) => {
+        if (!p) return;
+        if ('name' in p || !('tag' in p)) p.name = next;
+        if ('tag' in p) p.tag = next;
+    },
+    getOrigName = (p) => p?.name ?? p?.tag ?? '',
+    getProtocol = (p) => p?.type ?? p?.protocol ?? '',
+    getDialer = (p) => p?.['dialer-proxy'] ?? p?.detour ?? '',
+    setDialer = (p, next) => {
+        if (!p) return;
+        if (p['dialer-proxy'] !== undefined) p['dialer-proxy'] = next;
+        if (p.detour !== undefined) p.detour = next;
+    }
+} = {}) {
+    if (!Array.isArray(proxies) || proxies.length === 0) {
+        return { proxies: Array.isArray(proxies) ? proxies : [], renamedMap: new Map() };
+    }
+
+    const compiledReplace = compileReplaceRules(replace);
+    const hasPrefix = typeof prefix === 'string' && prefix.length > 0;
+    const hasSuffix = typeof suffix === 'string' && suffix.length > 0;
+    const renameTpl = typeof rename === 'string' ? rename.trim() : '';
+
+    if (compiledReplace.length === 0 && !hasPrefix && !hasSuffix && !renameTpl) {
+        return { proxies, renamedMap: new Map() };
+    }
+
+    const staged = proxies.map((p, idx) => {
+        const clone = { ...p };
+        const beforeName = String(getName(clone) || '').trim();
+        const rawOrig = String(getOrigName(clone) || beforeName).trim();
+        let cur = beforeName;
+        if (cur && compiledReplace.length > 0) {
+            cur = applyReplaceRulesToName(cur, compiledReplace);
+        }
+        if (cur && hasPrefix && !cur.startsWith(prefix)) {
+            cur = `${prefix}${cur}`;
+        }
+        if (cur && hasSuffix && !cur.endsWith(suffix)) {
+            cur = `${cur}${suffix}`;
+        }
+        return { clone, beforeName, rawOrig, stageName: cur, index1: idx + 1 };
+    });
+
+    if (renameTpl) {
+        const pass1Items = staged.map((item) => {
+            const country = parseCountryFromNodeName(item.stageName) || parseCountryFromNodeName(item.rawOrig);
+            const vars = {
+                flag: country?.emoji || '🌐',
+                countryZh: country?.zhName || country?.aliases?.[0] || country?.name || '其他',
+                countryEn: country?.name || 'Other',
+                countryCode: country?.code || 'UN',
+                protocol: formatCanonicalProtocol(getProtocol(item.clone)),
+                source: sourceName || '',
+                name: item.stageName,
+                origName: item.rawOrig,
+                index: item.index1
+            };
+            const pass1 = renderNodeTemplatePass1(renameTpl, vars);
+            const groupKey = pass1.replace(DUP_SENTINEL_RE, '').replace(/\s{2,}/g, ' ').trim();
+            return { pass1, groupKey };
+        });
+
+        const groupTotals = new Map();
+        for (const p1 of pass1Items) {
+            groupTotals.set(p1.groupKey, (groupTotals.get(p1.groupKey) || 0) + 1);
+        }
+
+        const groupCurrent = new Map();
+        pass1Items.forEach((p1, idx) => {
+            const total = groupTotals.get(p1.groupKey) || 1;
+            const seq = (groupCurrent.get(p1.groupKey) || 0) + 1;
+            groupCurrent.set(p1.groupKey, seq);
+
+            const rendered = p1.pass1.replace(DUP_SENTINEL_RE, (_m, sep, widthStr) => {
+                if (total <= 1) return '';
+                const width = parseInt(widthStr, 10) || 0;
+                const numStr = width > 0 ? String(seq).padStart(width, '0') : String(seq);
+                return `${sep || '-'}${numStr}`;
+            }).replace(/\s{2,}/g, ' ').trim();
+
+            staged[idx].stageName = rendered || staged[idx].stageName || staged[idx].beforeName;
+        });
+    }
+
+    // Disambiguate any duplicate names produced by @rename / @replace so downstream configs never collide
+    const finalCounts = new Map();
+    for (const item of staged) {
+        if (item.stageName) {
+            finalCounts.set(item.stageName, (finalCounts.get(item.stageName) || 0) + 1);
+        }
+    }
+    if ([...finalCounts.values()].some(c => c > 1)) {
+        const seen = new Map();
+        const usedAll = new Set();
+        for (const item of staged) {
+            const base = item.stageName;
+            if (!base || (finalCounts.get(base) || 0) <= 1) {
+                if (base) usedAll.add(base);
+                continue;
+            }
+            let seq = (seen.get(base) || 0) + 1;
+            seen.set(base, seq);
+            if (!renameTpl && seq === 1 && !usedAll.has(base)) {
+                usedAll.add(base);
+                continue;
+            }
+            const sep = renameTpl ? '-' : ' ';
+            let candidate = `${base}${sep}${seq}`;
+            while (usedAll.has(candidate)) {
+                seq += 1;
+                candidate = `${base}${sep}${seq}`;
+            }
+            item.stageName = candidate;
+            usedAll.add(candidate);
+        }
+    }
+
+    const renamedMap = new Map();
+    const outProxies = staged.map(({ clone, beforeName, stageName }) => {
+        if (beforeName && stageName && stageName !== beforeName) {
+            if (!renamedMap.has(beforeName)) {
+                renamedMap.set(beforeName, stageName);
+            }
+            setName(clone, stageName);
+        }
+        return clone;
+    });
+
+    if (renamedMap.size > 0) {
+        for (const p of outProxies) {
+            const dialer = getDialer(p);
+            if (dialer && renamedMap.has(dialer)) {
+                setDialer(p, renamedMap.get(dialer));
+            }
+        }
+    }
+
+    return { proxies: outProxies, renamedMap };
+}
+
+/**
+ * Apply per-source `@include`, `@exclude`, `@replace`, `@prefix`, `@suffix`, `@rename`,
+ * and `@dialer` strictly to one source's proxy list while keeping intra-source `dialer-proxy` / `detour` intact.
  */
 export function applyPerSourceTransforms(proxies, directives, {
+    sourceName = '',
     getName = (p) => p?.name ?? p?.tag ?? '',
     setName = (p, next) => {
         if (!p) return;
@@ -385,37 +686,22 @@ export function applyPerSourceTransforms(proxies, directives, {
         }
     }
 
-    const prefix = typeof directives.prefix === 'string' ? directives.prefix : '';
-    const suffix = typeof directives.suffix === 'string' ? directives.suffix : '';
-
-    if ((prefix || suffix) && working.length > 0) {
-        const renamedMap = new Map();
-        working = working.map((p) => {
-            const clone = { ...p };
-            const origName = String(getName(clone) || '').trim();
-            if (!origName) return clone;
-            let nextName = origName;
-            if (prefix && !nextName.startsWith(prefix)) {
-                nextName = `${prefix}${nextName}`;
-            }
-            if (suffix && !nextName.endsWith(suffix)) {
-                nextName = `${nextName}${suffix}`;
-            }
-            if (nextName !== origName) {
-                renamedMap.set(origName, nextName);
-                setName(clone, nextName);
-            }
-            return clone;
+    const hasNamingOps = Boolean(directives.replace || directives.prefix || directives.suffix || directives.rename);
+    if (hasNamingOps && working.length > 0) {
+        const effectiveSourceName = directives.name || sourceName || '';
+        const { proxies: named } = applyNodeNamingTransforms(working, {
+            replace: typeof directives.replace === 'string' ? directives.replace : '',
+            prefix: typeof directives.prefix === 'string' ? directives.prefix : '',
+            suffix: typeof directives.suffix === 'string' ? directives.suffix : '',
+            rename: typeof directives.rename === 'string' ? directives.rename : '',
+            sourceName: effectiveSourceName,
+            getName,
+            setName,
+            getOrigName: getName,
+            getDialer,
+            setDialer
         });
-
-        if (renamedMap.size > 0) {
-            for (const p of working) {
-                const dialer = getDialer(p);
-                if (dialer && renamedMap.has(dialer)) {
-                    setDialer(p, renamedMap.get(dialer));
-                }
-            }
-        }
+        working = named;
     }
 
     const targetDialer = typeof directives.dialer === 'string' ? directives.dialer.trim() : '';
@@ -475,8 +761,10 @@ export function serializeDirectivesTokens(directives) {
     const parts = [];
     if (directives.name) parts.push(`@name=${formatDirectiveValue(directives.name)}`);
     if (directives.ua) parts.push(`@ua=${formatDirectiveValue(directives.ua)}`);
+    if (directives.replace) parts.push(`@replace=${formatDirectiveValue(directives.replace)}`);
     if (directives.prefix) parts.push(`@prefix=${formatDirectiveValue(directives.prefix)}`);
     if (directives.suffix) parts.push(`@suffix=${formatDirectiveValue(directives.suffix)}`);
+    if (directives.rename) parts.push(`@rename=${formatDirectiveValue(directives.rename)}`);
     if (directives.include) parts.push(`@include=${formatDirectiveValue(directives.include)}`);
     if (directives.exclude) parts.push(`@exclude=${formatDirectiveValue(directives.exclude)}`);
     if (directives.dialer) {

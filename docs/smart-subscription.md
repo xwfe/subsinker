@@ -22,26 +22,26 @@
      - **多机场 `subscription-userinfo` 流量与最早到期聚合**：自动累加所有远程机场源的 `upload` / `download` / `total`（兼容浮点字节数，并自动忽略 `expire=0` 防止客户端误报 `1970-01-01`），不仅在体检面板头部和各源行醒目展示剩余额度与到期预警，还会统一写入 `/auto`、`/clash`（含 `inline`）、`/singbox`、`/surge`、`/xray` 的 `subscription-userinfo` 响应头；
      - **客户端协议兼容矩阵提示**：对非全端通用协议（如 `VLESS` / `AnyTLS` / `WireGuard` 不兼容 Surge，`SSR` 不兼容 Sing-Box 与 Surge）在体检节点清单中标注**「部分端兼容」**提示，并在生成 Surge 配置时自动输出跳过汇总注释；
      - 支持一键展开/收起总**「节点清单」**、**点击任意一行输入源**原位展开该源的**节点情况 / 单源独立策略 / 详情与源码**，以及**点击任意一个节点**零请求秒开查看该节点的**多格式节点源码**（原始源码、Clash YAML、Sing-Box JSON、分享链接 URI、Surge）；每个节点行右侧与源码栏均提供**「二维码 / 分享二维码」**按钮，离线生成矢量 SVG 二维码供手机或桌面端扫码导入单个节点（支持复制单节点链接与下载 SVG）；
-   - **体检后全流程浏览器内存复用（节省 Cloudflare 免费额度）**：单次体检完成后，查看任意节点源码、生成单节点二维码、切换「动态过滤提示节点 / 无损合并重复节点」、拉黑单节点或剔除死节点、移除输入源（同步重算汇总流量）、修改单源 `@name`/`@prefix`/`@suffix`/`@include`/`@exclude`/`@dialer`/`@dialer-copy`（仅变更 `@ua`/`@redirect`/`@passthrough` 等网络拉取参数时才触发重拉），以及在「纯净节点池」模式下点击「生成订阅」或「直推本地内核热加载」，全部直接复用浏览器内存缓存即时重算，**0 额外 Worker 请求**；
+   - **体检后全流程浏览器内存复用（节省 Cloudflare 免费额度）**：单次体检完成后，查看任意节点源码、生成单节点二维码、切换「动态过滤提示节点 / 无损合并重复节点」、拉黑单节点或剔除死节点、修改全局 `replace`/`rename` 规则、移除输入源（同步重算汇总流量）、修改单源 `@name`/`@replace`/`@prefix`/`@suffix`/`@rename`/`@include`/`@exclude`/`@dialer`/`@dialer-copy`（仅变更 `@ua`/`@redirect`/`@passthrough` 等网络拉取参数时才触发重拉），以及在「纯净节点池」模式下点击「生成订阅」或「直推本地内核热加载」，全部直接复用浏览器内存缓存即时重算，**0 额外 Worker 请求**；
    - **纯注释变动零干扰 + 发送 Worker 前极致清理压缩**：所有编辑区在仅改动注释或空行时均不触发体检/订阅链接失效，并在内存即时同步行号偏移；发往 Worker 与写入订阅链接的载荷一律先行剥离全部非 `@` 指令注释、被 `/* ... */` 注释归档的旧订阅、空白行与多余缩进（JSONC 自动压缩为单行紧凑 JSON），仅在「操作历史」Gzip 快照中保留原始注释以便完整还原；
    - **「本机 Clash 测活」合并本地内核能力**：本地 Clash / Mihomo 控制接口（`:9090` / `:9097` 连接测试、`直推本地内核热加载` 与 `开始测活`）统一收归在节点体检的「本机 Clash 测活」面板内。
 3. **三层逻辑与 UI 彻底解耦（单源策略 → 全局拉取清洗 → 输出封装）**：
    - **第 1 层 · 单源独立策略（仅作用于单个源，互不干扰）**：支持在「节点体检」点击任意输入源可视化配置，或直接在订阅行上方/行尾写 `# @key=value`（手工 URI 节点行尾使用 `// @key=value`），随 `config` 无状态存入短链与操作历史：
      - `@ua=ClashParty/1.7.0` 或 `@ua=auto-retry`（仅修改该源拉取 UA；`auto-retry` 在遇到 Cloudflare / WAF `401/403/406` 时自动轮换主流客户端 UA）；
-     - `@name=主力专线`、`@prefix="[专线] "`、`@suffix=" · 主力"`（单源备注与节点命名前后缀，自动同步源内链式 `dialer-proxy` / `detour` 引用）；
+     - `@name=主力专线`、`@replace="\[官网.*?\]=>;;专线=>IEPL"`、`@prefix="[专线] "`、`@suffix=" · 主力"`、`@rename="$Flag $Country$DupIndex | $Protocol ($Source)"`（单源备注、多条串联正则替换、前后缀及变量重命名模板，内置 `$Flag`、`$Country`、`$CountryCode`、`$Protocol`、`$Source`、`$Name`、`$OrigName`、`$Index:2` 与按同名重复组独立编号的 `$DupIndex`，唯一节点自动省略多余尾号与分隔符，并自动同步源内链式 `dialer-proxy` / `detour` 引用）；
      - `@include="香港|日本|IEPL"`、`@exclude="倍率|测试"`（单源正则保留/排除，不影响其他机场订阅）；
      - `@dialer="🇭🇰 香港专线 01"` 与 `@dialer-copy`（**跨源链式落地代理**：将该源节点挂载到任意其他源节点或策略组之后作为落地出口，自动转换为 Clash `dialer-proxy`、Sing-Box `detour` 与 Surge `underlying-proxy`；加 `@dialer-copy` 时同时保留原始直连节点与 `[链式]` 克隆节点；若前置中转源失联或被目标客户端跳过，服务端自动安全剔除对应链式节点以防直连暴露真实本机 IP）；
      - `@redirect=follow`（允许该源最多 3 跳 HTTPS 3xx 重定向跟随，且每一跳均执行公网域名与防内网 SSRF 校验；若机场已迁移域名，节点体检支持一键替换为 3xx 指向的新地址并自动注释保留原地址）；
      - `@passthrough=provider`（当机场开启 Cloudflare Bot Fight 封禁 Worker 机房 IP 导致改 UA 仍 403 时，在 `custom` Clash 配置中生成携带独立 `header.User-Agent` / `filter` / `override` 含 `dialer-proxy` 的原生 `proxy-providers`，交由本机 Clash 客户端直连拉取）；
      - `@headers="X-Custom-Token: xxx"`（单源自定义安全请求头，自动剥离 `Host`/`Cookie`/`CF-*` 等敏感或逐跳头，且 `/api/preview` 仅回显键名绝不泄露密钥值）。
-   - **第 2 层 · 全局拉取与节点清洗（体检与所有输出模式共用）**：「全局默认拉取头」默认采用 `clash.meta`（绝不向上游机场透传浏览器 `Mozilla/5.0` UA，并与下游客户端请求头识别完全分离），在「节点体检」「自定义」「纯净节点池」中统一生效。
+   - **第 2 层 · 全局拉取、命名模板与客户端自动更新周期（体检与所有输出模式共用）**：「全局默认拉取头」默认采用 `clash.meta`（绝不向上游机场透传浏览器 `Mozilla/5.0` UA）；全局 `replace`（正则/字面量替换）与 `rename`（变量命名模板）在跨源去重后统一执行，保证 `$Index` 与 `$DupIndex` 连续无断号；配置 `update_interval=<小时数>`（`1..8760`）后，`/clash`（含 `inline` 与 `custom`）自动返回标准 `profile-update-interval` 响应头，`/surge` 与 `/surfboard` 同步写入 `#!MANAGED-CONFIG interval=<秒>`。
    - **第 3 层 · 输出封装、无状态镜像加速与一链通分发**：「四端分流规则与底包定制」仅作用于 `custom` 四端输出格式封装（支持通过「规则集下载镜像加速 `ruleset_mirror`」无状态切换 `gh-proxy`、`jsDelivr` 或 `GitHub Raw` 直连，并支持 `/auto` · `/a/:code` 自适应一链分发四端配置）；表单最底部保留危险红色**「重置」**按钮与全页唯一的**「生成订阅」**主按钮。
 
-## 无损深层指纹去重机制
+## 无损深层指纹去重与现代协议保真机制
 
 当多条订阅（如机场主备链接、多聚合源或混贴片段）包含底层完全一致的重复节点时，Xuker 默认执行**无损深层指纹去重**（也可在界面取消勾选「无损合并同参数重复节点」，传 `dedupe=false` 保留 100% 原始条目）：
 
-1. **全协议深层握手路由指纹**：完整纳入 VLESS / Trojan Reality `public-key` + `short-id`、`flow`、`sni`、`alpn`、WS/gRPC/HTTPUpgrade/XHTTP 传输参数、SSR `protocol-param`/`obfs-param`、Hysteria2 端口跳跃 `ports` 与 `obfs`、HTTP/SOCKS5 认证与 `headers`、WireGuard 隧道地址与 `reserved` 字节以及链式 `dialer-proxy`。
+1. **全协议深层握手路由指纹**：完整纳入 VLESS / Trojan Reality `public-key` + `short-id` + `spider-x` (`spx`) + 后量子 `mldsa65-verify` (`pqv`)、`ech`、`flow`、`sni`、`alpn`、WS/gRPC/HTTPUpgrade/XHTTP 传输参数、SSR `protocol-param`/`obfs-param`、Hysteria2 `user:pass` / `@` 密码与端口跳跃 `ports`/`obfs`、HTTP/SOCKS5 认证与 `headers`、WireGuard 隧道地址与 `reserved` 字节以及链式 `dialer-proxy`。
 2. **反占位吞噬保护**：去重器遇到同指纹的真实业务节点时，会**原位替换掉前面的提示占位节点**，绝不让假提示节点吞掉真节点。
 3. **跨地区 Anycast 标签保护**：若两个节点底层连接参数相同，但节点名带有明确且不同的国家/地区标签，服务端会同时保留两者，避免下游客户端地区策略组丢失国家覆盖。
 

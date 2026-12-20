@@ -52,14 +52,19 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
     convertProxy(proxy) {
         if (!proxy || typeof proxy !== 'object') return null;
 
-        // sing-box has no outbound implementation for legacy SSR or Snell; skip
-        // incompatible nodes rather than emitting an unparseable config.
-        if (proxy.type === 'ssr' || proxy.type === 'snell') {
+        // sing-box has no outbound implementation for SSR, Snell, XHTTP, or Mihomo-exclusive protocols;
+        // skip incompatible nodes rather than emitting an unparseable config.
+        if (['ssr', 'snell', 'mieru', 'sudoku', 'masque', 'ssh'].includes(proxy.type)) {
+            return null;
+        }
+        if (proxy.transport?.type === 'xhttp' || proxy.transport?.type === 'splithttp') {
             return null;
         }
 
         // Create a shallow copy to avoid mutating the original
         const sanitized = { ...proxy };
+        delete sanitized.encryption;
+        delete sanitized.raw_clash;
 
         if (sanitized.type === 'socks5') {
             sanitized.type = 'socks';
@@ -122,6 +127,20 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
         } else if (sanitized.alpn && !sanitized.tls) {
             // No TLS, remove alpn entirely
             delete sanitized.alpn;
+        }
+
+        // Strip Xray/Mihomo-only TLS & Reality extensions (`ech`, `spider_x`, `mldsa65_verify`) so sing-box's
+        // strict JSON unmarshaler never rejects unknown fields.
+        if (sanitized.tls && typeof sanitized.tls === 'object') {
+            const nextTls = { ...sanitized.tls };
+            delete nextTls.ech;
+            if (nextTls.reality && typeof nextTls.reality === 'object') {
+                const nextReality = { ...nextTls.reality };
+                delete nextReality.spider_x;
+                delete nextReality.mldsa65_verify;
+                nextTls.reality = nextReality;
+            }
+            sanitized.tls = nextTls;
         }
 
         // Remove packet_encoding for now - it's version-specific in sing-box

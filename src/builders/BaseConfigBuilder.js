@@ -2,6 +2,7 @@ import { createStableProviderName, deepCopy, decodeBase64 } from '../utils.js';
 import { stripCommentsPreservingLines } from '../utils/commentProcessor.js';
 import {
     DEFAULT_UPSTREAM_USER_AGENT,
+    applyNodeNamingTransforms,
     applyPerSourceTransforms,
     extractSourceDirectivesByLine,
     hasPerSourceTransformDirectives,
@@ -29,8 +30,11 @@ export class BaseConfigBuilder {
         this.filterOptions = {
             dedupe: true,
             filterInfoNodes: false,
-            exclude: ''
+            exclude: '',
+            replace: '',
+            rename: ''
         };
+        this._lastSanitizedCustomItems = null;
         this.providerUrls = [];
         this.providerDirectivesByUrl = new Map();
         this.providerNodeNames = [];
@@ -63,17 +67,24 @@ export class BaseConfigBuilder {
         return false;
     }
 
-    setFilterOptions({ dedupe = true, filterInfoNodes = false, exclude = '' } = {}) {
+    setFilterOptions({ dedupe = true, filterInfoNodes = false, exclude = '', replace = '', rename = '' } = {}) {
         this.filterOptions = {
             dedupe: dedupe !== false,
             filterInfoNodes: Boolean(filterInfoNodes),
-            exclude: typeof exclude === 'string' ? exclude.trim() : ''
+            exclude: typeof exclude === 'string' ? exclude.trim() : '',
+            replace: typeof replace === 'string' ? replace : '',
+            rename: typeof rename === 'string' ? rename.trim() : ''
         };
         return this;
     }
 
     hasActiveNodeFilter() {
-        return Boolean(this.filterOptions?.filterInfoNodes || this.filterOptions?.exclude);
+        return Boolean(
+            this.filterOptions?.filterInfoNodes ||
+            this.filterOptions?.exclude ||
+            this.filterOptions?.replace ||
+            this.filterOptions?.rename
+        );
     }
 
     async build() {
@@ -177,7 +188,15 @@ export class BaseConfigBuilder {
     sanitizeParsedProxies(items = []) {
         const valid = items.filter(item => item && item.tag && isValidProxyNode(item));
         const { proxies: filtered } = filterProxiesByOptions(valid, this.filterOptions);
-        return deduplicateProxies(filtered, { enabled: this.filterOptions.dedupe }).proxies;
+        let cleaned = deduplicateProxies(filtered, { enabled: this.filterOptions.dedupe }).proxies;
+        if (this.filterOptions?.replace || this.filterOptions?.rename) {
+            cleaned = applyNodeNamingTransforms(cleaned, {
+                replace: this.filterOptions.replace,
+                rename: this.filterOptions.rename
+            }).proxies;
+        }
+        this._lastSanitizedCustomItems = cleaned;
+        return cleaned;
     }
 
     async parseCustomItems() {
@@ -445,9 +464,20 @@ export class BaseConfigBuilder {
     }
 
     addCustomItems(customItems) {
-        const valid = (customItems || []).filter(item => item?.tag && isValidProxyNode(item));
-        const { proxies: filtered } = filterProxiesByOptions(valid, this.filterOptions);
-        const validItems = deduplicateProxies(filtered, { enabled: this.filterOptions.dedupe }).proxies;
+        let validItems;
+        if (customItems && customItems === this._lastSanitizedCustomItems) {
+            validItems = customItems;
+        } else {
+            const valid = (customItems || []).filter(item => item?.tag && isValidProxyNode(item));
+            const { proxies: filtered } = filterProxiesByOptions(valid, this.filterOptions);
+            validItems = deduplicateProxies(filtered, { enabled: this.filterOptions.dedupe }).proxies;
+            if (this.filterOptions?.replace || this.filterOptions?.rename) {
+                validItems = applyNodeNamingTransforms(validItems, {
+                    replace: this.filterOptions.replace,
+                    rename: this.filterOptions.rename
+                }).proxies;
+            }
+        }
         validItems.forEach(item => {
             const convertedProxy = this.convertProxy(item);
             if (convertedProxy) {

@@ -91,15 +91,15 @@ const CLASH_LEGACY_SUPPORTED_PROTOCOLS = new Set([
 ]);
 
 const SINGBOX_UNSUPPORTED_PROTOCOLS = new Set([
-    'SSR', 'SNELL'
+    'SSR', 'SNELL', 'MIERU', 'SUDOKU', 'MASQUE', 'SSH'
 ]);
 
 const XRAY_URI_UNSUPPORTED_PROTOCOLS = new Set([
-    'SNELL'
+    'MIERU', 'SUDOKU', 'MASQUE', 'SSH'
 ]);
 
 const CORE_XRAY_UNSUPPORTED_PROTOCOLS = new Set([
-    'SNELL', 'WIREGUARD', 'WG'
+    'SNELL', 'WIREGUARD', 'WG', 'MIERU', 'SUDOKU', 'MASQUE', 'SSH'
 ]);
 
 export const TARGET_FORMAT_SPECS = {
@@ -165,7 +165,7 @@ export const TARGET_FORMAT_SPECS = {
         badge: 'URI',
         ext: 'txt',
         cmMode: 'mixed',
-        supportedSummary: '支持 12 种标准分享链接（ss / ssr / vmess / vless / trojan / hy2 / hysteria / tuic / anytls / wireguard / socks5 / http）'
+        supportedSummary: '支持 13 种标准与扩展分享链接（ss / ssr / vmess / vless / trojan / hy2 / hysteria / tuic / anytls / wireguard / snell / socks5 / http）'
     },
     base64: {
         id: 'base64',
@@ -177,24 +177,26 @@ export const TARGET_FORMAT_SPECS = {
     }
 };
 
-export function isProtocolSupportedByTarget(rawProtocol = '', targetFormat = 'clash-meta', hasReality = false) {
+export function isProtocolSupportedByTarget(rawProtocol = '', targetFormat = 'clash-meta', hasReality = false, transportType = '') {
     const proto = String(rawProtocol || '').trim().toUpperCase();
+    const net = String(transportType || '').trim().toLowerCase();
+    const isXhttp = net === 'xhttp' || net === 'splithttp';
     if (!proto) return true;
     switch (targetFormat) {
         case 'clash-meta':
             return true;
         case 'clash-legacy':
-            return !hasReality && CLASH_LEGACY_SUPPORTED_PROTOCOLS.has(proto);
+            return !hasReality && !isXhttp && CLASH_LEGACY_SUPPORTED_PROTOCOLS.has(proto);
         case 'singbox':
-            return !SINGBOX_UNSUPPORTED_PROTOCOLS.has(proto);
+            return !isXhttp && !SINGBOX_UNSUPPORTED_PROTOCOLS.has(proto);
         case 'surge':
-            return !hasReality && SURGE_SUPPORTED_PROTOCOLS.has(proto);
+            return !hasReality && !isXhttp && SURGE_SUPPORTED_PROTOCOLS.has(proto);
         case 'loon':
-            return !hasReality && LOON_SUPPORTED_PROTOCOLS.has(proto);
+            return !hasReality && !isXhttp && LOON_SUPPORTED_PROTOCOLS.has(proto);
         case 'quanx':
-            return !hasReality && QUANX_SUPPORTED_PROTOCOLS.has(proto);
+            return !hasReality && !isXhttp && QUANX_SUPPORTED_PROTOCOLS.has(proto);
         case 'surfboard':
-            return !hasReality && SURFBOARD_SUPPORTED_PROTOCOLS.has(proto);
+            return !hasReality && !isXhttp && SURFBOARD_SUPPORTED_PROTOCOLS.has(proto);
         case 'uri':
         case 'base64':
             return !XRAY_URI_UNSUPPORTED_PROTOCOLS.has(proto);
