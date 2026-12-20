@@ -347,8 +347,8 @@ export const Layout = (props) => {
                   }
                 }
                 window.dispatchEvent(new CustomEvent('subsinker:workspace-changed', { detail: { workspace: next } }));
-                if (window.SubsinkerEditor && typeof window.SubsinkerEditor.refreshAllMeasures === 'function') {
-                  requestAnimationFrame(() => window.SubsinkerEditor.refreshAllMeasures());
+                if (window.SubSinkerEditor && typeof window.SubSinkerEditor.refreshAllMeasures === 'function') {
+                  requestAnimationFrame(() => window.SubSinkerEditor.refreshAllMeasures());
                 }
               },
               openHistory() {

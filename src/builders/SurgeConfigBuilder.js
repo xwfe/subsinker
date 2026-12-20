@@ -513,7 +513,7 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
         finalConfig.push('\n[Proxy]');
         finalConfig.push('DIRECT = direct');
         if (Array.isArray(this.skippedUnsupportedProtocols) && this.skippedUnsupportedProtocols.length > 0) {
-            finalConfig.push(`# Subsinker 客户端兼容保护：已自动跳过 ${this.skippedUnsupportedProtocols.length} 个 Surge 不支持的协议节点`);
+            finalConfig.push(`# SubSinker 客户端兼容保护：已自动跳过 ${this.skippedUnsupportedProtocols.length} 个 Surge 不支持的协议节点`);
         }
         if (this.config.proxies) {
             finalConfig.push(...this.config.proxies);

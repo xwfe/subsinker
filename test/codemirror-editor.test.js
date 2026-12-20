@@ -6,10 +6,10 @@ import { createApp } from '../src/app/createApp.jsx';
 import { formLogicFn } from '../src/components/formLogic.js';
 import { CODEMIRROR_BUNDLE_ETAG } from '../src/generated/codemirrorBundle.js';
 import {
-    subsinkerMixedLanguage,
-    subsinkerExcludeLanguage,
-    subsinkerJsoncLanguage,
-    subsinkerFoldExtension
+    subSinkerMixedLanguage,
+    subSinkerExcludeLanguage,
+    subSinkerJsoncLanguage,
+    subSinkerFoldExtension
 } from '../src/client/codemirrorEntry.js';
 
 describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold integration', () => {
@@ -31,7 +31,7 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
         const etag = bundleRes.headers.get('etag');
         expect(etag).toBe(`"${CODEMIRROR_BUNDLE_ETAG}"`);
         const jsBody = await bundleRes.text();
-        expect(jsBody).toContain('SubsinkerEditor');
+        expect(jsBody).toContain('SubSinkerEditor');
 
         // Conditional If-None-Match returns 304 Not Modified with empty body
         const cachedRes = await app.request(`${origin}/assets/subsinker-editor.js?v=${CODEMIRROR_BUNDLE_ETAG}`, {
@@ -64,7 +64,7 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
 
         const state = EditorState.create({
             doc,
-            extensions: [subsinkerMixedLanguage, subsinkerFoldExtension, history()]
+            extensions: [subSinkerMixedLanguage, subSinkerFoldExtension, history()]
         });
 
         const tree = ensureSyntaxTree(state, state.doc.length, 2000);
@@ -103,7 +103,7 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
         // Exclude grammar keeps `#1` inside `exact:🇭🇰 香港 #1` as target label while parsing trailing `//` as comment
         const exState = EditorState.create({
             doc: 'exact:🇭🇰 香港 #1 // 实测超时\n倍率|测试',
-            extensions: [subsinkerExcludeLanguage]
+            extensions: [subSinkerExcludeLanguage]
         });
         const exTree = ensureSyntaxTree(exState, exState.doc.length, 1000);
         const exTokens = [];
@@ -121,7 +121,7 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
         // JSONC grammar supports // and /* */ comments + brace folding + transaction undo/redo
         let jsonState = EditorState.create({
             doc: '{\n  // 注释\n  "mixed_port": 7890\n}',
-            extensions: [subsinkerJsoncLanguage, subsinkerFoldExtension, history()]
+            extensions: [subSinkerJsoncLanguage, subSinkerFoldExtension, history()]
         });
         const jsonFold = foldable(jsonState, jsonState.doc.line(1).from, jsonState.doc.line(1).to);
         expect(jsonFold).not.toBeNull();
@@ -138,9 +138,9 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
         expect(dispatched.doc.toString()).toContain('7897');
     });
 
-    it('delegates comment toggles, configType switching, empty-submit focus, and preview source line jumps to window.SubsinkerEditor when mounted', async () => {
+    it('delegates comment toggles, configType switching, empty-submit focus, and preview source line jumps to window.SubSinkerEditor when mounted', async () => {
         const focusSpy = vi.fn();
-        const subsinkerEditorSpy = {
+        const subSinkerEditorSpy = {
             has: vi.fn((id) => id === 'input' || id === 'configEditor'),
             getView: vi.fn((id) => (id === 'input' ? { focus: focusSpy } : null)),
             toggleLineComment: vi.fn(),
@@ -153,7 +153,7 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
             APP_TRANSLATIONS: {},
             PREDEFINED_RULE_SETS: {},
             location: { origin, search: '' },
-            SubsinkerEditor: subsinkerEditorSpy
+            SubSinkerEditor: subSinkerEditorSpy
         };
         const run = new Function('window', '(' + formLogicFn.toString() + ')(); return window.formData();');
         const data = run(fakeWindow);
@@ -164,16 +164,16 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
         expect(focusSpy).toHaveBeenCalledTimes(1);
 
         data.toggleLineComment('input', 'input');
-        expect(subsinkerEditorSpy.toggleLineComment).toHaveBeenCalledWith('input', '# ');
+        expect(subSinkerEditorSpy.toggleLineComment).toHaveBeenCalledWith('input', '# ');
 
         data.configType = 'singbox';
         data.toggleLineComment('configEditor', 'configEditor');
-        expect(subsinkerEditorSpy.toggleLineComment).toHaveBeenCalledWith('configEditor', '// ');
+        expect(subSinkerEditorSpy.toggleLineComment).toHaveBeenCalledWith('configEditor', '// ');
 
         data.toggleBlockComment('input', 'input');
-        expect(subsinkerEditorSpy.toggleBlockComment).toHaveBeenCalledWith('input');
+        expect(subSinkerEditorSpy.toggleBlockComment).toHaveBeenCalledWith('input');
 
         data.jumpToSourceLine({ index: 2, startLine: 12, endLine: 15 });
-        expect(subsinkerEditorSpy.jumpToLine).toHaveBeenCalledWith('input', 12, 15);
+        expect(subSinkerEditorSpy.jumpToLine).toHaveBeenCalledWith('input', 12, 15);
     });
 });

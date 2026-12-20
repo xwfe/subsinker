@@ -959,11 +959,11 @@ export function withPrivateAccess(app, config, kv = null) {
                     challengeToken,
                     options: {
                         challenge,
-                        rp: { name: 'Subsinker', id: rpId },
+                        rp: { name: 'SubSinker', id: rpId },
                         user: {
                             id: bytesToBase64Url(encoder.encode(`admin:${config.adminUsername}`)),
                             name: config.adminUsername,
-                            displayName: `${config.adminUsername} (Subsinker)`
+                            displayName: `${config.adminUsername} (SubSinker)`
                         },
                         pubKeyCredParams: [
                             { type: 'public-key', alg: -7 },

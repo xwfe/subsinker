@@ -49,7 +49,7 @@ export function isRecognizedProxyClientUa(userAgent = '') {
 }
 
 /**
- * Map a client's User-Agent to the optimal Subsinker subscription endpoint
+ * Map a client's User-Agent to the optimal SubSinker subscription endpoint
  * (`clash` | `singbox` | `surge` | `loon` | `quanx` | `surfboard` | `xray`).
  * Defaults to `'clash'` when unknown and not blocked by `client_only`.
  */

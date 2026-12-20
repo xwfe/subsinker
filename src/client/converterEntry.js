@@ -233,7 +233,7 @@ export async function convertOffline(inputText, options = {}) {
 
         if (outputScope === 'nodes') {
             const header = skippedNodes.length > 0
-                ? `# Subsinker 内核兼容保护：${spec.label} 已自动跳过 ${skippedNodes.length} 个不兼容协议节点\n`
+                ? `# SubSinker 内核兼容保护：${spec.label} 已自动跳过 ${skippedNodes.length} 个不兼容协议节点\n`
                 : '';
             output = `${header}${yaml.dump({ proxies: builder.getProxies() }, { noRefs: true, lineWidth: -1 })}`;
         } else {
@@ -289,7 +289,7 @@ export async function convertOffline(inputText, options = {}) {
             exportedCount = builder.getValidProxies().length;
             const lines = [];
             if (skippedNodes.length > 0) {
-                lines.push(`# Subsinker 客户端兼容保护：${spec.label} 已自动跳过 ${skippedNodes.length} 个不支持的协议节点`);
+                lines.push(`# SubSinker 客户端兼容保护：${spec.label} 已自动跳过 ${skippedNodes.length} 个不支持的协议节点`);
             }
             lines.push(...builder.getValidProxies());
             output = lines.join('\n');
@@ -317,7 +317,7 @@ export async function convertOffline(inputText, options = {}) {
         if (outputScope === 'nodes') {
             const lines = [];
             if (skippedNodes.length > 0) {
-                lines.push(`# Subsinker 客户端兼容保护：Loon 已自动跳过 ${skippedNodes.length} 个不支持的协议节点`);
+                lines.push(`# SubSinker 客户端兼容保护：Loon 已自动跳过 ${skippedNodes.length} 个不支持的协议节点`);
             }
             lines.push(...builder.getValidProxies());
             output = lines.join('\n');
@@ -344,7 +344,7 @@ export async function convertOffline(inputText, options = {}) {
         if (outputScope === 'nodes') {
             const lines = [];
             if (skippedNodes.length > 0) {
-                lines.push(`; Subsinker 客户端兼容保护：Quantumult X 已自动跳过 ${skippedNodes.length} 个不支持的协议节点`);
+                lines.push(`; SubSinker 客户端兼容保护：Quantumult X 已自动跳过 ${skippedNodes.length} 个不支持的协议节点`);
             }
             lines.push(...builder.getValidProxies());
             output = lines.join('\n');
@@ -368,14 +368,14 @@ export async function convertOffline(inputText, options = {}) {
     };
 }
 
-const SubsinkerConverter = {
+const SubSinkerConverter = {
     convert: convertOffline,
     TARGET_FORMAT_SPECS
 };
 
-export { TARGET_FORMAT_SPECS, SubsinkerConverter };
+export { TARGET_FORMAT_SPECS, SubSinkerConverter };
 
 if (typeof window !== 'undefined') {
-    window.SubsinkerConverter = SubsinkerConverter;
+    window.SubSinkerConverter = SubSinkerConverter;
     window.dispatchEvent(new CustomEvent('subsinker:converter-ready'));
 }

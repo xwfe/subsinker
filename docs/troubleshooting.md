@@ -1,6 +1,6 @@
 # 客户端导入与订阅诊断常见问题排查指南
 
-本文汇总日常将 Subsinker 订阅导入各平台客户端（FlClash、Clash Party、Mihomo、Sing-Box、Surge、Loon、Quantumult X、Surfboard）时的网络/证书报错，以及工作台「节点体检」常见上游诊断提示的根因与处理方案。
+本文汇总日常将 SubSinker 订阅导入各平台客户端（FlClash、Clash Party、Mihomo、Sing-Box、Surge、Loon、Quantumult X、Surfboard）时的网络/证书报错，以及工作台「节点体检」常见上游诊断提示的根因与处理方案。
 
 ## 一、客户端添加或更新订阅报错
 
@@ -29,7 +29,7 @@
    - 若 FlClash 自身处于「运行中」但无可用节点，先在仪表盘点击**停止**；
    - 若同一设备正运行 Clash Party 等开启 TUN 的客户端，将 `+.xdw.cc.cd`（你的部署域名后缀）加入其 `fake-ip-filter`，确保返回真实 IP 而非 `198.18.x.x`。
 3. **第三步：首次离线文件引导法（解决直连被运营商 SNI 阻断时的“先有鸡还是先有蛋”问题）**
-   - 在已连通的浏览器中访问生成的 Clash 订阅链接（或在 Subsinker「格式互转」工作区导出 `.yaml` 文件），保存为本地 `config.yaml`；
+   - 在已连通的浏览器中访问生成的 Clash 订阅链接（或在 SubSinker「格式互转」工作区导出 `.yaml` 文件），保存为本地 `config.yaml`；
    - 在 FlClash 进入 **「配置」→「添加」→「从文件导入」** 导入该 `config.yaml`，选中配置并点击**启动**，确认代理节点正常连通；
    - **保持 FlClash 处于运行状态**，再点击「添加」→「从 URL 导入」填入在线短链——此时 FlClash 会自动通过自身已连通的 `localhost:<mixed-port>` 代理隧道拉取订阅，直接绕过本地运营商的直连 SNI 阻断，后续定时自动刷新也会继续走代理完成。
 
@@ -40,7 +40,7 @@
 
 ### 3. 导入客户端后节点数比体检总数少，或个别协议未出现
 
-- 不同客户端内核支持的代理协议范围不同，Subsinker 会按目标端自动执行**协议兼容安全过滤**（避免输出目标内核无法解析的字段导致整个配置文件报错启动失败）：
+- 不同客户端内核支持的代理协议范围不同，SubSinker 会按目标端自动执行**协议兼容安全过滤**（避免输出目标内核无法解析的字段导致整个配置文件报错启动失败）：
   - **Clash Meta (Mihomo)**：全协议支持；
   - **Clash Legacy / Premium (`/k/:code`)**：自动过滤 `VLESS`、`Hysteria` / `Hysteria2`、`TUIC`、`AnyTLS` 及 `Reality` 节点，并将 `.mrs` 二进制规则集回退为经典 YAML 规则集；
   - **Sing-Box (`/b/:code`)**：自动过滤 `SSR` 与 `Snell`；
@@ -52,21 +52,21 @@
 
 ### 4. 客户端卡片上的到期时间或剩余流量显示说明
 
-- Subsinker 会自动汇总所有远程机场源返回的 `subscription-userinfo` 响应头（累加多源 `upload` / `download` / `total`，取最早有效 `expire` 到期日），并自动忽略 `expire=0`（防止无到期日机场被客户端误显示为 `1970-01-01`）。
+- SubSinker 会自动汇总所有远程机场源返回的 `subscription-userinfo` 响应头（累加多源 `upload` / `download` / `total`，取最早有效 `expire` 到期日），并自动忽略 `expire=0`（防止无到期日机场被客户端误显示为 `1970-01-01`）。
 - 若所有输入源均为手工自建单节点（无远程机场响应头），则不附带 `subscription-userinfo`，客户端不显示流量进度条属正常现象。
 
 ## 二、工作台「节点体检」上游诊断问题排查
 
 ### 1. `来源返回 HTTP 3xx`（301 / 302 / 307 / 308 重定向）
 
-- **触发原因**：为防止恶意上游通过 3xx 重定向跳转探测内网地址（SSRF）或降级劫持到明文 HTTP，Subsinker 默认不盲目自动跟随重定向。当机场更换订阅域名、调整面板入口或启用动态跳转网关时，体检会精准提示具体的 `HTTP 3xx` 状态码（及安全的公网 HTTPS 跳转目标地址）。
+- **触发原因**：为防止恶意上游通过 3xx 重定向跳转探测内网地址（SSRF）或降级劫持到明文 HTTP，SubSinker 默认不盲目自动跟随重定向。当机场更换订阅域名、调整面板入口或启用动态跳转网关时，体检会精准提示具体的 `HTTP 3xx` 状态码（及安全的公网 HTTPS 跳转目标地址）。
 - **处理方案（二选一）**：
   1. **一键替换为新地址（机场永久更换域名时推荐）**：在节点体检面板展开该源，直接点击**「替换为新地址」**——编辑器会自动把旧地址原位转为 `# 注释` 归档备查，在下一行写入跳转后的新订阅地址，并完整保留该源原有的 `@ua`、`@name`、`@prefix`、`@dialer` 等全部单源策略指令；
   2. **开启安全重定向跟随（机场入口依赖动态 3xx 分发时使用）**：点击该源诊断区的**「允许 3xx 重定向跟随（`@redirect=follow`）」**（或在订阅上方添加 `# @redirect=follow`），服务端将在最多 **3 跳**范围内逐跳校验公网 HTTPS 与防内网 SSRF 后拉取节点。
 
 ### 2. `未解析出可用节点（0 个节点）` vs `超出容量上限（超限）`
 
-Subsinker 将「空节点」与「超限」严格拆分为独立明确的诊断提示：
+SubSinker 将「空节点」与「超限」严格拆分为独立明确的诊断提示：
 
 - **无可用节点（`0 个节点`）**：上游正常返回了 HTTP `200`，但响应体中未解析出任何有效代理节点。常见原因：
   1. **误贴了机场面板登录网页地址**而非客户端订阅链接（展开该源「详情 / 源码」若看到 `<!DOCTYPE html>` 网页源码即为该情况）；
@@ -81,7 +81,7 @@ Subsinker 将「空节点」与「超限」严格拆分为独立明确的诊断�
 ### 3. `来源返回 HTTP 401 / 403 / 406`（WAF 或机房 IP 拦截）
 
 1. **优先排查 UA 拦截**：许多机场面板拦截非主流客户端 UA 或特定关键字。点击该异常源展开单源策略，选择 **`@ua=auto-retry`**（遇到 `401/403/406` 时自动按顺序轮换主流客户端 UA 重试），或手动指定该机场推荐客户端的 UA。
-2. **排查 Cloudflare Bot Fight 封禁 Worker 机房 IP**：若你自己的电脑直连能下载该机场订阅，但 Subsinker 改任何 UA 均返回 `403`，说明机场开启了 Cloudflare Bot Fight / 机房 ASN 封锁，直接拦截了 Cloudflare Workers 的出口 IP。此时在「自定义（`custom`）」Clash 模式下为该源开启 **`@passthrough=provider`**，Subsinker 会将其封装为携带独立 `header`、`filter` 与 `override`（含链式 `dialer-proxy`）的原生 Mihomo `proxy-providers`，交由你本机客户端利用家宽/移动网络直连机场拉取。
+2. **排查 Cloudflare Bot Fight 封禁 Worker 机房 IP**：若你自己的电脑直连能下载该机场订阅，但 SubSinker 改任何 UA 均返回 `403`，说明机场开启了 Cloudflare Bot Fight / 机房 ASN 封锁，直接拦截了 Cloudflare Workers 的出口 IP。此时在「自定义（`custom`）」Clash 模式下为该源开启 **`@passthrough=provider`**，SubSinker 会将其封装为携带独立 `header`、`filter` 与 `override`（含链式 `dialer-proxy`）的原生 Mihomo `proxy-providers`，交由你本机客户端利用家宽/移动网络直连机场拉取。
 
 ## 三、编辑器注释、缓存与配额常见疑问
 

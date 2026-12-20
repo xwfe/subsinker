@@ -12,7 +12,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 ## 项目概览
 
-Subsinker 是多平台异构代理订阅聚合与转换引擎（界面、登录页、提示与输出策略组名全局默认简体中文 `zh-CN`）：支持将远程 HTTPS 订阅、各类协议 URI（VLESS / VMess / Hysteria2 / Hysteria v1 / Trojan / Shadowsocks / SSR / TUIC / AnyTLS / SOCKS5 / HTTP-Proxy / WireGuard）以及内联 Clash YAML / Sing-Box JSON / Surge / Base64 片段合并转换为客户端配置（Clash/Mihomo、Sing-Box、Surge、Xray），默认保留原始节点名称以便溯源。同一份代码运行在 Cloudflare Workers / Node.js / Vercel / Docker 上。技术栈：Hono（Web/JSX SSR）+ Alpine.js + Vitest + Wrangler + esbuild + ioredis。
+SubSinker 是多平台异构代理订阅聚合与转换引擎（界面、登录页、提示与输出策略组名全局默认简体中文 `zh-CN`）：支持将远程 HTTPS 订阅、各类协议 URI（VLESS / VMess / Hysteria2 / Hysteria v1 / Trojan / Shadowsocks / SSR / TUIC / AnyTLS / SOCKS5 / HTTP-Proxy / WireGuard）以及内联 Clash YAML / Sing-Box JSON / Surge / Base64 片段合并转换为客户端配置（Clash/Mihomo、Sing-Box、Surge、Xray），默认保留原始节点名称以便溯源。同一份代码运行在 Cloudflare Workers / Node.js / Vercel / Docker 上。技术栈：Hono（Web/JSX SSR）+ Alpine.js + Vitest + Wrangler + esbuild + ioredis。
 
 ## 常用命令
 

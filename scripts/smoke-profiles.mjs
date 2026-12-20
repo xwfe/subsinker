@@ -88,13 +88,13 @@ if (password) {
     const homepage = await request('/', { headers });
     assert.equal(homepage.status, 200);
     const html = await homepage.text();
-    assert.ok(html.includes('Subsinker'));
+    assert.ok(html.includes('SubSinker'));
     assert.ok(html.includes('纯净节点池'));
     assert.ok(html.includes('通行密钥'));
 } else {
     assert.equal((await request('/', { headers })).status, 403);
 }
-pass('Authenticated mode selector, Subsinker branding, Passkey challenge, and protected validation');
+pass('Authenticated mode selector, SubSinker branding, Passkey challenge, and protected validation');
 
 const fixture = await create([node('日本 JP', 'a.example.com'), node('香港 HK', 'b.example.com')].join('\n'), 'standard');
 const fixturePath = `/c/${fixture}`;

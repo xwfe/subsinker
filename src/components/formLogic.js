@@ -2248,8 +2248,8 @@ export const formLogicFn = (t) => {
                 this.showGlobalFetchEditor = Boolean(this.customUA.trim());
                 this.configEditor = localStorage.getItem('configEditor') || '';
                 this.configType = localStorage.getItem('configType') || 'singbox';
-                if (typeof window !== 'undefined' && window.SubsinkerEditor) {
-                    window.SubsinkerEditor.setConfigType('configEditor', this.configType);
+                if (typeof window !== 'undefined' && window.SubSinkerEditor) {
+                    window.SubSinkerEditor.setConfigType('configEditor', this.configType);
                 }
                 this._savedBaseConfigBaseline = localStorage.getItem('subsinkerSavedBaseConfigBaseline') || '';
                 this._savedBaseConfigBaselineType = localStorage.getItem('subsinkerSavedBaseConfigType') || this.configType;
@@ -2372,8 +2372,8 @@ export const formLogicFn = (t) => {
                     this._lastEffectiveBaseConfig = compactBaseConfigForCompareLocal(this.configEditor || '', val);
                     this.resetConfigValidation();
                     this.markSnapshotDirty();
-                    if (typeof window !== 'undefined' && window.SubsinkerEditor) {
-                        window.SubsinkerEditor.setConfigType('configEditor', val);
+                    if (typeof window !== 'undefined' && window.SubSinkerEditor) {
+                        window.SubSinkerEditor.setConfigType('configEditor', val);
                     }
                 });
                 this.$watch('customShortCode', val => { localStorage.setItem('customShortCode', val); this.markSnapshotDirty(); });
@@ -2519,7 +2519,7 @@ export const formLogicFn = (t) => {
 
             getReadableProfileName() {
                 const code = (this.customShortCode || '').trim();
-                if (!code || code.length >= 20) return 'Subsinker';
+                if (!code || code.length >= 20) return 'SubSinker';
                 return code;
             },
 
@@ -2572,9 +2572,9 @@ export const formLogicFn = (t) => {
             },
 
             toggleLineComment(field = 'input', textareaId = 'input') {
-                if (typeof window !== 'undefined' && window.SubsinkerEditor && window.SubsinkerEditor.has(textareaId)) {
+                if (typeof window !== 'undefined' && window.SubSinkerEditor && window.SubSinkerEditor.has(textareaId)) {
                     const defaultPrefix = (field === 'configEditor' && this.configType === 'singbox') ? '// ' : '# ';
-                    window.SubsinkerEditor.toggleLineComment(textareaId, defaultPrefix);
+                    window.SubSinkerEditor.toggleLineComment(textareaId, defaultPrefix);
                     return;
                 }
                 const text = String(this[field] || '');
@@ -2641,8 +2641,8 @@ export const formLogicFn = (t) => {
             },
 
             toggleBlockComment(field = 'input', textareaId = 'input') {
-                if (typeof window !== 'undefined' && window.SubsinkerEditor && window.SubsinkerEditor.has(textareaId)) {
-                    window.SubsinkerEditor.toggleBlockComment(textareaId);
+                if (typeof window !== 'undefined' && window.SubSinkerEditor && window.SubSinkerEditor.has(textareaId)) {
+                    window.SubSinkerEditor.toggleBlockComment(textareaId);
                     return;
                 }
                 const text = String(this[field] || '');
@@ -2829,8 +2829,8 @@ export const formLogicFn = (t) => {
                 if (!(this.input || '').trim()) {
                     this.validationMessage = '请先粘贴或输入至少一条订阅地址或节点链接。';
                     this.notify(this.validationMessage, 'error');
-                    if (typeof window !== 'undefined' && window.SubsinkerEditor && window.SubsinkerEditor.getView('input')) {
-                        window.SubsinkerEditor.getView('input').focus();
+                    if (typeof window !== 'undefined' && window.SubSinkerEditor && window.SubSinkerEditor.getView('input')) {
+                        window.SubSinkerEditor.getView('input').focus();
                     } else if (typeof document !== 'undefined') {
                         document.getElementById('input')?.focus();
                     }
@@ -3501,8 +3501,8 @@ export const formLogicFn = (t) => {
             jumpToSourceLine(src) {
                 if (!src || !src.startLine) return;
                 const endLine = src.endLine || src.startLine;
-                if (typeof window !== 'undefined' && window.SubsinkerEditor && window.SubsinkerEditor.has('input')) {
-                    window.SubsinkerEditor.jumpToLine('input', src.startLine, endLine);
+                if (typeof window !== 'undefined' && window.SubSinkerEditor && window.SubSinkerEditor.has('input')) {
+                    window.SubSinkerEditor.jumpToLine('input', src.startLine, endLine);
                     return;
                 }
                 if (typeof document !== 'undefined') {
@@ -4431,8 +4431,8 @@ export const formLogicFn = (t) => {
                 this.showAdvanced = false;
                 this.previewClashConfigOpen = false;
 
-                if (typeof window !== 'undefined' && window.SubsinkerEditor) {
-                    window.SubsinkerEditor.setConfigType('configEditor', 'singbox');
+                if (typeof window !== 'undefined' && window.SubSinkerEditor) {
+                    window.SubSinkerEditor.setConfigType('configEditor', 'singbox');
                 }
                 if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
                     window.dispatchEvent(new CustomEvent('restore-custom-rules', {
@@ -4488,8 +4488,8 @@ export const formLogicFn = (t) => {
                 if (!(this.input || '').trim()) {
                     this.validationMessage = '请先粘贴或输入至少一条订阅地址或节点链接。';
                     this.notify(this.validationMessage, 'error');
-                    if (typeof window !== 'undefined' && window.SubsinkerEditor && window.SubsinkerEditor.getView('input')) {
-                        window.SubsinkerEditor.getView('input').focus();
+                    if (typeof window !== 'undefined' && window.SubSinkerEditor && window.SubSinkerEditor.getView('input')) {
+                        window.SubSinkerEditor.getView('input').focus();
                     } else if (typeof document !== 'undefined') {
                         document.getElementById('input')?.focus();
                     }
@@ -5010,8 +5010,8 @@ export const formLogicFn = (t) => {
                 this.customUA = typeof cfg.customUA === 'string' ? cfg.customUA : '';
                 this.showGlobalFetchEditor = Boolean(this.customUA.trim());
                 this.configType = ['singbox', 'clash', 'surge'].includes(cfg.configType) ? cfg.configType : 'singbox';
-                if (typeof window !== 'undefined' && window.SubsinkerEditor) {
-                    window.SubsinkerEditor.setConfigType('configEditor', this.configType);
+                if (typeof window !== 'undefined' && window.SubSinkerEditor) {
+                    window.SubSinkerEditor.setConfigType('configEditor', this.configType);
                 }
                 this.configEditor = typeof cfg.configEditor === 'string' ? cfg.configEditor : '';
                 this.currentConfigId = typeof cfg.currentConfigId === 'string' ? cfg.currentConfigId : '';
@@ -5748,11 +5748,11 @@ export const formLogicFn = (t) => {
                     }
                 }
                 this.syncWorkspaceBadge();
-                if (typeof window !== 'undefined' && window.SubsinkerEditor && typeof window.SubsinkerEditor.refreshAllMeasures === 'function') {
+                if (typeof window !== 'undefined' && window.SubSinkerEditor && typeof window.SubSinkerEditor.refreshAllMeasures === 'function') {
                     if (typeof requestAnimationFrame === 'function') {
-                        requestAnimationFrame(() => window.SubsinkerEditor.refreshAllMeasures());
+                        requestAnimationFrame(() => window.SubSinkerEditor.refreshAllMeasures());
                     } else {
-                        window.SubsinkerEditor.refreshAllMeasures();
+                        window.SubSinkerEditor.refreshAllMeasures();
                     }
                 }
             },
@@ -5833,9 +5833,9 @@ export const formLogicFn = (t) => {
             },
 
             syncConverterOutputEditorMode() {
-                if (typeof window !== 'undefined' && window.SubsinkerEditor && typeof window.SubsinkerEditor.setMode === 'function') {
+                if (typeof window !== 'undefined' && window.SubSinkerEditor && typeof window.SubSinkerEditor.setMode === 'function') {
                     const meta = this.getConverterTargetMeta();
-                    window.SubsinkerEditor.setMode('converterOutputEditor', meta.editorMode, meta.editorConfigType);
+                    window.SubSinkerEditor.setMode('converterOutputEditor', meta.editorMode, meta.editorConfigType);
                 }
             },
 
@@ -5899,7 +5899,7 @@ export const formLogicFn = (t) => {
                     };
                     return this.converterStats;
                 }
-                const engine = converterOverride || (typeof window !== 'undefined' ? window.SubsinkerConverter : null);
+                const engine = converterOverride || (typeof window !== 'undefined' ? window.SubSinkerConverter : null);
                 if (!engine || typeof engine.convert !== 'function') {
                     this.converterOutput = '# 离线转换引擎正在加载中，请稍候…';
                     return null;
@@ -6028,7 +6028,7 @@ export const formLogicFn = (t) => {
                     return { ok: false };
                 }
                 let payloadToSend = raw;
-                const engine = converterOverride || (typeof window !== 'undefined' ? window.SubsinkerConverter : null);
+                const engine = converterOverride || (typeof window !== 'undefined' ? window.SubSinkerConverter : null);
                 if (this.converterTarget === 'uri' && (this.converterOutput || '').trim() && this.converterStats?.ok) {
                     payloadToSend = this.converterOutput.trim();
                 } else if (engine && typeof engine.convert === 'function') {

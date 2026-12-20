@@ -23,7 +23,7 @@ describe('Worker', () => {
         expect(res.status).toBe(200);
         expect(res.headers.get('content-type')).toContain('text/html');
         const text = await res.text();
-        expect(text).toContain('Subsinker');
+        expect(text).toContain('SubSinker');
     });
 
     it('GET /singbox returns JSON', async () => {

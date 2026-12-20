@@ -79,7 +79,7 @@ function findInlineCommentBoundaryOnFragment(rest) {
     return -1;
 }
 
-const subsinkerMixedLanguage = StreamLanguage.define({
+const subSinkerMixedLanguage = StreamLanguage.define({
     name: 'subsinker-mixed',
     startState: createBlockScannerState,
     copyState: (s) => ({ ...s }),
@@ -278,7 +278,7 @@ const subsinkerMixedLanguage = StreamLanguage.define({
     }
 });
 
-const subsinkerExcludeLanguage = StreamLanguage.define({
+const subSinkerExcludeLanguage = StreamLanguage.define({
     name: 'subsinker-exclude',
     startState: () => ({ inBlockComment: false, hasActiveCode: false, isExactLine: false }),
     copyState: (s) => ({ ...s }),
@@ -346,7 +346,7 @@ const subsinkerExcludeLanguage = StreamLanguage.define({
     }
 });
 
-const subsinkerJsoncLanguage = StreamLanguage.define({
+const subSinkerJsoncLanguage = StreamLanguage.define({
     name: 'subsinker-jsonc',
     startState: () => ({ inBlockComment: false }),
     copyState: (s) => ({ ...s }),
@@ -404,7 +404,7 @@ const subsinkerJsoncLanguage = StreamLanguage.define({
     }
 });
 
-const subsinkerSurgeOrYamlLanguage = StreamLanguage.define({
+const subSinkerSurgeOrYamlLanguage = StreamLanguage.define({
     name: 'subsinker-surge-yaml',
     startState: () => ({ inBlockComment: false, hasActiveCode: false }),
     copyState: (s) => ({ ...s }),
@@ -475,7 +475,7 @@ const subsinkerSurgeOrYamlLanguage = StreamLanguage.define({
 });
 
 // Code folding for multi-line /* ... */ archives, JSON/YAML { ... } / [ ... ] blocks, and INI [Section] blocks
-const subsinkerFoldExtension = foldService.of((state, lineStart, lineEnd) => {
+const subSinkerFoldExtension = foldService.of((state, lineStart, lineEnd) => {
     const line = state.doc.lineAt(lineStart);
     const text = line.text;
     const trimmed = text.trim();
@@ -653,15 +653,15 @@ function buildThemeExtension(isDark) {
 }
 
 function resolveLanguageExtension(mode, configType = '') {
-    if (mode === 'exclude') return subsinkerExcludeLanguage;
-    if (mode === 'jsonc') return subsinkerJsoncLanguage;
-    if (mode === 'yaml') return [subsinkerSurgeOrYamlLanguage, yamlLang().support];
+    if (mode === 'exclude') return subSinkerExcludeLanguage;
+    if (mode === 'jsonc') return subSinkerJsoncLanguage;
+    if (mode === 'yaml') return [subSinkerSurgeOrYamlLanguage, yamlLang().support];
     if (mode === 'config') {
-        if (configType === 'singbox') return subsinkerJsoncLanguage;
-        if (configType === 'clash') return subsinkerSurgeOrYamlLanguage;
-        return subsinkerSurgeOrYamlLanguage;
+        if (configType === 'singbox') return subSinkerJsoncLanguage;
+        if (configType === 'clash') return subSinkerSurgeOrYamlLanguage;
+        return subSinkerSurgeOrYamlLanguage;
     }
-    return subsinkerMixedLanguage;
+    return subSinkerMixedLanguage;
 }
 
 function resolveDefaultLinePrefix(mode, configType = '') {
@@ -870,7 +870,7 @@ function mountEditorContainer(container) {
             highlightSpecialChars(),
             history(),
             foldGutter({ openText: '▾', closedText: '▸' }),
-            subsinkerFoldExtension,
+            subSinkerFoldExtension,
             drawSelection(),
             dropCursor(),
             EditorState.allowMultipleSelections.of(true),
@@ -989,7 +989,7 @@ function refreshAllThemes() {
     }
 }
 
-const SubsinkerEditor = {
+const SubSinkerEditor = {
     mountAll: mountAllEditors,
 
     has(id) {
@@ -1075,16 +1075,16 @@ const SubsinkerEditor = {
 };
 
 export {
-    subsinkerMixedLanguage,
-    subsinkerExcludeLanguage,
-    subsinkerJsoncLanguage,
-    subsinkerSurgeOrYamlLanguage,
-    subsinkerFoldExtension,
-    SubsinkerEditor
+    subSinkerMixedLanguage,
+    subSinkerExcludeLanguage,
+    subSinkerJsoncLanguage,
+    subSinkerSurgeOrYamlLanguage,
+    subSinkerFoldExtension,
+    SubSinkerEditor
 };
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    window.SubsinkerEditor = SubsinkerEditor;
+    window.SubSinkerEditor = SubSinkerEditor;
 
     const boot = () => {
         mountAllEditors();

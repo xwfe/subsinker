@@ -301,9 +301,9 @@ export function createApp(bindings = {}) {
                 });
                 const inlineHeaders = {
                     'Content-Type': 'text/yaml; charset=utf-8',
-                    'X-Subsinker-Mode': result.mode,
-                    'X-Subsinker-Node-Count': String(result.nodeCount),
-                    'X-Subsinker-Warning-Count': String(result.warnings.length)
+                    'X-SubSinker-Mode': result.mode,
+                    'X-SubSinker-Node-Count': String(result.nodeCount),
+                    'X-SubSinker-Warning-Count': String(result.warnings.length)
                 };
                 if (result.subscriptionUserinfo) {
                     inlineHeaders['subscription-userinfo'] = result.subscriptionUserinfo;

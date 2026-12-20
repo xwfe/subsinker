@@ -1,18 +1,18 @@
 ---
 name: subsinker
-description: Inspect proxy subscription health, remaining airport traffic and expiry, clean/rename nodes with @replace and @rename ($Flag $Country$DupIndex), and publish or rotate fixed multi-client shortlinks on a private or self-hosted Subsinker instance via API_TOKEN.
+description: Inspect proxy subscription health, remaining airport traffic and expiry, clean/rename nodes with @replace and @rename ($Flag $Country$DupIndex), and publish or rotate fixed multi-client shortlinks on a private or self-hosted SubSinker instance via API_TOKEN.
 ---
 
-# Subsinker Subscription Hub Skill
+# SubSinker Subscription Hub Skill
 
-Use this skill when the user asks an AI coding assistant (Claude Code, Codex, Gemini CLI) to inspect proxy subscriptions, check airport remaining traffic or expiration dates, filter/rename/chain nodes, convert proxy configs across Clash Meta / Clash Legacy / Sing-Box / Surge / Loon / Quantumult X / Surfboard / Base64 URI, or publish and rotate fixed shortlinks on their Subsinker deployment.
+Use this skill when the user asks an AI coding assistant (Claude Code, Codex, Gemini CLI) to inspect proxy subscriptions, check airport remaining traffic or expiration dates, filter/rename/chain nodes, convert proxy configs across Clash Meta / Clash Legacy / Sing-Box / Surge / Loon / Quantumult X / Surfboard / Base64 URI, or publish and rotate fixed shortlinks on their SubSinker deployment.
 
 ## Required Environment Variables
 
 Read connection parameters from environment variables (never hardcode tokens or real subscription URLs into repository files):
 
-- `SUBSINKER_URL`: Base URL of the deployed Subsinker service (for example, `https://sub.example.com`).
-- `SUBSINKER_API_TOKEN`: Scoped programmatic token matching `API_TOKEN` configured in Subsinker's Worker secrets or `.dev.vars`.
+- `SUBSINKER_URL`: Base URL of the deployed SubSinker service (for example, `https://sub.example.com`).
+- `SUBSINKER_API_TOKEN`: Scoped programmatic token matching `API_TOKEN` configured in SubSinker's Worker secrets or `.dev.vars`.
 
 > **Security Scope**: `SUBSINKER_API_TOKEN` authenticates via `Authorization: Bearer $SUBSINKER_API_TOKEN` (or `X-API-Key: $SUBSINKER_API_TOKEN`) without requiring browser SVG CAPTCHAs or SHA-256 PoW, and is strictly scoped to subscription inspection, conversion, base config storage, and shortlink APIs (it cannot modify administrator passwords or WebAuthn Passkeys).
 

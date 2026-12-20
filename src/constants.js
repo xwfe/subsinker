@@ -1,5 +1,5 @@
 // Application constants
-export const APP_NAME = 'Subsinker';
+export const APP_NAME = 'SubSinker';
 export const APP_VERSION = '1.0.0';
 export const GITHUB_REPO = ['https:', '', 'github.com', 'xwfe', 'subsinker'].join('/');
 export const GITHUB_API_RELEASES = ['https:', '', 'api.github.com', 'repos', 'xwfe', 'subsinker', 'releases', 'latest'].join('/');
