@@ -429,4 +429,39 @@ describe('Private deployment & multi-layer anti-attack verification', () => {
             globalThis.fetch = origFetch;
         }
     });
+
+    it('emits syntactically valid inline <script> blocks across LoginPage (401) and authenticated workspaces (200) and uses POST form fallback', async () => {
+        const app = createPrivateApp();
+
+        const loginRes = await app.request(`${origin}/`);
+        expect(loginRes.status).toBe(401);
+        const loginHtml = await loginRes.text();
+        expect(loginHtml).toContain('method="post" action="/auth/login"');
+
+        const authRes = await app.request(`${origin}/`, { headers: { Authorization: authorization } });
+        expect(authRes.status).toBe(200);
+        const workspaceHtml = await authRes.text();
+
+        const extractInlineScripts = (html) => {
+            const scripts = [];
+            const re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
+            let m;
+            while ((m = re.exec(html)) !== null) {
+                if (m[1] && m[1].trim()) scripts.push(m[1]);
+            }
+            return scripts;
+        };
+
+        const loginScripts = extractInlineScripts(loginHtml);
+        expect(loginScripts.length).toBeGreaterThanOrEqual(2);
+        for (const code of loginScripts) {
+            expect(() => new Function(code)).not.toThrow();
+        }
+
+        const wsScripts = extractInlineScripts(workspaceHtml);
+        expect(wsScripts.length).toBeGreaterThanOrEqual(2);
+        for (const code of wsScripts) {
+            expect(() => new Function(code)).not.toThrow();
+        }
+    });
 });

@@ -305,7 +305,7 @@ export const Layout = (props) => {
           }
 
           function pkB64UrlToBuf(b64) {
-            const s = String(b64 || '').replace(/-/g, '+').replace(/_/g, '/');
+            const s = String(b64 || '').split('-').join('+').split('_').join('/');
             const pad = s.length % 4 ? '='.repeat(4 - (s.length % 4)) : '';
             const bin = atob(s + pad);
             const u8 = new Uint8Array(bin.length);
@@ -318,7 +318,7 @@ export const Layout = (props) => {
             const u8 = new Uint8Array(buf);
             let bin = '';
             for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
-            return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            return btoa(bin).split('+').join('-').split('/').join('_').split('=').join('');
           }
 
           function appData(initialWs) {

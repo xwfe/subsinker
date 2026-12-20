@@ -103,6 +103,22 @@ export const LoginPage = ({
 
     const inlineScript = `
       (function () {
+        function getCleanRedirectTarget() {
+          try {
+            var sp = new URLSearchParams(window.location.search || '');
+            if (sp.has('password') || sp.has('captchaAnswer') || sp.has('website')) {
+              var lang = sp.get('lang');
+              var clean = window.location.pathname + (lang ? ('?lang=' + encodeURIComponent(lang)) : '');
+              if (window.history && typeof window.history.replaceState === 'function') {
+                window.history.replaceState(null, '', clean);
+              }
+              return clean;
+            }
+          } catch (_) {}
+          return window.location.pathname + window.location.search;
+        }
+        getCleanRedirectTarget();
+
         var themeBtn = document.getElementById('subsinker-theme-toggle');
         if (themeBtn) {
           themeBtn.addEventListener('click', function () {
@@ -299,7 +315,7 @@ export const LoginPage = ({
         }
 
         function b64UrlToBuf(b64) {
-          var s = String(b64 || '').replace(/-/g, '+').replace(/_/g, '/');
+          var s = String(b64 || '').split('-').join('+').split('_').join('/');
           var pad = s.length % 4 ? '='.repeat(4 - (s.length % 4)) : '';
           var bin = atob(s + pad);
           var u8 = new Uint8Array(bin.length);
@@ -311,7 +327,7 @@ export const LoginPage = ({
           var u8 = new Uint8Array(buf);
           var bin = '';
           for (var i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
-          return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+          return btoa(bin).split('+').join('-').split('/').join('_').split('=').join('');
         }
 
         if (passkeyBtn) {
@@ -376,7 +392,7 @@ export const LoginPage = ({
                 })
               });
               if (verifyRes.ok) {
-                window.location.replace(window.location.pathname + window.location.search);
+                window.location.replace(getCleanRedirectTarget());
                 return;
               }
               var verifyErr = null;
@@ -453,7 +469,7 @@ export const LoginPage = ({
               })
             });
             if (res.ok) {
-              window.location.replace(window.location.pathname + window.location.search);
+              window.location.replace(getCleanRedirectTarget());
               return;
             }
             var data = null;
@@ -546,7 +562,7 @@ export const LoginPage = ({
                             </div>
                         ) : null}
 
-                        <form id="subsinker-login-form" class="ss-form" novalidate>
+                        <form id="subsinker-login-form" method="post" action="/auth/login" class="ss-form" novalidate>
                             <div class="hidden" aria-hidden="true">
                                 <input id="subsinker-website-hp" name="website" type="text" tabindex="-1" autocomplete="off" />
                             </div>
