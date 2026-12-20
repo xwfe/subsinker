@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import yaml from 'js-yaml';
+
+// Node.js v22.15+/v24+ built-in fetch (undici) ignores HTTP_PROXY / HTTPS_PROXY unless
+// NODE_USE_ENV_PROXY=1 (or --use-env-proxy) is enabled before undici initializes.
+const hasEnvProxy = Boolean(
+    process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy
+);
+if (hasEnvProxy && !process.env.NODE_USE_ENV_PROXY && !process.execArgv.includes('--use-env-proxy') && !process.env.__SUBSINKER_SMOKE_REEXEC) {
+    const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
+        stdio: 'inherit',
+        env: { ...process.env, NODE_USE_ENV_PROXY: '1', __SUBSINKER_SMOKE_REEXEC: '1' }
+    });
+    process.exit(child.status ?? 1);
+}
 
 const base = new URL(process.argv[2]).origin;
 if (!base.startsWith('https://')) throw new Error('HTTPS is required.');
@@ -22,9 +36,27 @@ const headers = password
         'content-type': 'application/json',
         origin: base
     };
-const request = (path, options = {}) => fetch(`${base}${path}`, {
-    redirect: 'error', signal: AbortSignal.timeout(60000), ...options
-});
+const request = async (path, options = {}) => {
+    let lastErr;
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            return await fetch(`${base}${path}`, {
+                redirect: 'error',
+                signal: AbortSignal.timeout(60000),
+                ...options
+            });
+        } catch (err) {
+            lastErr = err;
+            const code = err?.cause?.code || err?.code || '';
+            if (attempt < 2 && (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET' || code === 'ETIMEDOUT')) {
+                await new Promise(r => setTimeout(r, 400 * (attempt + 1)));
+                continue;
+            }
+            throw err;
+        }
+    }
+    throw lastErr;
+};
 const keys = [];
 const checks = [];
 const record = '.wrangler/verification/profile-smoke.json';
