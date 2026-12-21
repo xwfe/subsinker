@@ -94,8 +94,8 @@ export const NodePreviewPanel = ({ isEn }) => (
                 <button
                   type="button"
                   x-show="previewData?.nodes?.length > 0"
-                  x-on:click="previewClashConfigOpen = !previewClashConfigOpen"
-                  x-bind:class="previewClashConfigOpen
+                  x-on:click="togglePreviewClashConfigPanel()"
+                  x-bind:class="(previewClashConfigOpen && !previewPanelCollapsed)
                     ? 'bg-primary-600 text-white border-primary-600'
                     : 'bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100'"
                   class="px-3 py-1 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5"
@@ -103,129 +103,123 @@ export const NodePreviewPanel = ({ isEn }) => (
                 >
                   <span
                     class="w-1.5 h-1.5 rounded-full"
-                    x-bind:class="localClashConnected ? (previewClashConfigOpen ? 'bg-white' : 'bg-emerald-500') : (previewClashConfigOpen ? 'bg-primary-200' : 'bg-slate-400')"
+                    x-bind:class="localClashConnected ? ((previewClashConfigOpen && !previewPanelCollapsed) ? 'bg-white' : 'bg-emerald-500') : ((previewClashConfigOpen && !previewPanelCollapsed) ? 'bg-primary-200' : 'bg-slate-400')"
                   ></span>
                   <i class="fas text-[10px]" x-bind:class="localClashProbing ? 'fa-spinner fa-spin' : 'fa-heart-pulse'"></i>
                   <span x-text="localClashProbing ? '本机测活中…' : '本机 Clash 测活'"></span>
                 </button>
 
-                {/* Expand / Collapse Merged Node List Button */}
-                <button
-                  id="toggle-preview-nodes-btn"
-                  type="button"
-                  x-show="(previewData?.nodes?.length || 0) > 0"
-                  x-on:click="togglePreviewNodesTable()"
-                  class="px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors flex items-center gap-1.5"
-                  x-bind:class="showPreviewNodesTable
-                    ? 'bg-slate-800 text-white border-slate-800 dark:bg-slate-200 dark:text-slate-900 dark:border-slate-200'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'"
-                >
-                  <span x-text="showPreviewNodesTable ? '收起节点清单' : ('节点清单 (' + (previewData?.nodes?.length || 0) + ')')"></span>
-                  <i class="fas fa-chevron-down text-[10px] transition-transform duration-150" x-bind:class="showPreviewNodesTable ? 'rotate-180' : ''"></i>
-                </button>
-
-                {/* Explicit Collapse Button — Panel Stays Visible Until User Clicks This */}
+                {/* Non-Destructive Collapse / Expand Toggle — Preserves previewData & Caches */}
                 <button
                   id="collapse-preview-btn"
                   type="button"
-                  x-on:click="collapsePreviewPanel()"
-                  class="px-2.5 py-1 rounded-lg text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-1"
-                  title="主动收起节点体检面板"
+                  x-on:click="togglePreviewPanelCollapse()"
+                  x-bind:aria-expanded="String(!previewPanelCollapsed)"
+                  class="px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors flex items-center gap-1.5"
+                  x-bind:class="previewPanelCollapsed
+                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200/80 dark:border-slate-700 hover:bg-slate-200/80 dark:hover:bg-slate-700'
+                    : 'bg-white/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-300 border-slate-200/70 dark:border-slate-800 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'"
+                  x-bind:title="previewPanelCollapsed ? '展开节点体检详情面板' : '收起节点体检详情面板（保留体检缓存）'"
                 >
-                  <i class="fas fa-times text-[10px]"></i>
-                  <span>收起</span>
+                  <span x-text="previewPanelCollapsed ? '展开体检' : '收起体检'"></span>
+                  <i
+                    class="fas fa-chevron-down text-[10px] transition-transform duration-150"
+                    x-bind:class="previewPanelCollapsed ? '' : 'rotate-180'"
+                  ></i>
                 </button>
               </div>
             </div>
 
-            {/* Merged Local Clash Kernel & Live Node Probing Panel inside "本机 Clash 测活" */}
-            <div
-              id="local-clash-probe-panel"
-              x-show="previewClashConfigOpen"
-              class="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-primary-200/70 dark:border-primary-800/60 space-y-2.5"
-            >
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  <i class="fas fa-plug text-emerald-500 text-[11px]"></i>
-                  <span>本机 Clash / Mihomo 内核连接与实测死活</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span
-                    x-show="localClashStatusText"
-                    class="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[280px]"
-                    x-text="localClashStatusText"
-                  ></span>
-                  <span
-                    class="px-2 py-0.5 rounded-full text-[10px] font-semibold"
-                    x-bind:class="localClashConnected ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60' : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500'"
-                    x-text="localClashConnected ? '内核已连接' : '未连接'"
-                  ></span>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                <div class="sm:col-span-5 flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    x-model="localClashApiUrl"
-                    placeholder="http://127.0.0.1:9090"
-                    class="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
-                  />
-                  <button type="button" x-on:click="localClashApiUrl = 'http://127.0.0.1:9090'" class="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] hover:text-primary-600 shrink-0">:9090</button>
-                  <button type="button" x-on:click="localClashApiUrl = 'http://127.0.0.1:9097'" class="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] hover:text-primary-600 shrink-0">:9097</button>
+            <div id="node-preview-panel-body" x-show="!previewPanelCollapsed" class="space-y-4">
+              {/* Merged Local Clash Kernel & Live Node Probing Panel inside "本机 Clash 测活" */}
+              <div
+                id="local-clash-probe-panel"
+                x-show="previewClashConfigOpen"
+                class="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-primary-200/70 dark:border-primary-800/60 space-y-2.5"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    <i class="fas fa-plug text-emerald-500 text-[11px]"></i>
+                    <span>本机 Clash / Mihomo 内核连接与实测死活</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span
+                      x-show="localClashStatusText"
+                      class="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[280px]"
+                      x-text="localClashStatusText"
+                    ></span>
+                    <span
+                      class="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                      x-bind:class="localClashConnected ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60' : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500'"
+                      x-text="localClashConnected ? '内核已连接' : '未连接'"
+                    ></span>
+                  </div>
                 </div>
 
-                <div class="sm:col-span-7 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
-                  <input
-                    type="password"
-                    x-model="localClashSecret"
-                    placeholder={isEn ? 'Secret (optional)' : '密钥 Secret（可选）'}
-                    class="flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
-                  />
-                  <button
-                    type="button"
-                    x-on:click="connectLocalClash()"
-                    x-bind:disabled="localClashConnecting"
-                    class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 whitespace-nowrap"
-                  >
-                    <span x-text="localClashConnecting ? '连接中…' : '测试连接'"></span>
-                  </button>
-                  <button
-                    type="button"
-                    x-on:click="pushConfigToLocalClash()"
-                    x-bind:disabled="localClashPushing || !input.trim()"
-                    class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 whitespace-nowrap"
-                  >
-                    <span x-text="localClashPushing ? '推送中…' : '直推本地内核热加载'"></span>
-                  </button>
-                  <button
-                    type="button"
-                    x-on:click="probeNodesViaLocalClash()"
-                    x-bind:disabled="localClashProbing || !input.trim()"
-                    class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-50 whitespace-nowrap flex items-center gap-1"
-                  >
-                    <i class="fas text-[10px]" x-bind:class="localClashProbing ? 'fa-spinner fa-spin' : 'fa-play'"></i>
-                    <span x-text="localClashProbing ? '测活中…' : '开始测活'"></span>
-                  </button>
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                  <div class="sm:col-span-5 flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      x-model="localClashApiUrl"
+                      placeholder="http://127.0.0.1:9090"
+                      class="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                    />
+                    <button type="button" x-on:click="localClashApiUrl = 'http://127.0.0.1:9090'" class="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] hover:text-primary-600 shrink-0">:9090</button>
+                    <button type="button" x-on:click="localClashApiUrl = 'http://127.0.0.1:9097'" class="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] hover:text-primary-600 shrink-0">:9097</button>
+                  </div>
+
+                  <div class="sm:col-span-7 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+                    <input
+                      type="password"
+                      x-model="localClashSecret"
+                      placeholder={isEn ? 'Secret (optional)' : '密钥 Secret（可选）'}
+                      class="flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                    />
+                    <button
+                      type="button"
+                      x-on:click="connectLocalClash()"
+                      x-bind:disabled="localClashConnecting"
+                      class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 whitespace-nowrap"
+                    >
+                      <span x-text="localClashConnecting ? '连接中…' : '测试连接'"></span>
+                    </button>
+                    <button
+                      type="button"
+                      x-on:click="pushConfigToLocalClash()"
+                      x-bind:disabled="localClashPushing || !input.trim()"
+                      class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <span x-text="localClashPushing ? '推送中…' : '直推本地内核热加载'"></span>
+                    </button>
+                    <button
+                      type="button"
+                      x-on:click="probeNodesViaLocalClash()"
+                      x-bind:disabled="localClashProbing || !input.trim()"
+                      class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-50 whitespace-nowrap flex items-center gap-1"
+                    >
+                      <i class="fas text-[10px]" x-bind:class="localClashProbing ? 'fa-spinner fa-spin' : 'fa-play'"></i>
+                      <span x-text="localClashProbing ? '测活中…' : '开始测活'"></span>
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">
-                提示：若本地内核尚未加载当前节点池，可先点击「直推本地内核热加载」（或在订阅链接中导入 Clash），再点击「开始测活」逐节点并发探测真实握手延迟。
-              </p>
-            </div>
-
-            {/* Compatibility & Source Warnings */}
-            <div x-show="(previewData?.warnings?.length || 0) > 0" class="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200/70 dark:border-amber-800/50 space-y-1">
-              <template x-for="(warn, wIdx) in (previewData?.warnings || [])" x-bind:key="wIdx">
-                <p class="text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
-                  <i class="fas fa-triangle-exclamation text-[11px] mt-0.5 text-amber-500"></i>
-                  <span x-text="warn"></span>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                  提示：若本地内核尚未加载当前节点池，可先点击「直推本地内核热加载」（或在订阅链接中导入 Clash），再点击「开始测活」逐节点并发探测真实握手延迟。
                 </p>
-              </template>
-            </div>
+              </div>
 
-            <GlobalNodesTablePanel />
-            <SourceDiagnosticsList />
+              {/* Compatibility & Source Warnings */}
+              <div x-show="(previewData?.warnings?.length || 0) > 0" class="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200/70 dark:border-amber-800/50 space-y-1">
+                <template x-for="(warn, wIdx) in (previewData?.warnings || [])" x-bind:key="wIdx">
+                  <p class="text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                    <i class="fas fa-triangle-exclamation text-[11px] mt-0.5 text-amber-500"></i>
+                    <span x-text="warn"></span>
+                  </p>
+                </template>
+              </div>
+
+              <GlobalNodesTablePanel />
+              <SourceDiagnosticsList />
+            </div>
           </div>
 );

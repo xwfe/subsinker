@@ -2118,6 +2118,7 @@ export const formLogicFn = (t) => {
             previewData: null,
             _cachedPreviewBase: null,
             previewStale: false,
+            previewPanelCollapsed: false,
             showPreviewNodesTable: false,
             nodeSearchQuery: '',
             selectedSourceFilter: 0,
@@ -2939,6 +2940,7 @@ export const formLogicFn = (t) => {
                     this.previewData = freshData;
                     this._cachedPreviewBase = buildPreviewCacheBaseLocal(freshData);
                     this.previewStale = false;
+                    this.previewPanelCollapsed = false;
                     this.nodeSourceCache = {};
                     this.outputTab = 'preview';
                     if (!preserveTableState) {
@@ -3033,6 +3035,7 @@ export const formLogicFn = (t) => {
                     this.previewData = freshData;
                     this._cachedPreviewBase = buildPreviewCacheBaseLocal(freshData);
                     this.previewStale = false;
+                    this.previewPanelCollapsed = false;
                     this.nodeSourceCache = {};
                     this.outputTab = 'preview';
                     this.nodeSearchQuery = '';
@@ -3090,10 +3093,31 @@ export const formLogicFn = (t) => {
                 this.showPreviewNodesTable = !this.showPreviewNodesTable;
             },
 
+            getNodesTableToggleLabel() {
+                const total = this.previewData?.nodes?.length || 0;
+                const matched = this.getFilteredPreviewNodes().length;
+                const action = this.showPreviewNodesTable ? '收起清单' : '展开清单';
+                return `${action} (${matched}/${total})`;
+            },
+
+            togglePreviewPanelCollapse() {
+                this.previewPanelCollapsed = !this.previewPanelCollapsed;
+            },
+
+            togglePreviewClashConfigPanel() {
+                if (this.previewPanelCollapsed) {
+                    this.previewPanelCollapsed = false;
+                    this.previewClashConfigOpen = true;
+                } else {
+                    this.previewClashConfigOpen = !this.previewClashConfigOpen;
+                }
+            },
+
             collapsePreviewPanel() {
                 this.previewData = null;
                 this._cachedPreviewBase = null;
                 this.previewStale = false;
+                this.previewPanelCollapsed = false;
                 this.showPreviewNodesTable = false;
                 this.nodeSearchQuery = '';
                 this.selectedSourceFilter = 0;
@@ -3523,6 +3547,7 @@ export const formLogicFn = (t) => {
                 const idx = Number(sourceIdx) || 0;
                 if (!idx) return;
                 const target = (this.previewData?.sources || []).find(s => s.index === idx);
+                this.previewPanelCollapsed = false;
                 this.inspectedSourceIndex = idx;
                 if (target) {
                     this.loadSourcePolicyDraft(target);
@@ -4304,6 +4329,7 @@ export const formLogicFn = (t) => {
                 const nodes = this.previewData?.nodes || [];
                 if (!nodes.length) return;
                 this.localClashProbing = true;
+                this.previewPanelCollapsed = false;
                 this.showPreviewNodesTable = true;
                 const base = this.getNormalizedClashApiBase();
                 const headers = this.getLocalClashHeaders();
@@ -4865,6 +4891,7 @@ export const formLogicFn = (t) => {
                 this.previewData = null;
                 this._cachedPreviewBase = null;
                 this.previewStale = false;
+                this.previewPanelCollapsed = false;
                 this.showPreviewNodesTable = false;
                 this.nodeSearchQuery = '';
                 this.selectedSourceFilter = 0;
@@ -5545,6 +5572,7 @@ export const formLogicFn = (t) => {
             switchOutputTab(tab) {
                 if (tab === 'preview') {
                     this.outputTab = 'preview';
+                    this.previewPanelCollapsed = false;
                     if (!this.previewData && (this.input || '').trim() && !this.previewLoading) {
                         return this.previewNodes();
                     }

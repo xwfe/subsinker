@@ -46,10 +46,14 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
         const inputEditorIdx = html.indexOf('id="input"');
         const modeSelectIdx = html.indexOf('id="clash-mode"');
         const previewPanelIdx = html.indexOf('id="node-preview-panel"');
+        const collapsePreviewBtnIdx = html.indexOf('id="collapse-preview-btn"');
+        const previewPanelBodyIdx = html.indexOf('id="node-preview-panel-body"');
         const mergedClashProbeIdx = html.indexOf('id="local-clash-probe-panel"');
-        const toggleNodesListBtnIdx = html.indexOf('id="toggle-preview-nodes-btn"');
         const nodesTableWrapIdx = html.indexOf('id="preview-nodes-table-wrap"');
         const nodeSearchInputIdx = html.indexOf('id="preview-node-search-input"');
+        const nodeSourceSelectIdx = html.indexOf('id="preview-node-source-select"');
+        const toggleNodesListBtnIdx = html.indexOf('id="toggle-preview-nodes-btn"');
+        const nodesTableBodyIdx = html.indexOf('id="preview-nodes-table-body"');
         const sourceDiagnosticsIdx = html.indexOf('id="source-diagnostics-section"');
         const optionalCardIdx = html.indexOf('id="optional-settings-card"');
         const bottomSubmitBarIdx = html.indexOf('id="bottom-submit-bar"');
@@ -63,12 +67,19 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
         expect(primaryCardIdx).toBeLessThan(inputEditorIdx);
         expect(inputEditorIdx).toBeLessThan(modeSelectIdx);
         expect(modeSelectIdx).toBeLessThan(previewPanelIdx);
-        expect(previewPanelIdx).toBeLessThan(toggleNodesListBtnIdx);
-        expect(toggleNodesListBtnIdx).toBeLessThan(mergedClashProbeIdx);
+        expect(previewPanelIdx).toBeLessThan(collapsePreviewBtnIdx);
+        expect(collapsePreviewBtnIdx).toBeLessThan(previewPanelBodyIdx);
+        expect(previewPanelBodyIdx).toBeLessThan(mergedClashProbeIdx);
         expect(mergedClashProbeIdx).toBeLessThan(nodesTableWrapIdx);
         expect(nodesTableWrapIdx).toBeLessThan(nodeSearchInputIdx);
+        // Node list toggle button sits right after the source dropdown, replacing the static match-count text
+        expect(nodeSearchInputIdx).toBeLessThan(nodeSourceSelectIdx);
+        expect(nodeSourceSelectIdx).toBeLessThan(toggleNodesListBtnIdx);
+        expect(toggleNodesListBtnIdx).toBeLessThan(nodesTableBodyIdx);
+        expect(html).not.toContain("'匹配 ' + getFilteredPreviewNodes().length");
+        expect(html).toContain('togglePreviewPanelCollapse()');
         // Top-mounted node list & instant search MUST sit ABOVE per-source diagnostics so users never scroll to the bottom
-        expect(nodeSearchInputIdx).toBeLessThan(sourceDiagnosticsIdx);
+        expect(nodesTableBodyIdx).toBeLessThan(sourceDiagnosticsIdx);
         expect(sourceDiagnosticsIdx).toBeLessThan(optionalCardIdx);
         expect(optionalCardIdx).toBeLessThan(bottomSubmitBarIdx);
         expect(bottomSubmitBarIdx).toBeLessThan(bottomResetIdx);
@@ -195,18 +206,23 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
             { label: 'VLESS', count: 1 },
             { label: 'Hysteria2', count: 1 }
         ]);
-        // Node list opens immediately at the top after health check and supports one-click protocol/region chip filtering
+        // Node list opens immediately at the top after health check and combines expand/collapse + live match count
+        expect(data.previewPanelCollapsed).toBe(false);
         expect(data.showPreviewNodesTable).toBe(true);
         expect(data.getFilteredPreviewNodes()).toHaveLength(2);
+        expect(data.getNodesTableToggleLabel()).toBe('收起清单 (2/2)');
         data.toggleQuickNodeSearch('VLESS');
         expect(data.isQuickNodeSearchActive('VLESS')).toBe(true);
         expect(data.getFilteredPreviewNodes().map((n) => n.protocol)).toEqual(['VLESS']);
-        data.clearNodeListFilters();
-        expect(data.getFilteredPreviewNodes()).toHaveLength(2);
+        expect(data.getNodesTableToggleLabel()).toBe('收起清单 (1/2)');
         data.togglePreviewNodesTable();
         expect(data.showPreviewNodesTable).toBe(false);
+        expect(data.getNodesTableToggleLabel()).toBe('展开清单 (1/2)');
         data.togglePreviewNodesTable();
         expect(data.showPreviewNodesTable).toBe(true);
+        data.clearNodeListFilters();
+        expect(data.getFilteredPreviewNodes()).toHaveLength(2);
+        expect(data.getNodesTableToggleLabel()).toBe('收起清单 (2/2)');
 
         // 2. Per-source row click expands and collapses node breakdown + raw source code
         const src2 = data.previewData.sources[1];
@@ -242,9 +258,24 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
         expect(data.previewData).not.toBeNull();
         expect(data.generatedLinks).not.toBeNull();
 
-        // 5. Panels close ONLY when user explicitly calls collapsePreviewPanel() / collapseSubscriptionResults() (or clearAll)
+        // 5. Health-check panel header collapse button non-destructively collapses/expands without discarding previewData
+        data.togglePreviewPanelCollapse();
+        expect(data.previewPanelCollapsed).toBe(true);
+        expect(data.previewData).not.toBeNull();
+        expect(data.previewData.nodeCount).toBe(2);
+        data.togglePreviewClashConfigPanel();
+        expect(data.previewPanelCollapsed).toBe(false);
+        expect(data.previewClashConfigOpen).toBe(true);
+        data.togglePreviewPanelCollapse();
+        expect(data.previewPanelCollapsed).toBe(true);
+        await data.runNodeHealthCheck();
+        expect(data.previewPanelCollapsed).toBe(false);
+        expect(data.previewData).not.toBeNull();
+
+        // Full clear helper still resets previewData cleanly
         data.collapsePreviewPanel();
         expect(data.previewData).toBeNull();
+        expect(data.previewPanelCollapsed).toBe(false);
         expect(data.showPreviewNodesTable).toBe(false);
         expect(data.generatedLinks).not.toBeNull();
 

@@ -37,65 +37,80 @@ export const GlobalNodesTablePanel = () => (
       </template>
     </div>
 
-    {/* Top-Mounted Merged Node List & Instant Search Bar (Zero bottom-scrolling needed) */}
+    {/* Top-Mounted Merged Node List & Instant Search Bar (Toolbar stays visible when table is collapsed) */}
     <div
       id="preview-nodes-table-wrap"
-      x-show="showPreviewNodesTable && (previewData?.nodes?.length || 0) > 0"
+      x-show="(previewData?.nodes?.length || 0) > 0"
       class="border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden bg-white/70 dark:bg-[#0c111d]/70"
     >
-      <div class="px-3 py-2 bg-slate-50/90 dark:bg-slate-900/75 border-b border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
-          <span class="text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0 flex items-center gap-1.5">
-            <i class="fas fa-list-ul text-[11px] text-primary-500"></i>
-            <span>节点清单</span>
-          </span>
-          <div class="relative flex-1 min-w-[180px]">
-            <i class="fas fa-search text-[11px] text-slate-400 absolute left-2.5 top-2"></i>
-            <input
-              id="preview-node-search-input"
-              type="text"
-              x-model="nodeSearchQuery"
-              placeholder="在节点清单中按节点名、协议、地区即时检索…"
-              class="w-full pl-7 pr-7 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
-            />
-            <button
-              type="button"
-              x-show="Boolean(nodeSearchQuery)"
-              x-on:click="nodeSearchQuery = ''"
-              class="absolute right-2 top-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              title="清空搜索词"
-            >
-              <i class="fas fa-times text-[10px]"></i>
-            </button>
-          </div>
-          <select
-            x-show="(previewData?.sources?.length || 0) > 1"
-            {...{ 'x-model.number': 'selectedSourceFilter' }}
-            aria-label="按输入源筛选节点"
-            class="px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:border-primary-500 max-w-[180px]"
-          >
-            <option value="0">全部来源</option>
-            <template x-for="sOpt in (previewData?.sources || [])" x-bind:key="sOpt.index">
-              <option x-bind:value="sOpt.index" x-text="'#' + sOpt.index + ' · ' + (sOpt.label || sOpt.kindLabel || '输入源') + ' (' + (sOpt.nodeCount || 0) + ')'"></option>
-            </template>
-          </select>
-        </div>
-
-        <div class="flex items-center gap-2 shrink-0">
+      <div
+        class="px-3 py-2 bg-slate-50/90 dark:bg-slate-900/75 flex flex-wrap items-center gap-2"
+        x-bind:class="showPreviewNodesTable ? 'border-b border-slate-200/70 dark:border-slate-800' : ''"
+      >
+        <span class="text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0 flex items-center gap-1.5">
+          <i class="fas fa-list-ul text-[11px] text-primary-500"></i>
+          <span>节点清单</span>
+        </span>
+        <div class="relative flex-1 min-w-[180px]">
+          <i class="fas fa-search text-[11px] text-slate-400 absolute left-2.5 top-2"></i>
+          <input
+            id="preview-node-search-input"
+            type="text"
+            x-model="nodeSearchQuery"
+            x-on:input="if (!showPreviewNodesTable) showPreviewNodesTable = true"
+            placeholder="在节点清单中按节点名、协议、地区即时检索…"
+            class="w-full pl-7 pr-7 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+          />
           <button
             type="button"
-            x-show="Boolean(nodeSearchQuery) || Number(selectedSourceFilter) > 0"
-            x-on:click="clearNodeListFilters()"
-            class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+            x-show="Boolean(nodeSearchQuery)"
+            x-on:click="nodeSearchQuery = ''"
+            class="absolute right-2 top-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+            title="清空搜索词"
           >
-            清除筛选
+            <i class="fas fa-times text-[10px]"></i>
           </button>
-          <span
-            class="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums"
-            x-text="'匹配 ' + getFilteredPreviewNodes().length + ' / ' + (previewData?.nodes?.length || 0) + ' 项'"
-          ></span>
         </div>
+        <select
+          id="preview-node-source-select"
+          x-show="(previewData?.sources?.length || 0) > 1"
+          {...{ 'x-model.number': 'selectedSourceFilter' }}
+          x-on:change="if (!showPreviewNodesTable) showPreviewNodesTable = true"
+          aria-label="按输入源筛选节点"
+          class="px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:border-primary-500 max-w-[180px] shrink-0"
+        >
+          <option value="0">全部来源</option>
+          <template x-for="sOpt in (previewData?.sources || [])" x-bind:key="sOpt.index">
+            <option x-bind:value="sOpt.index" x-text="'#' + sOpt.index + ' · ' + (sOpt.label || sOpt.kindLabel || '输入源') + ' (' + (sOpt.nodeCount || 0) + ')'"></option>
+          </template>
+        </select>
+        <button
+          type="button"
+          x-show="Boolean(nodeSearchQuery) || Number(selectedSourceFilter) > 0"
+          x-on:click="clearNodeListFilters()"
+          class="px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 transition-colors shrink-0"
+        >
+          清除筛选
+        </button>
+        <button
+          id="toggle-preview-nodes-btn"
+          type="button"
+          x-on:click="togglePreviewNodesTable()"
+          x-bind:aria-expanded="String(Boolean(showPreviewNodesTable))"
+          class="px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors inline-flex items-center gap-1.5 shrink-0"
+          x-bind:class="showPreviewNodesTable
+            ? 'bg-slate-800 text-white border-slate-800 dark:bg-slate-200 dark:text-slate-900 dark:border-slate-200'
+            : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'"
+          x-bind:title="showPreviewNodesTable ? '收起节点清单列表' : '展开节点清单列表'"
+        >
+          <span class="font-mono tabular-nums" x-text="getNodesTableToggleLabel()"></span>
+          <i
+            class="fas fa-chevron-down text-[10px] transition-transform duration-150"
+            x-bind:class="showPreviewNodesTable ? 'rotate-180' : ''"
+          ></i>
+        </button>
       </div>
+      <div id="preview-nodes-table-body" x-show="showPreviewNodesTable">
       <div class="max-h-72 overflow-y-auto thin-scroll">
                 <table class="w-full text-left border-collapse text-xs">
                   <thead class="bg-slate-50 dark:bg-slate-900/90 text-slate-500 dark:text-slate-400 sticky top-0">
@@ -244,6 +259,7 @@ export const GlobalNodesTablePanel = () => (
                 showExpr="inspectedIpContext === 'global' && Boolean(inspectedIpKey)"
                 containerClass="border-t border-cyan-200/80 dark:border-cyan-800/70 p-3 bg-slate-50/70 dark:bg-[#080d17]"
               />
+      </div>
     </div>
   </div>
 );
