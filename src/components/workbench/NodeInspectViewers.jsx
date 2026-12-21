@@ -19,7 +19,7 @@ export const NodeSourceViewer = ({ showExpr, containerClass }) => (
           ></span>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             x-show="inspectedNodeDetail && inspectedNodeDetail.startLine"

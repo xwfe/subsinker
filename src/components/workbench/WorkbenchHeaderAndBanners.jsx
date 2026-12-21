@@ -13,7 +13,7 @@ export const WorkbenchHeaderAndBanners = ({ t, isEn, resolvedAppName, resolvedSu
         x-transition:leave="transition ease-in duration-150"
         x-transition:leave-start="opacity-100 translate-y-0 scale-100"
         x-transition:leave-end="opacity-0 -translate-y-2 scale-95"
-        class="fixed top-16 right-4 sm:right-6 z-50 max-w-sm"
+        class="fixed top-15 sm:top-16 inset-x-3 sm:left-auto sm:right-6 z-50 sm:max-w-sm"
       >
         <div
           class="px-3.5 py-2.5 rounded-xl shadow-lg border backdrop-blur-md text-xs font-medium flex items-center gap-2.5"
@@ -70,11 +70,11 @@ export const WorkbenchHeaderAndBanners = ({ t, isEn, resolvedAppName, resolvedSu
         </div>
 
         {/* Workbench Header Utility: Node Health Check + Quick Offline Converter Jump */}
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
           <button
             type="button"
             x-on:click="(previewData?.nodeCount && !previewData?.isScopedPreview) ? importFromAggregatorToConverter() : switchWorkspace('converter')"
-            class="px-3 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#111726] text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 hover:border-primary-300 dark:hover:border-primary-700 text-xs font-medium transition-colors hidden sm:flex items-center gap-1.5 shadow-2xs"
+            class="px-3 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#111726] text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 hover:border-primary-300 dark:hover:border-primary-700 text-xs font-medium transition-colors flex items-center justify-center gap-1.5 shadow-2xs shrink-0"
             title="切换至 100% 纯浏览器离线双向格式互转工作台（已有全量体检缓存时自动零请求带入节点）"
           >
             <i class="fas fa-right-left text-[11px] text-primary-500"></i>
@@ -85,7 +85,7 @@ export const WorkbenchHeaderAndBanners = ({ t, isEn, resolvedAppName, resolvedSu
             type="button"
             x-on:click="runNodeHealthCheck()"
             x-bind:disabled="isInputLocked()"
-            class="px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-2 shadow-2xs disabled:opacity-60"
+            class="flex-1 sm:flex-none justify-center px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-2 shadow-2xs disabled:opacity-60"
             x-bind:class="previewData
               ? 'border-emerald-300 dark:border-emerald-700/80 text-emerald-800 dark:text-emerald-300 bg-emerald-50/90 dark:bg-emerald-950/50 hover:bg-emerald-100/80'
               : 'bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 border-slate-200/90 dark:border-slate-700/80 hover:bg-slate-50 dark:hover:bg-slate-800/70'"

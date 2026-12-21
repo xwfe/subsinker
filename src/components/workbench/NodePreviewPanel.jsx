@@ -62,7 +62,7 @@ export const NodePreviewPanel = ({ isEn }) => (
               </div>
 
               {/* Right: All Action Buttons Aligned in a Single Right-Anchored Row */}
-              <div id="preview-header-actions" class="flex items-center justify-end gap-1.5 shrink-0 whitespace-nowrap self-end sm:self-start overflow-x-auto thin-scroll">
+              <div id="preview-header-actions" class="flex items-center justify-end gap-1.5 w-full sm:w-auto max-w-full shrink-0 whitespace-nowrap self-end sm:self-start overflow-x-auto no-scrollbar">
                 <button
                   type="button"
                   x-show="previewData?.isScopedPreview"
@@ -187,13 +187,13 @@ export const NodePreviewPanel = ({ isEn }) => (
                       type="password"
                       x-model="localClashSecret"
                       placeholder={isEn ? 'Secret (optional)' : '密钥 Secret（可选）'}
-                      class="flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                      class="w-full sm:w-auto sm:flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
                     />
                     <button
                       type="button"
                       x-on:click="connectLocalClash()"
                       x-bind:disabled="localClashConnecting"
-                      class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 whitespace-nowrap"
+                      class="flex-1 sm:flex-none justify-center px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 whitespace-nowrap flex items-center"
                     >
                       <span x-text="localClashConnecting ? '连接中…' : '测试连接'"></span>
                     </button>
@@ -201,7 +201,7 @@ export const NodePreviewPanel = ({ isEn }) => (
                       type="button"
                       x-on:click="pushConfigToLocalClash()"
                       x-bind:disabled="localClashPushing || !input.trim()"
-                      class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 whitespace-nowrap"
+                      class="flex-1 sm:flex-none justify-center px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 whitespace-nowrap flex items-center"
                     >
                       <span x-text="localClashPushing ? '推送中…' : '直推本地内核热加载'"></span>
                     </button>
@@ -209,7 +209,7 @@ export const NodePreviewPanel = ({ isEn }) => (
                       type="button"
                       x-on:click="probeNodesViaLocalClash()"
                       x-bind:disabled="localClashProbing || !input.trim()"
-                      class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-50 whitespace-nowrap flex items-center gap-1"
+                      class="w-full sm:w-auto justify-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-50 whitespace-nowrap flex items-center gap-1"
                     >
                       <i class="fas text-[10px]" x-bind:class="localClashProbing ? 'fa-spinner fa-spin' : 'fa-play'"></i>
                       <span x-text="localClashProbing ? '测活中…' : '开始测活'"></span>

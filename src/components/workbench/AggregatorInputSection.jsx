@@ -15,7 +15,7 @@ export const AggregatorInputEditor = ({ t, isEn }) => (
             cmSourceProbe={true}
             lockWhenExpr="isInputLocked()"
             lockLabelExpr="getInputLockMessage()"
-            textareaClass="h-[402px] min-h-[402px]"
+            textareaClass="max-sm:h-[256px] max-sm:min-h-[236px] h-[402px] min-h-[402px]"
             textareaAttrs={{
               'x-on:keydown': "handleEditorKeydown($event, 'input', 'input')"
             }}
@@ -150,14 +150,14 @@ export const AggregatorInputEditor = ({ t, isEn }) => (
                 <option value="custom">自定义（4 端通用与分流定制）</option>
               </select>
 
-              <div class="inline-flex bg-slate-100 dark:bg-slate-800/90 rounded-xl p-1 border border-slate-200/70 dark:border-slate-700/70 shrink-0 self-start">
+              <div class="grid grid-cols-2 sm:inline-flex w-full sm:w-auto bg-slate-100 dark:bg-slate-800/90 rounded-xl p-1 border border-slate-200/70 dark:border-slate-700/70 shrink-0 self-start">
                 <button
                   type="button"
                   x-on:click="clashMode = 'inline'"
                   x-bind:class="clashMode === 'inline'
                     ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs font-semibold'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-medium'"
-                  class="px-3 py-1.5 rounded-lg text-xs transition-all flex items-center gap-1.5"
+                  class="px-3 py-1.5 rounded-lg text-xs transition-all flex items-center justify-center gap-1.5"
                   title="全量展开多源订阅与手工节点，剥离上游 DNS/TUN/冗余组污染，适合本地覆写链"
                 >
                   <span>纯净节点池</span>
@@ -169,7 +169,7 @@ export const AggregatorInputEditor = ({ t, isEn }) => (
                   x-bind:class="clashMode === 'custom'
                     ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs font-semibold'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-medium'"
-                  class="px-3 py-1.5 rounded-lg text-xs transition-all flex items-center gap-1.5"
+                  class="px-3 py-1.5 rounded-lg text-xs transition-all flex items-center justify-center gap-1.5"
                   title="生成 Clash、Sing-Box、Surge 与 Xray 4 端通用订阅，按需套用下方过滤与分流配置"
                 >
                   <span>{isEn ? 'Custom' : '自定义'}</span>
@@ -217,7 +217,7 @@ export const HubPolicySummaryStrip = ({ isEn }) => (
           <button
             type="button"
             x-on:click="switchWorkspace('rules')"
-            class="self-start sm:self-auto px-3 py-1.5 rounded-xl text-xs font-semibold text-primary-600 dark:text-primary-400 bg-primary-50/80 dark:bg-primary-950/50 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100/80 dark:hover:bg-primary-900/50 transition-colors flex items-center gap-1.5 shrink-0"
+            class="w-full sm:w-auto justify-center px-3 py-1.5 rounded-xl text-xs font-semibold text-primary-600 dark:text-primary-400 bg-primary-50/80 dark:bg-primary-950/50 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100/80 dark:hover:bg-primary-900/50 transition-colors flex items-center gap-1.5 shrink-0"
           >
             <span>{isEn ? 'Customize Rules & Base' : '调整规则与底包'}</span>
             <i class="fas fa-arrow-right text-[10px]"></i>

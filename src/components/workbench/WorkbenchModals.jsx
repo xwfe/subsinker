@@ -3,16 +3,16 @@
 
 export const WorkbenchModals = ({ t }) => (
   <>
-      {/* Enhanced Multi-Mode QR Code Modal */}
+      {/* Enhanced Multi-Mode QR Code Modal (Bottom-Sheet on Mobile, Centered Card on sm+) */}
       <div
         x-cloak
         x-show="qrModalOpen"
         {...{ 'x-on:keydown.escape.window': 'qrModalOpen = false' }}
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+        class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-xs"
       >
         <div
           {...{ 'x-on:click.outside': 'qrModalOpen = false' }}
-          class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl max-w-sm w-full p-5 text-center space-y-3.5"
+          class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-2xl shadow-xl sm:max-w-sm w-full max-h-[88dvh] overflow-y-auto p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 text-center space-y-3.5"
         >
           <div class="flex items-center justify-between gap-2">
             <h3
@@ -96,13 +96,13 @@ export const WorkbenchModals = ({ t }) => (
             <button
               type="button"
               x-on:click="navigator.clipboard.writeText(qrModalUrl); notify(qrModalIsSingleNode ? '已复制单节点分享链接' : '已复制二维码链接', 'success')"
-              class="flex-1 py-1.5 px-3 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+              class="flex-1 py-2 sm:py-1.5 px-3 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
               x-text="qrModalIsSingleNode ? '复制节点链接' : '复制链接'"
             ></button>
             <button
               type="button"
               x-on:click="downloadQrSvg()"
-              class="flex-1 py-1.5 px-3 rounded-lg text-xs font-medium bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100 transition-colors"
+              class="flex-1 py-2 sm:py-1.5 px-3 rounded-lg text-xs font-medium bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100 transition-colors"
             >
               下载 SVG
             </button>
@@ -110,36 +110,36 @@ export const WorkbenchModals = ({ t }) => (
         </div>
       </div>
 
-      {/* Operation History Modal (Triggered from Top Navbar "操作历史", Reverse Chronological by Date) */}
+      {/* Operation History Modal (Bottom-Sheet on Mobile, Centered Card on sm+) */}
       <div
         id="operation-history-modal"
         x-cloak
         x-show="snapshotDrawerOpen"
         {...{ 'x-on:keydown.escape.window': 'snapshotDrawerOpen = false' }}
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+        class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-xs"
       >
         <div
           {...{ 'x-on:click.outside': 'snapshotDrawerOpen = false' }}
-          class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden text-left"
+          class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-2xl shadow-xl sm:max-w-2xl w-full max-h-[88dvh] sm:max-h-[85vh] flex flex-col overflow-hidden text-left pb-[env(safe-area-inset-bottom,0px)] sm:pb-0"
         >
-          <div class="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-              <span class="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 border border-amber-200/70 dark:border-amber-800/60 flex items-center justify-center">
+          <div class="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 border border-amber-200/70 dark:border-amber-800/60 flex items-center justify-center shrink-0">
                 <i class="fas fa-clock-rotate-left text-xs"></i>
               </span>
-              <div>
+              <div class="min-w-0">
                 <h3 class="text-sm font-semibold text-slate-900 dark:text-white">操作历史（按时间倒序）</h3>
-                <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
                   仅生成最终订阅链接才同步后端 KV（Gzip 压缩，相同订阅链接自动去重不重复占用空间）；节点体检仅保存在本机。
                 </p>
               </div>
             </div>
-            <button type="button" x-on:click="snapshotDrawerOpen = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1">
+            <button type="button" x-on:click="snapshotDrawerOpen = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 shrink-0">
               <i class="fas fa-times text-sm"></i>
             </button>
           </div>
 
-          <div class="px-5 py-2.5 border-b border-slate-200/70 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/40 flex flex-wrap items-center justify-between gap-2">
+          <div class="px-4 sm:px-5 py-2.5 border-b border-slate-200/70 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/40 flex flex-wrap items-center justify-between gap-2">
             <div class="inline-flex bg-slate-200/70 dark:bg-slate-800 rounded-lg p-0.5 text-xs">
               <button
                 type="button"
@@ -191,7 +191,7 @@ export const WorkbenchModals = ({ t }) => (
             </div>
           </div>
 
-          <div class="flex-1 overflow-y-auto thin-scroll p-5 space-y-5">
+          <div class="flex-1 overflow-y-auto thin-scroll p-3.5 sm:p-5 space-y-4 sm:space-y-5">
             <div x-show="getSnapshotDateGroups().length === 0" class="py-12 text-center space-y-2">
               <div class="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
                 <i class="fas fa-clock-rotate-left text-base"></i>
@@ -243,11 +243,11 @@ export const WorkbenchModals = ({ t }) => (
                         </div>
                       </div>
 
-                      <div class="flex items-center gap-1.5 shrink-0">
+                      <div class="flex items-center justify-end gap-1.5 shrink-0 w-full sm:w-auto">
                         <button
                           type="button"
                           x-on:click="previewSnapshotDiff(snap)"
-                          class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:border-primary-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors flex items-center gap-1"
+                          class="flex-1 sm:flex-none justify-center px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:border-primary-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors flex items-center gap-1"
                           title="只读预览当前工作区与该历史记录的差异"
                         >
                           <i class="fas fa-code-compare text-[10px]"></i>
@@ -256,7 +256,7 @@ export const WorkbenchModals = ({ t }) => (
                         <button
                           type="button"
                           x-on:click="requestRestoreSnapshot(snap)"
-                          class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
+                          class="flex-1 sm:flex-none justify-center px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
                           x-bind:class="activeSnapshot?.id === snap.id ? 'bg-amber-600 hover:bg-amber-500 text-white' : 'bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500 text-white'"
                         >
                           <i class="fas fa-rotate-left text-[10px]"></i>
@@ -280,19 +280,19 @@ export const WorkbenchModals = ({ t }) => (
         </div>
       </div>
 
-      {/* Read-Only Diff Comparison Preview Modal (Protects Unsaved Base Config & Workspace Drafts) */}
+      {/* Read-Only Diff Comparison Preview Modal (Bottom-Sheet on Mobile, Centered Card on sm+) */}
       <div
         id="workspace-diff-modal"
         x-cloak
         x-show="diffModalOpen"
         {...{ 'x-on:keydown.escape.window': 'closeDiffModal()' }}
-        class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs"
+        class="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/65 backdrop-blur-xs"
       >
         <div
           {...{ 'x-on:click.outside': 'closeDiffModal()' }}
-          class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[86vh] flex flex-col overflow-hidden text-left"
+          class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-2xl shadow-2xl sm:max-w-3xl w-full max-h-[88dvh] sm:max-h-[86vh] flex flex-col overflow-hidden text-left pb-[env(safe-area-inset-bottom,0px)] sm:pb-0"
         >
-          <div class="px-5 py-3.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
             <div class="flex items-center gap-2.5 min-w-0">
               <span class="w-8 h-8 rounded-xl bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 border border-primary-200/70 dark:border-primary-800/60 flex items-center justify-center shrink-0">
                 <i class="fas fa-code-compare text-xs"></i>
@@ -302,12 +302,12 @@ export const WorkbenchModals = ({ t }) => (
                 <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate" x-text="diffModalSubtitle"></p>
               </div>
             </div>
-            <button type="button" x-on:click="closeDiffModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 shrink-0">
+            <button type="button" x-on:click="closeDiffModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 shrink-0">
               <i class="fas fa-times text-sm"></i>
             </button>
           </div>
 
-          <div class="flex-1 overflow-y-auto thin-scroll p-5 space-y-4 text-xs">
+          <div class="flex-1 overflow-y-auto thin-scroll p-3.5 sm:p-5 space-y-4 text-xs">
             <div
               x-show="!diffInputSection?.hasChanges && !diffBaseConfigSection?.hasChanges && (!diffPolicyChanges || diffPolicyChanges.length === 0)"
               class="py-8 text-center text-slate-500 dark:text-slate-400 space-y-1.5"
@@ -383,11 +383,11 @@ export const WorkbenchModals = ({ t }) => (
             </div>
           </div>
 
-          <div class="px-5 py-3.5 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 flex items-center justify-end gap-2.5">
+          <div class="px-4 sm:px-5 py-3.5 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 flex items-center justify-end gap-2 sm:gap-2.5">
             <button
               type="button"
               x-on:click="closeDiffModal()"
-              class="px-3.5 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+              class="flex-1 sm:flex-none justify-center px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors inline-flex items-center"
             >
               取消（保留当前草稿）
             </button>
@@ -395,7 +395,7 @@ export const WorkbenchModals = ({ t }) => (
               type="button"
               x-show="Boolean(diffModalConfirmLabel)"
               x-on:click="confirmDiffApply()"
-              class="px-4 py-1.5 rounded-xl text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white shadow-xs transition-colors flex items-center gap-1.5"
+              class="flex-1 sm:flex-none justify-center px-4 py-2 sm:py-1.5 rounded-xl text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white shadow-xs transition-colors flex items-center gap-1.5"
             >
               <i class="fas fa-check text-[10px]"></i>
               <span x-text="diffModalConfirmLabel"></span>

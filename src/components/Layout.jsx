@@ -15,7 +15,7 @@ export const Layout = (props) => {
     <html lang="${lang}" x-data="appData('${initialWorkspace}')">
       <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
         <title>${title}</title>
         <meta name="description" content="${description || '订阅链接转换工具'}" />
         <meta name="keywords" content="${keywords}" />
@@ -69,11 +69,24 @@ export const Layout = (props) => {
           }
         </script>
         <style>
+          html {
+            -webkit-text-size-adjust: 100%;
+            overflow-x: clip;
+          }
+
           body {
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
             position: relative;
             min-height: 100vh;
+            min-height: 100dvh;
+            overflow-x: clip;
+            padding-bottom: env(safe-area-inset-bottom, 0px);
             -webkit-font-smoothing: antialiased;
+          }
+
+          button, a, label, summary, [role="button"], [role="tab"] {
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
           }
 
           body::before {
@@ -121,6 +134,13 @@ export const Layout = (props) => {
             background-color: rgba(148, 163, 184, 0.35);
             border-radius: 9999px;
           }
+          .no-scrollbar::-webkit-scrollbar {
+            display: none;
+          }
+          .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+          }
           .subsinker-cm-shell > [data-cm-mount],
           .subsinker-cm-shell .cm-editor {
             height: 100%;
@@ -131,6 +151,28 @@ export const Layout = (props) => {
             max-height: 100%;
             overflow: auto !important;
             overscroll-behavior: contain;
+            -webkit-overflow-scrolling: touch;
+          }
+
+          /* Prevent iOS Safari forced page zoom on input focus while keeping pinch-zoom accessible */
+          @supports (-webkit-touch-callout: none) {
+            @media (max-width: 639px) {
+              input:not([type="checkbox"]):not([type="radio"]),
+              select,
+              textarea,
+              .subsinker-cm-shell .cm-content {
+                font-size: 16px !important;
+              }
+            }
+          }
+
+          @media (pointer: coarse) {
+            .cm-subsinker-probe-btn,
+            .cm-subsinker-qr-btn {
+              height: 24px !important;
+              padding: 2px 9px !important;
+              font-size: 11px !important;
+            }
           }
 
           [x-cloak] { display: none !important; }

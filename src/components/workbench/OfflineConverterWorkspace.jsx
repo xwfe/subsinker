@@ -31,12 +31,12 @@ export const OfflineConverterWorkspace = ({ isEn, initialWorkspace }) => (
             </p>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <div class="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
             <button
               id="converter-import-hub-btn"
               type="button"
               x-on:click="importFromAggregatorToConverter()"
-              class="px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 hover:border-primary-400 dark:hover:border-primary-600 hover:text-primary-600 dark:hover:text-primary-400 text-xs font-semibold transition-colors flex items-center gap-2 shadow-2xs"
+              class="flex-1 sm:flex-none justify-center px-3 sm:px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 hover:border-primary-400 dark:hover:border-primary-600 hover:text-primary-600 dark:hover:text-primary-400 text-xs font-semibold transition-colors flex items-center gap-1.5 sm:gap-2 shadow-2xs"
               title="零网络请求导入「订阅聚合」中的体检节点内存池或当前编辑器内容"
             >
               <i class="fas fa-download text-xs text-primary-500"></i>
@@ -53,7 +53,7 @@ export const OfflineConverterWorkspace = ({ isEn, initialWorkspace }) => (
               type="button"
               x-on:click="sendConverterToAggregator()"
               x-bind:disabled="!converterInput || !converterInput.trim()"
-              class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500 text-white text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs disabled:opacity-45 disabled:pointer-events-none"
+              class="flex-1 sm:flex-none justify-center px-3 sm:px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500 text-white text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs disabled:opacity-45 disabled:pointer-events-none"
               title="将当前转换的节点提取为纯净链接并送回「订阅聚合」生成多端固定短链"
             >
               <i class="fas fa-paper-plane text-[11px]"></i>
@@ -63,16 +63,16 @@ export const OfflineConverterWorkspace = ({ isEn, initialWorkspace }) => (
         </div>
 
         {/* Target Format Selector + Scope Toggle + One-Click Bidirectional Swap Bar */}
-        <div class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 p-3.5 sm:p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] space-y-3">
-          <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-            {/* 9 Target Format Pills */}
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">目标格式：</span>
+        <div class="bg-white/95 dark:bg-[#111726]/95 rounded-2xl border border-slate-200/80 dark:border-slate-800/90 p-3 sm:p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)] space-y-3">
+          <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 sm:gap-3">
+            {/* 9 Target Format Pills (Single-row swipeable ribbon on mobile, wrapped on sm+) */}
+            <div class="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto sm:overflow-visible no-scrollbar pb-0.5 sm:pb-0 -mx-1 px-1 sm:mx-0 sm:px-0">
+              <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1 shrink-0">目标格式：</span>
               <template x-for="fmt in getConverterTargetList()" x-bind:key="fmt.id">
                 <button
                   type="button"
                   x-on:click="setConverterTarget(fmt.id)"
-                  class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all flex items-center gap-1.5"
+                  class="shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all flex items-center gap-1.5"
                   x-bind:class="converterTarget === fmt.id
                     ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary-600 dark:border-primary-500 shadow-2xs font-semibold'
                     : 'bg-slate-50/80 dark:bg-slate-900/60 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:border-primary-300 dark:hover:border-primary-700'"
@@ -225,7 +225,7 @@ export const OfflineConverterWorkspace = ({ isEn, initialWorkspace }) => (
               variant="mono"
               cmMode="mixed"
               preserveLabelSpace={false}
-              textareaClass="h-[440px] sm:h-[480px] !resize-none"
+              textareaClass="max-sm:h-[260px] h-[440px] sm:h-[480px] !resize-none"
               placeholder="在此粘贴任意节点分享链接（VLESS / VMess / Hy2 / Trojan / SS / SSR / TUIC / WG / AnyTLS）、Base64 文本，或完整的 Clash YAML / Sing-Box JSON / Surge / Loon / Quantumult X 配置文件…"
             />
           </div>
@@ -280,7 +280,7 @@ export const OfflineConverterWorkspace = ({ isEn, initialWorkspace }) => (
               cmConfigType="clash"
               cmReadonly={true}
               preserveLabelSpace={false}
-              textareaClass="h-[440px] sm:h-[480px] !resize-none"
+              textareaClass="max-sm:h-[260px] h-[440px] sm:h-[480px] !resize-none"
               placeholder="左侧输入任意节点或配置文件后，此处将即时离线生成目标配置或分享链接（零网络请求）…"
             />
           </div>

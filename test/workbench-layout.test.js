@@ -130,6 +130,25 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
         expect(html).toContain('rows="18"');
         expect(html).toContain('h-[402px] min-h-[402px]');
 
+        // 5. Mobile UX & viewport hardening: safe-area, iOS input auto-zoom guard, coarse touch targets, zero-overflow tables & bottom-sheets
+        expect(html).toContain('viewport-fit=cover');
+        expect(html).toContain('@supports (-webkit-touch-callout: none)');
+        expect(html).toContain('font-size: 16px !important');
+        expect(html).toContain('@media (pointer: coarse)');
+        expect(html).toContain('max-sm:h-[256px] max-sm:min-h-[236px]');
+        expect(html).toContain('flex-nowrap sm:flex-wrap');
+        expect(html).toContain('hidden sm:table-cell');
+        expect(html).toContain('items-end sm:items-center justify-center p-0 sm:p-4');
+        expect(html).toContain('rounded-t-2xl sm:rounded-2xl');
+
+        const loginRes = await app.request(`${origin}/`, {
+            headers: { Accept: 'text/html' }
+        });
+        expect(loginRes.status).toBe(401);
+        const loginHtml = await loginRes.text();
+        expect(loginHtml).toContain('viewport-fit=cover');
+        expect(loginHtml).toContain('min-height: 100dvh');
+
         // Verify formData() defaults clashMode to 'inline' and upsertAdminPasswordInDevVars syncs .dev.vars cleanly
         const fakeWin = { APP_TRANSLATIONS: {}, PREDEFINED_RULE_SETS: {} };
         const mk = new Function('window', '(' + formLogicFn.toString() + ')(); return window.formData();');

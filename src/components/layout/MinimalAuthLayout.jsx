@@ -7,7 +7,7 @@ export const MinimalAuthLayout = ({ title, children, lang = 'zh-CN', description
     <html lang="${lang}">
       <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
         <title>${title}</title>
         <meta name="description" content="${description || '订阅链接转换工具'}" />
         <meta name="keywords" content="${keywords}" />
@@ -27,13 +27,16 @@ export const MinimalAuthLayout = ({ title, children, lang = 'zh-CN', description
             margin: 0;
             font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
             min-height: 100vh;
+            min-height: 100dvh;
+            padding-bottom: env(safe-area-inset-bottom, 0px);
             background: #f8fafc;
             color: #0f172a;
             -webkit-font-smoothing: antialiased;
           }
+          button, a, label, summary { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
           html.dark body { background: #090d16; color: #f1f5f9; }
           .hidden { display: none !important; }
-          .ss-shell { min-height: 100vh; display: flex; flex-direction: column; }
+          .ss-shell { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
           .ss-hdr {
             height: 3.5rem;
             border-bottom: 1px solid rgba(226, 232, 240, 0.85);
@@ -148,6 +151,12 @@ export const MinimalAuthLayout = ({ title, children, lang = 'zh-CN', description
             background: #f1f5f9; color: #334155; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; word-break: break-all;
           }
           html.dark .ss-code { background: rgba(2, 6, 23, 0.85); color: #cbd5e1; }
+          @media (max-width: 639px) {
+            .ss-main { padding: 1.25rem 0.75rem; }
+            .ss-card { padding: 1.25rem; border-radius: 0.9rem; }
+            .ss-input { font-size: 16px; }
+            .ss-cap-btn { width: 138px; }
+          }
         </style>
       </head>
       <body>

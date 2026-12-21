@@ -672,6 +672,8 @@ function buildThemeExtension(isDark) {
             letterSpacing: '0.01em',
             verticalAlign: 'middle',
             userSelect: 'none',
+            touchAction: 'manipulation',
+            WebkitTapHighlightColor: 'transparent',
             cursor: 'pointer',
             whiteSpace: 'nowrap',
             transition: 'all 120ms ease'
@@ -1247,8 +1249,21 @@ class SourceProbeButtonWidget extends WidgetType {
             e.preventDefault();
             e.stopPropagation();
         };
+        const stopTouchFocusSteal = (e) => {
+            e.stopPropagation();
+        };
         probeBtn.addEventListener('mousedown', swallowMouseDown);
         qrBtn.addEventListener('mousedown', swallowMouseDown);
+        probeBtn.addEventListener('touchstart', stopTouchFocusSteal, { passive: true });
+        qrBtn.addEventListener('touchstart', stopTouchFocusSteal, { passive: true });
+        probeBtn.addEventListener('pointerdown', (e) => {
+            if (e.pointerType !== 'touch') e.preventDefault();
+            e.stopPropagation();
+        });
+        qrBtn.addEventListener('pointerdown', (e) => {
+            if (e.pointerType !== 'touch') e.preventDefault();
+            e.stopPropagation();
+        });
 
         probeBtn.addEventListener('click', (e) => {
             e.preventDefault();

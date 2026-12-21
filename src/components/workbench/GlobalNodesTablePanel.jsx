@@ -4,14 +4,17 @@ import { NodeSourceViewer, NodeIpProbeViewer } from './NodeInspectViewers.jsx';
 
 export const GlobalNodesTablePanel = () => (
   <div class="space-y-2.5">
-    {/* Interactive Protocol & Region Quick-Filter Chips (Click any chip to filter immediately at the top) */}
-    <div class="flex flex-wrap items-center gap-1.5" x-show="toCountEntries(previewData?.protocolCounts).length > 0">
-      <span class="text-[11px] font-medium text-slate-400 dark:text-slate-500 mr-0.5">快捷筛选:</span>
+    {/* Interactive Protocol & Region Quick-Filter Chips (Single-row horizontal swipeable ribbon on mobile, wrapped on sm+) */}
+    <div
+      class="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto sm:overflow-visible no-scrollbar pb-0.5 sm:pb-0 -mx-1 px-1 sm:mx-0 sm:px-0"
+      x-show="toCountEntries(previewData?.protocolCounts).length > 0"
+    >
+      <span class="text-[11px] font-medium text-slate-400 dark:text-slate-500 mr-0.5 shrink-0">快捷筛选:</span>
       <template x-for="entry in toCountEntries(previewData?.protocolCounts)" x-bind:key="entry.label">
         <button
           type="button"
           x-on:click="toggleQuickNodeSearch(entry.label)"
-          class="px-2.5 py-0.5 rounded-lg text-xs font-mono border tabular-nums transition-colors"
+          class="shrink-0 px-2.5 py-1 sm:py-0.5 rounded-lg text-xs font-mono border tabular-nums transition-colors"
           x-bind:class="isQuickNodeSearchActive(entry.label)
             ? 'bg-primary-600 text-white border-primary-600 shadow-2xs'
             : 'bg-primary-50/80 dark:bg-primary-950/50 text-primary-700 dark:text-primary-300 border-primary-200/60 dark:border-primary-800/50 hover:border-primary-400'"
@@ -25,7 +28,7 @@ export const GlobalNodesTablePanel = () => (
         <button
           type="button"
           x-on:click="toggleQuickNodeSearch(entry.label)"
-          class="px-2.5 py-0.5 rounded-lg text-xs font-mono border tabular-nums transition-colors"
+          class="shrink-0 px-2.5 py-1 sm:py-0.5 rounded-lg text-xs font-mono border tabular-nums transition-colors"
           x-bind:class="isQuickNodeSearchActive(entry.label)
             ? 'bg-slate-800 text-white border-slate-800 dark:bg-slate-200 dark:text-slate-900 dark:border-slate-200 shadow-2xs'
             : 'bg-slate-100/90 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-slate-700/70 hover:border-slate-400'"
@@ -44,14 +47,14 @@ export const GlobalNodesTablePanel = () => (
       class="border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden bg-white/70 dark:bg-[#0c111d]/70"
     >
       <div
-        class="px-3 py-2 bg-slate-50/90 dark:bg-slate-900/75 flex flex-wrap items-center gap-2"
+        class="px-2.5 sm:px-3 py-2 bg-slate-50/90 dark:bg-slate-900/75 flex flex-wrap items-center gap-2"
         x-bind:class="showPreviewNodesTable ? 'border-b border-slate-200/70 dark:border-slate-800' : ''"
       >
-        <span class="h-7 text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0 inline-flex items-center gap-1.5">
+        <span class="order-1 sm:order-none h-7 text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0 inline-flex items-center gap-1.5">
           <i class="fas fa-list-ul text-[11px] text-primary-500 leading-none"></i>
           <span>节点清单</span>
         </span>
-        <div class="relative flex-1 min-w-[180px]">
+        <div class="order-3 sm:order-none relative w-full sm:w-auto sm:flex-1 sm:min-w-[180px]">
           <span class="pointer-events-none absolute inset-y-0 left-0 pl-2.5 flex items-center text-slate-400">
             <i class="fas fa-search text-[11px] leading-none"></i>
           </span>
@@ -61,7 +64,7 @@ export const GlobalNodesTablePanel = () => (
             x-model="nodeSearchQuery"
             x-on:input="if (!showPreviewNodesTable) showPreviewNodesTable = true"
             placeholder="在节点清单中按节点名、协议、地区即时检索…"
-            class="h-7 w-full pl-7 pr-7 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+            class="h-8 sm:h-7 w-full pl-7 pr-7 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
           />
           <button
             type="button"
@@ -79,7 +82,7 @@ export const GlobalNodesTablePanel = () => (
           {...{ 'x-model.number': 'selectedSourceFilter' }}
           x-on:change="if (!showPreviewNodesTable) showPreviewNodesTable = true"
           aria-label="按输入源筛选节点"
-          class="h-7 px-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:border-primary-500 max-w-[180px] shrink-0"
+          class="order-4 sm:order-none h-8 sm:h-7 px-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:border-primary-500 flex-1 sm:flex-none sm:max-w-[180px] min-w-0 shrink-0"
         >
           <option value="0">全部来源</option>
           <template x-for="sOpt in (previewData?.sources || [])" x-bind:key="sOpt.index">
@@ -90,7 +93,7 @@ export const GlobalNodesTablePanel = () => (
           type="button"
           x-show="Boolean(nodeSearchQuery) || Number(selectedSourceFilter) > 0"
           x-on:click="clearNodeListFilters()"
-          class="h-7 px-2.5 rounded-lg text-[11px] font-medium bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 transition-colors inline-flex items-center justify-center leading-none shrink-0"
+          class="order-5 sm:order-none h-8 sm:h-7 px-2.5 rounded-lg text-[11px] font-medium bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 transition-colors inline-flex items-center justify-center leading-none shrink-0"
         >
           清除筛选
         </button>
@@ -99,7 +102,7 @@ export const GlobalNodesTablePanel = () => (
           type="button"
           x-on:click="togglePreviewNodesTable()"
           x-bind:aria-expanded="String(Boolean(showPreviewNodesTable))"
-          class="h-7 px-2.5 rounded-lg text-xs font-medium border transition-colors inline-flex items-center justify-center gap-1.5 leading-none shrink-0"
+          class="order-2 sm:order-none ml-auto sm:ml-0 h-7 px-2.5 rounded-lg text-xs font-medium border transition-colors inline-flex items-center justify-center gap-1.5 leading-none shrink-0"
           x-bind:class="showPreviewNodesTable
             ? 'bg-slate-800 text-white border-slate-800 dark:bg-slate-200 dark:text-slate-900 dark:border-slate-200'
             : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'"
@@ -113,16 +116,16 @@ export const GlobalNodesTablePanel = () => (
         </button>
       </div>
       <div id="preview-nodes-table-body" x-show="showPreviewNodesTable">
-      <div class="max-h-72 overflow-y-auto thin-scroll">
+      <div class="max-h-80 sm:max-h-72 overflow-y-auto thin-scroll">
                 <table class="w-full text-left border-collapse text-xs">
-                  <thead class="bg-slate-50 dark:bg-slate-900/90 text-slate-500 dark:text-slate-400 sticky top-0">
+                  <thead class="bg-slate-50 dark:bg-slate-900/90 text-slate-500 dark:text-slate-400 sticky top-0 z-10">
                     <tr>
-                      <th class="py-2 px-3 font-medium">#</th>
-                      <th class="py-2 px-3 font-medium">节点名称</th>
-                      <th class="py-2 px-3 font-medium">协议</th>
-                      <th class="py-2 px-3 font-medium">地区</th>
-                      <th class="py-2 px-3 font-medium">来源</th>
-                      <th class="py-2 px-3 font-medium text-right">操作</th>
+                      <th class="hidden sm:table-cell py-2 px-3 font-medium">#</th>
+                      <th class="py-2 px-2.5 sm:px-3 font-medium">节点名称</th>
+                      <th class="hidden sm:table-cell py-2 px-3 font-medium">协议</th>
+                      <th class="hidden sm:table-cell py-2 px-3 font-medium">地区</th>
+                      <th class="hidden sm:table-cell py-2 px-3 font-medium">来源</th>
+                      <th class="py-2 px-2.5 sm:px-3 font-medium text-right">操作</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono">
@@ -138,17 +141,17 @@ export const GlobalNodesTablePanel = () => (
                             : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40')"
                       >
                         <td
-                          class="py-1.5 px-3 tabular-nums"
+                          class="hidden sm:table-cell py-1.5 px-3 tabular-nums"
                           x-bind:class="isNodeRowExcluded(node) ? 'text-slate-300 dark:text-slate-600' : 'text-slate-400'"
                           x-text="nIdx + 1"
                         ></td>
                         <td
-                          class="py-1.5 px-3 font-sans font-medium max-w-[220px]"
+                          class="py-2 sm:py-1.5 px-2.5 sm:px-3 font-sans font-medium max-w-[175px] sm:max-w-[220px]"
                           x-bind:class="isNodeRowExcluded(node) ? 'text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-slate-200'"
                         >
-                          <div class="flex items-center gap-1.5">
+                          <div class="flex items-center gap-1.5 min-w-0">
                             <i
-                              class="fas fa-code text-[10px] shrink-0 transition-colors"
+                              class="fas fa-code text-[10px] shrink-0 transition-colors hidden sm:inline-block"
                               x-bind:class="isInspectedNode(node, 'global', nIdx) ? 'text-primary-600 dark:text-primary-400' : 'text-slate-300 dark:text-slate-600'"
                             ></i>
                             <span
@@ -158,14 +161,14 @@ export const GlobalNodesTablePanel = () => (
                             ></span>
                             <span
                               x-show="node.dialerProxy"
-                              class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono bg-fuchsia-50 dark:bg-fuchsia-950/70 text-fuchsia-700 dark:text-fuchsia-300 border border-fuchsia-200/60 dark:border-fuchsia-800/50"
+                              class="hidden sm:inline-block shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono bg-fuchsia-50 dark:bg-fuchsia-950/70 text-fuchsia-700 dark:text-fuchsia-300 border border-fuchsia-200/60 dark:border-fuchsia-800/50"
                               x-bind:class="isNodeRowExcluded(node) ? 'opacity-50' : ''"
                               x-bind:title="'链式前置代理: ' + (node.dialerProxy || '')"
                               x-text="'⛓ ' + (node.dialerProxy || '')"
                             ></span>
                             <span
                               x-show="node.unsupportedClients && node.unsupportedClients.length > 0"
-                              class="shrink-0 px-1.5 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+                              class="hidden sm:inline-block shrink-0 px-1.5 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
                               x-bind:class="isNodeRowExcluded(node) ? 'opacity-55' : ''"
                               x-bind:title="'导出到以下客户端时将自动安全跳过: ' + ((node.unsupportedClients || []).join(', '))"
                             >部分端兼容</span>
@@ -187,13 +190,28 @@ export const GlobalNodesTablePanel = () => (
                             >超时不通</span>
                             <span
                               x-show="!node.isInfoHint && Boolean(getNodeIpBadgeText(node, nIdx))"
-                              class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono border"
+                              class="hidden sm:inline-block shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono border"
                               x-bind:class="getNodeIpBadgeClass(node, nIdx) + (isNodeRowExcluded(node) ? ' opacity-55' : '')"
                               x-text="getNodeIpBadgeText(node, nIdx)"
                             ></span>
                           </div>
+                          {/* Compact Mobile Sub-line: Protocol · Region · Source · IP Badge (Zero Horizontal Scroll at 360px) */}
+                          <div
+                            class="sm:hidden flex flex-wrap items-center gap-1 mt-0.5 font-mono text-[10px] font-normal"
+                            x-bind:class="isNodeRowExcluded(node) ? 'text-slate-400 dark:text-slate-600 opacity-70' : 'text-slate-500 dark:text-slate-400'"
+                          >
+                            <span class="px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300" x-text="node.protocol"></span>
+                            <span x-text="node.region"></span>
+                            <span x-show="node.sourceIndex" x-text="node.sourceIndex ? ('· #' + node.sourceIndex) : ''"></span>
+                            <span
+                              x-show="!node.isInfoHint && Boolean(getNodeIpBadgeText(node, nIdx))"
+                              class="px-1 py-0.2 rounded border"
+                              x-bind:class="getNodeIpBadgeClass(node, nIdx)"
+                              x-text="getNodeIpBadgeText(node, nIdx)"
+                            ></span>
+                          </div>
                         </td>
-                        <td class="py-1.5 px-3">
+                        <td class="hidden sm:table-cell py-1.5 px-3">
                           <span
                             class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px]"
                             x-bind:class="isNodeRowExcluded(node) ? 'text-slate-400 dark:text-slate-500 opacity-70' : 'text-slate-700 dark:text-slate-300'"
@@ -201,22 +219,22 @@ export const GlobalNodesTablePanel = () => (
                           ></span>
                         </td>
                         <td
-                          class="py-1.5 px-3"
+                          class="hidden sm:table-cell py-1.5 px-3"
                           x-bind:class="isNodeRowExcluded(node) ? 'text-slate-400 dark:text-slate-500 opacity-65' : 'text-slate-600 dark:text-slate-400'"
                           x-text="node.region"
                         ></td>
                         <td
-                          class="py-1.5 px-3 text-[11px]"
+                          class="hidden sm:table-cell py-1.5 px-3 text-[11px]"
                           x-bind:class="isNodeRowExcluded(node) ? 'text-slate-400 dark:text-slate-600' : 'text-slate-500 dark:text-slate-400'"
                           x-text="node.sourceIndex ? ('#' + node.sourceIndex) : '-'"
                         ></td>
-                        <td class="py-1.5 px-3 text-right font-sans">
-                          <div class="inline-flex items-center justify-end gap-1">
+                        <td class="py-2 sm:py-1.5 px-2 sm:px-3 text-right font-sans whitespace-nowrap">
+                          <div class="inline-flex items-center justify-end gap-0.5 sm:gap-1">
                             <button
                               type="button"
                               x-show="!node.isInfoHint"
                               {...{ 'x-on:click.stop': "toggleProbeNodeIp(node, 'global', nIdx)" }}
-                              class="px-2 py-0.5 rounded text-[11px] transition-colors inline-flex items-center gap-1"
+                              class="px-1.5 sm:px-2 py-1 sm:py-0.5 rounded text-[11px] transition-colors inline-flex items-center gap-1"
                               x-bind:class="isInspectedIpNode(node, 'global', nIdx)
                                 ? 'bg-cyan-600 text-white font-medium'
                                 : (isNodeRowExcluded(node)
@@ -225,24 +243,25 @@ export const GlobalNodesTablePanel = () => (
                               title="通过 ip.sb 与 ipx.al 探查该节点 IP、ASN 与纯净度评分"
                             >
                               <i class="fas text-[10px]" x-bind:class="isNodeIpProbing(node, nIdx) ? 'fa-spinner fa-spin' : 'fa-shield-halved'"></i>
-                              <span x-text="isInspectedIpNode(node, 'global', nIdx) ? '收起IP' : 'IP 质量'"></span>
+                              <span class="hidden sm:inline" x-text="isInspectedIpNode(node, 'global', nIdx) ? '收起IP' : 'IP 质量'"></span>
+                              <span class="sm:hidden">IP</span>
                             </button>
                             <button
                               type="button"
                               {...{ 'x-on:click.stop': 'openSingleNodeQrModal(node, nIdx)' }}
-                              class="px-2 py-0.5 rounded text-[11px] transition-colors inline-flex items-center gap-1"
+                              class="px-1.5 sm:px-2 py-1 sm:py-0.5 rounded text-[11px] transition-colors inline-flex items-center gap-1"
                               x-bind:class="isNodeRowExcluded(node)
                                 ? 'text-slate-400 dark:text-slate-500 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/50'
                                 : 'text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/50'"
                               title="生成该单节点分享二维码（纯本地离线生成，零云端请求）"
                             >
-                              <i class="fas fa-qrcode text-[10px]"></i>
-                              <span>二维码</span>
+                              <i class="fas fa-qrcode text-[11px] sm:text-[10px]"></i>
+                              <span class="hidden sm:inline">二维码</span>
                             </button>
                             <button
                               type="button"
                               {...{ 'x-on:click.stop': "toggleInspectNode(node, 'global', nIdx)" }}
-                              class="px-2 py-0.5 rounded text-[11px] transition-colors"
+                              class="hidden sm:inline-block px-2 py-0.5 rounded text-[11px] transition-colors"
                               x-bind:class="isInspectedNode(node, 'global', nIdx)
                                 ? 'bg-primary-600 text-white font-medium'
                                 : (isNodeRowExcluded(node)
@@ -254,15 +273,16 @@ export const GlobalNodesTablePanel = () => (
                               type="button"
                               x-show="node.removableSingle && !isNodeRowExcluded(node)"
                               {...{ 'x-on:click.stop': 'removeSingleNode(node)' }}
-                              class="px-2 py-0.5 rounded text-[11px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
+                              class="px-1.5 sm:px-2 py-1 sm:py-0.5 rounded text-[11px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
                             >
-                              移除该行
+                              <span class="hidden sm:inline">移除该行</span>
+                              <span class="sm:hidden">移除</span>
                             </button>
                             <button
                               type="button"
                               x-show="!node.removableSingle || isNodeRowExcluded(node)"
                               {...{ 'x-on:click.stop': 'excludeSingleNode(node)' }}
-                              class="px-2 py-0.5 rounded text-[11px] transition-colors"
+                              class="px-1.5 sm:px-2 py-1 sm:py-0.5 rounded text-[11px] transition-colors"
                               x-bind:class="isNodeRowExcluded(node)
                                 ? 'text-slate-700 dark:text-slate-200 bg-slate-200/80 dark:bg-slate-800 hover:text-emerald-700 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 font-medium'
                                 : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50'"
@@ -273,7 +293,7 @@ export const GlobalNodesTablePanel = () => (
                               type="button"
                               x-show="!node.removableSingle && node.sourceIndex"
                               {...{ 'x-on:click.stop': 'openInspectSourceByIndex(node.sourceIndex)' }}
-                              class="px-1.5 py-0.5 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+                              class="hidden sm:inline-block px-1.5 py-0.5 rounded text-[11px] text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
                             >
                               查看源
                             </button>
@@ -292,11 +312,11 @@ export const GlobalNodesTablePanel = () => (
               </div>
               <NodeSourceViewer
                 showExpr="inspectedNodeContext === 'global' && Boolean(inspectedNodeKey)"
-                containerClass="border-t border-slate-200/80 dark:border-slate-800 p-3 bg-slate-50/70 dark:bg-[#080d17]"
+                containerClass="border-t border-slate-200/80 dark:border-slate-800 p-2.5 sm:p-3 bg-slate-50/70 dark:bg-[#080d17]"
               />
               <NodeIpProbeViewer
                 showExpr="inspectedIpContext === 'global' && Boolean(inspectedIpKey)"
-                containerClass="border-t border-cyan-200/80 dark:border-cyan-800/70 p-3 bg-slate-50/70 dark:bg-[#080d17]"
+                containerClass="border-t border-cyan-200/80 dark:border-cyan-800/70 p-2.5 sm:p-3 bg-slate-50/70 dark:bg-[#080d17]"
               />
       </div>
     </div>

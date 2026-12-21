@@ -40,9 +40,9 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
 
     return (
         <>
-        <nav class="fixed top-0 inset-x-0 h-14 bg-white/85 dark:bg-[#090d16]/85 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 z-50">
+        <nav class="fixed top-0 inset-x-0 h-14 bg-white/88 dark:bg-[#090d16]/88 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 z-50">
             <div
-                class="max-w-5xl mx-auto px-3 sm:px-6 h-full flex items-center justify-between gap-2 transition-[max-width] duration-200"
+                class="max-w-5xl mx-auto px-2.5 sm:px-6 h-full flex items-center justify-between gap-1.5 sm:gap-2 transition-[max-width] duration-200"
                 x-bind:class="activeWorkspace === 'converter' ? 'max-w-7xl' : 'max-w-5xl'"
             >
                 <a
@@ -53,7 +53,7 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                     <span class="w-7 h-7 rounded-lg bg-slate-900 dark:bg-white/10 border border-slate-800 dark:border-white/10 flex items-center justify-center shadow-sm">
                         <img src="/favicon.ico" alt={`${APP_NAME} logo`} class="w-4 h-4" />
                     </span>
-                    <span class="tracking-tight text-base font-semibold hidden xs:inline sm:inline">{APP_NAME}</span>
+                    <span class="tracking-tight text-base font-semibold hidden sm:inline">{APP_NAME}</span>
                 </a>
 
                 {/* Center Segmented Three-Workspace Capsule Switcher */}
@@ -61,7 +61,7 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                     id="workspace-capsule-nav"
                     role="tablist"
                     aria-label={isEn ? 'Workspaces' : '功能工作区切换'}
-                    class="inline-flex items-center p-1 rounded-xl bg-slate-100/95 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/70 shadow-2xs"
+                    class="inline-flex items-center p-0.5 sm:p-1 rounded-xl bg-slate-100/95 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/70 shadow-2xs min-w-0"
                 >
                     {workspaceTabs.map((tab) => (
                         <a
@@ -74,9 +74,9 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                             x-bind:class={`activeWorkspace === '${tab.id}'
                                 ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs font-semibold'
                                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-medium'`}
-                            class="px-2.5 sm:px-3 py-1 rounded-lg text-xs transition-all flex items-center gap-1.5 whitespace-nowrap select-none"
+                            class="px-2 sm:px-3 py-1 rounded-lg text-xs transition-all flex items-center gap-1 sm:gap-1.5 whitespace-nowrap select-none"
                         >
-                            <i class={`fas ${tab.icon} text-[11px] opacity-80`}></i>
+                            <i class={`fas ${tab.icon} text-[10px] sm:text-[11px] opacity-80`}></i>
                             <span class="hidden sm:inline">{tab.label}</span>
                             <span class="sm:hidden">{tab.shortLabel}</span>
                             {tab.badge ? (
@@ -88,7 +88,7 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                                 <span
                                     x-cloak
                                     x-show="rulesBadgeCount > 0"
-                                    class="hidden md:inline-block px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums bg-primary-50 dark:bg-primary-950/70 text-primary-700 dark:text-primary-300"
+                                    class="px-1 sm:px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums bg-primary-50 dark:bg-primary-950/70 text-primary-700 dark:text-primary-300"
                                     x-text="rulesBadgeCount"
                                 ></span>
                             ) : null}
@@ -100,7 +100,7 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                     <button
                         type="button"
                         x-on:click="openHistory()"
-                        class="px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors flex items-center gap-1.5"
+                        class="h-7 sm:h-auto px-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border text-xs font-medium transition-colors flex items-center justify-center gap-1 sm:gap-1.5"
                         x-bind:class="historyRestored
                             ? 'border-amber-400 dark:border-amber-600 text-amber-800 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/50'
                             : 'bg-white/90 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 border-slate-200/90 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-800'"
@@ -111,14 +111,14 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                         <span
                             x-cloak
                             x-show="historyCount > 0"
-                            class="px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300"
+                            class="hidden sm:inline-block px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300"
                             x-text="historyCount"
                         ></span>
                     </button>
 
                     <a
                         href={`/?lang=${nextLang}`}
-                        class="px-2 py-1.5 text-[11px] font-mono font-medium text-slate-500 dark:text-slate-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white transition-colors"
+                        class="h-7 sm:h-auto px-1.5 sm:px-2 sm:py-1.5 text-[11px] font-mono font-medium text-slate-500 dark:text-slate-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white transition-colors inline-flex items-center justify-center"
                         title={isEn ? 'Switch Language' : '切换界面语言'}
                     >
                         {nextLangLabel}
@@ -126,7 +126,7 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
 
                     <button
                         type="button"
-                        class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/80 transition-colors"
+                        class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/80 transition-colors"
                         x-on:click="toggleDarkMode()"
                         aria-label={t('toggleTheme')}
                     >
@@ -138,7 +138,7 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                             id="navbar-passkey-btn"
                             type="button"
                             x-on:click="openPasskeyModal()"
-                            class="px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 hover:text-primary-600 hover:border-primary-300 hover:bg-primary-50/70 dark:hover:border-primary-700 dark:hover:bg-primary-950/40 dark:hover:text-primary-300 rounded-lg transition-colors flex items-center gap-1.5"
+                            class="w-7 h-7 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 hover:text-primary-600 hover:border-primary-300 hover:bg-primary-50/70 dark:hover:border-primary-700 dark:hover:bg-primary-950/40 dark:hover:text-primary-300 rounded-lg transition-colors flex items-center justify-center gap-1.5"
                             title={isEn ? 'Manage WebAuthn Passkeys (Touch ID / Face ID / Windows Hello)' : '管理免密通行密钥 (Touch ID / Face ID / Windows Hello)'}
                         >
                             <i class="fas fa-fingerprint text-xs"></i>
@@ -149,11 +149,10 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                     {privateMode ? (
                         <button
                             type="button"
-                            class="px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 hover:text-red-600 hover:border-red-200 hover:bg-red-50 dark:hover:border-red-900/70 dark:hover:bg-red-950/40 dark:hover:text-red-400 rounded-lg transition-colors flex items-center gap-1.5"
+                            class="h-7 sm:h-auto px-2 sm:px-2.5 sm:py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 hover:text-red-600 hover:border-red-200 hover:bg-red-50 dark:hover:border-red-900/70 dark:hover:bg-red-950/40 dark:hover:text-red-400 rounded-lg transition-colors flex items-center justify-center gap-1"
                             onclick="fetch('/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).finally(function(){window.location.reload();})"
                             title={logoutLabel}
                         >
-                            <i class="fas fa-arrow-right-from-bracket text-[11px] sm:hidden"></i>
                             <span>{logoutLabel}</span>
                         </button>
                     ) : null}
@@ -167,15 +166,15 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                 x-cloak
                 x-show="passkeyModalOpen"
                 {...{ 'x-on:keydown.escape.window': 'passkeyModalOpen = false' }}
-                class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+                class="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-xs"
             >
                 <div
                     {...{ 'x-on:click.outside': 'passkeyModalOpen = false' }}
-                    class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl max-w-md w-full p-5 space-y-4 text-left"
+                    class="bg-white dark:bg-[#111726] border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-2xl shadow-xl max-w-md w-full p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 text-left"
                 >
                     <div class="flex items-center justify-between gap-2">
                         <div class="flex items-center gap-2.5">
-                            <span class="w-8 h-8 rounded-xl bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 border border-primary-200/70 dark:border-primary-800/60 flex items-center justify-center">
+                            <span class="w-8 h-8 rounded-xl bg-primary-50 dark:bg-primary-950/70 text-primary-600 dark:text-primary-400 border border-primary-200/70 dark:border-primary-800/60 flex items-center justify-center shrink-0">
                                 <i class="fas fa-fingerprint text-sm"></i>
                             </span>
                             <div>
@@ -196,7 +195,7 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
 
                     <div x-show="passkeyAvailable" class="space-y-2">
                         <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">绑定当前设备或密码管理器</label>
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                             <input
                                 type="text"
                                 x-model="passkeyNameDraft"
@@ -208,7 +207,7 @@ export const Navbar = ({ t, lang = 'zh-CN', privateMode = false }) => {
                                 type="button"
                                 x-on:click="registerCurrentPasskey()"
                                 x-bind:disabled="passkeyRegistering"
-                                class="px-3.5 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold transition-colors shrink-0 flex items-center gap-1.5 disabled:opacity-60"
+                                class="px-3.5 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold transition-colors shrink-0 flex items-center justify-center gap-1.5 disabled:opacity-60"
                             >
                                 <i class="fas text-xs" x-bind:class="passkeyRegistering ? 'fa-spinner fa-spin' : 'fa-plus'"></i>
                                 <span x-text="passkeyRegistering ? '等待授权…' : '添加通行密钥'"></span>

@@ -56,7 +56,7 @@ export function createApp(bindings = {}) {
                     <Navbar t={t} lang={lang} privateMode={runtime.config.privateMode} initialWorkspace={initialWorkspace} />
                     <main class="flex-1">
                         <div
-                            class={`${initialMaxWidth} mx-auto px-4 sm:px-6 pt-20 pb-12 transition-[max-width] duration-200`}
+                            class={`${initialMaxWidth} mx-auto px-3 sm:px-6 pt-16 sm:pt-20 pb-10 sm:pb-12 transition-[max-width] duration-200`}
                             x-bind:class="activeWorkspace === 'converter' ? 'max-w-7xl' : 'max-w-5xl'"
                         >
                             <Form t={t} lang={lang} appName={APP_NAME} subtitle={subtitle} initialWorkspace={initialWorkspace} />

@@ -36,7 +36,7 @@ export const BottomSubmitBar = ({ t, isEn }) => (
             id="bottom-generate-btn"
             type="submit"
             x-bind:disabled="loading"
-            class="py-2.5 px-6 rounded-xl text-xs sm:text-sm font-semibold text-white shadow-sm transition-colors flex items-center justify-center gap-2 shrink-0 disabled:opacity-60"
+            class="w-full sm:w-auto py-3 sm:py-2.5 px-6 rounded-xl text-xs sm:text-sm font-semibold text-white shadow-sm transition-colors flex items-center justify-center gap-2 shrink-0 disabled:opacity-60"
             x-bind:class="linksStale ? 'bg-amber-600 hover:bg-amber-500' : 'bg-slate-900 hover:bg-slate-800 dark:bg-primary-600 dark:hover:bg-primary-500'"
           >
             <i class="fas text-xs" x-bind:class="loading ? 'fa-spinner fa-spin' : 'fa-bolt'"></i>
@@ -105,30 +105,32 @@ export const SubscriptionOutputPanel = ({ t, isEn }) => (
           {/* Short Link Control Bar */}
           <div class="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-2.5">
             <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <div class="flex-1 flex items-center gap-2">
+              <div class="flex-1 flex flex-wrap sm:flex-nowrap items-center gap-2">
                 <span class="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">{t('customShortCode')}:</span>
-                <input
-                  type="text"
-                  x-model="customShortCode"
-                  placeholder="留空自动生成或复用随机安全短码（私有模式须 24–128 位）"
-                  class="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
-                />
-                <button
-                  type="button"
-                  x-on:click="generateRandomShortCode()"
-                  class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
-                  title="生成全新 32 位随机安全短码"
-                >
-                  随机短码
-                </button>
+                <div class="flex items-center gap-1.5 w-full sm:w-auto sm:flex-1">
+                  <input
+                    type="text"
+                    x-model="customShortCode"
+                    placeholder="留空自动生成或复用随机安全短码（私有模式须 24–128 位）"
+                    class="flex-1 min-w-0 px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500/25 focus:border-primary-500"
+                  />
+                  <button
+                    type="button"
+                    x-on:click="generateRandomShortCode()"
+                    class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
+                    title="生成全新 32 位随机安全短码"
+                  >
+                    随机短码
+                  </button>
+                </div>
               </div>
-              <div class="flex items-center gap-2 shrink-0">
+              <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
                 <button
                   type="button"
                   x-show="shortenedLinks || (customShortCode && customShortCode.trim())"
                   x-on:click="rotateShortCode()"
                   x-bind:disabled="rotatingShortCode || shortening"
-                  class="px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors flex items-center gap-1 whitespace-nowrap"
+                  class="flex-1 sm:flex-none justify-center px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors flex items-center gap-1 whitespace-nowrap"
                   title="立即在后台销毁旧短码并换发全新随机短链（防旧链接外泄）"
                 >
                   <i class="fas fa-rotate text-[10px]" x-bind:class="rotatingShortCode ? 'fa-spin' : ''"></i>
@@ -138,7 +140,7 @@ export const SubscriptionOutputPanel = ({ t, isEn }) => (
                   type="button"
                   x-on:click="shortenedLinks ? shortenedLinks = null : shortenLinks()"
                   x-bind:disabled="!shortenedLinks && shortening"
-                  class="px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0"
+                  class="flex-1 sm:flex-none px-4 py-2 sm:py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0"
                   x-bind:class="shortenedLinks
                     ? 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                     : 'bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-50'"
