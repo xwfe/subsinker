@@ -24,14 +24,21 @@ export const WorkbenchHeaderAndBanners = ({ t, isEn, resolvedAppName, resolvedSu
           }"
         >
           <i
-            class="fas text-xs"
+            class="fas text-xs shrink-0"
             x-bind:class="{
               'fa-info-circle text-sky-400': toastType === 'info',
               'fa-check-circle text-emerald-400': toastType === 'success',
               'fa-exclamation-circle text-red-400': toastType === 'error'
             }"
           ></i>
-          <span x-text="toastMessage"></span>
+          <span class="flex-1" x-text="toastMessage"></span>
+          <button
+            type="button"
+            x-show="Boolean(toastActionLabel)"
+            x-on:click="triggerToastAction()"
+            class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white/15 hover:bg-white/25 text-white border border-white/25 transition-colors shrink-0"
+            x-text="toastActionLabel"
+          ></button>
         </div>
       </div>
 

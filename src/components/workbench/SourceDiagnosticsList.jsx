@@ -248,6 +248,7 @@ export const SourceDiagnosticsList = () => (
                                         x-bind:title="'导出到以下客户端时将自动安全跳过: ' + ((sNode.unsupportedClients || []).join(', '))"
                                       >部分端兼容</span>
                                       <span x-show="sNode.isInfoHint" class="shrink-0 px-1.5 py-0.2 rounded text-[10px] bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300">提示占位</span>
+                                      <span x-show="isNodeExcluded(sNode.name)" class="shrink-0 px-1.5 py-0.2 rounded text-[10px] bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300">已屏蔽</span>
                                       <span
                                         x-show="typeof nodeDelayMap[sNode.name] === 'number' && nodeDelayMap[sNode.name] > 0"
                                         class="shrink-0 px-1.5 py-0.2 rounded text-[10px] font-mono bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300"
@@ -315,10 +316,12 @@ export const SourceDiagnosticsList = () => (
                                         type="button"
                                         x-show="!sNode.removableSingle"
                                         {...{ 'x-on:click.stop': 'excludeSingleNode(sNode)' }}
-                                        class="px-2 py-0.5 rounded text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50"
-                                      >
-                                        屏蔽节点
-                                      </button>
+                                        class="px-2 py-0.5 rounded text-[11px] transition-colors"
+                                        x-bind:class="isNodeExcluded(sNode.name)
+                                          ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50/80 dark:bg-emerald-950/50 hover:bg-emerald-100 font-medium'
+                                          : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50'"
+                                        x-text="isNodeExcluded(sNode.name) ? '恢复节点' : '屏蔽节点'"
+                                      ></button>
                                     </div>
                                   </td>
                                 </tr>

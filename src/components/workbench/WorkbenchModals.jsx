@@ -24,6 +24,24 @@ export const WorkbenchModals = ({ t }) => (
             </button>
           </div>
 
+          <div x-show="qrModalIsSingleNode && qrModalNodeList.length > 1" class="flex items-center justify-between gap-2 px-2 py-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 text-xs">
+            <button
+              type="button"
+              x-on:click="stepQrModalNode(-1)"
+              class="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:text-primary-600 dark:hover:text-primary-400 font-medium transition-colors"
+            >
+              ‹ 上一节点
+            </button>
+            <span class="font-mono text-[11px] text-slate-600 dark:text-slate-300 tabular-nums" x-text="(qrModalNodeIndex + 1) + ' / ' + qrModalNodeList.length"></span>
+            <button
+              type="button"
+              x-on:click="stepQrModalNode(1)"
+              class="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:text-primary-600 dark:hover:text-primary-400 font-medium transition-colors"
+            >
+              下一节点 ›
+            </button>
+          </div>
+
           <div x-show="qrModalIsSingleNode && qrModalNodeMeta" class="flex items-center justify-center">
             <span
               class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border border-primary-200/70 dark:border-primary-800/60"

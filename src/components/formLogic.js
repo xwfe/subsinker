@@ -2142,8 +2142,12 @@ export const formLogicFn = (t) => {
             toastMessage: '',
             toastType: 'info',
             toastTimer: null,
+            toastActionLabel: '',
+            toastActionHandler: null,
             qrModalOpen: false,
             qrModalIsSingleNode: false,
+            qrModalNodeList: [],
+            qrModalNodeIndex: 0,
             qrModalNodeMeta: '',
             qrModalTitle: '',
             qrModalFieldKey: 'clash',
@@ -2501,6 +2505,15 @@ export const formLogicFn = (t) => {
                         this.previewSingleSource(e.detail);
                     };
                     window.addEventListener('subsinker:probe-source', window.__subSinkerProbeSourceListener);
+
+                    if (window.__subSinkerQrSourceListener && typeof window.removeEventListener === 'function') {
+                        window.removeEventListener('subsinker:qr-source', window.__subSinkerQrSourceListener);
+                    }
+                    window.__subSinkerQrSourceListener = (e) => {
+                        if (!e?.detail || (e.detail.editorId && e.detail.editorId !== 'input')) return;
+                        this.openEditorSourceQrModal(e.detail);
+                    };
+                    window.addEventListener('subsinker:qr-source', window.__subSinkerQrSourceListener);
                 }
 
                 this.syncConverterOutputEditorMode();
@@ -2511,14 +2524,29 @@ export const formLogicFn = (t) => {
                 }
             },
 
-            notify(message, type = 'info') {
+            notify(message, type = 'info', action = null) {
                 if (!message) return;
                 this.toastMessage = message;
                 this.toastType = type;
+                this.toastActionLabel = (action && typeof action.label === 'string') ? action.label : '';
+                this.toastActionHandler = (action && typeof action.onClick === 'function') ? action.onClick : null;
                 if (this.toastTimer) clearTimeout(this.toastTimer);
                 this.toastTimer = setTimeout(() => {
                     this.toastMessage = '';
-                }, 3200);
+                    this.toastActionLabel = '';
+                    this.toastActionHandler = null;
+                }, this.toastActionHandler ? 5200 : 3200);
+            },
+
+            triggerToastAction() {
+                const fn = this.toastActionHandler;
+                if (this.toastTimer) clearTimeout(this.toastTimer);
+                this.toastMessage = '';
+                this.toastActionLabel = '';
+                this.toastActionHandler = null;
+                if (typeof fn === 'function') {
+                    fn();
+                }
             },
 
             generateRandomShortCode() {
@@ -4135,12 +4163,195 @@ export const formLogicFn = (t) => {
                 const baseUrl = isKey ? await this.ensureBestLinkForField(fieldKey) : urlOrFieldKey;
                 if (!baseUrl) return;
                 this.qrModalIsSingleNode = false;
+                this.qrModalNodeList = [];
+                this.qrModalNodeIndex = 0;
                 this.qrModalNodeMeta = '';
                 this.qrModalTitle = title;
                 this.qrModalFieldKey = fieldKey;
                 this.qrModalBaseUrl = baseUrl;
                 this.qrModalOpen = true;
                 this.updateQrModalMode('raw');
+            },
+
+            selectQrModalNodeItem(index = 0) {
+                const list = Array.isArray(this.qrModalNodeList) ? this.qrModalNodeList : [];
+                if (!list.length) return;
+                const safeIdx = ((Number(index) || 0) % list.length + list.length) % list.length;
+                const item = list[safeIdx];
+                this.qrModalNodeIndex = safeIdx;
+                this.qrModalIsSingleNode = true;
+                this.qrModalTitle = item.title || '单节点分享';
+                this.qrModalNodeMeta = item.meta || '';
+                this.qrModalFieldKey = 'node';
+                this.qrModalBaseUrl = item.uri;
+                this.qrModalMode = 'raw';
+                this.qrModalUrl = item.uri;
+                this.qrSvgHtml = this.renderQrPayloadSvg(item.uri);
+                this.qrModalOpen = true;
+            },
+
+            stepQrModalNode(delta = 1) {
+                this.selectQrModalNodeItem((Number(this.qrModalNodeIndex) || 0) + (Number(delta) || 0));
+            },
+
+            parseShareUriQrItem(rawUri, fallbackLabel = '') {
+                const uri = String(rawUri || '').trim();
+                const m = uri.match(URI_SCHEME_PREFIX_RE);
+                const scheme = m ? m[1].toLowerCase() : '';
+                const protoMap = {
+                    vless: 'VLESS', vmess: 'VMess', hy2: 'Hysteria2', hysteria2: 'Hysteria2',
+                    hysteria: 'Hysteria', trojan: 'Trojan', ss: 'SS', ssr: 'SSR',
+                    tuic: 'TUIC', anytls: 'AnyTLS', socks5: 'SOCKS5', socks: 'SOCKS5',
+                    wireguard: 'WireGuard', wg: 'WireGuard'
+                };
+                const protocol = protoMap[scheme] || (scheme ? scheme.toUpperCase() : 'PROXY');
+                let title = '';
+                if (scheme === 'vmess' && m) {
+                    try {
+                        const b64 = uri.slice(m[0].length).split('#')[0].replace(/-/g, '+').replace(/_/g, '/');
+                        const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+                        const jsonStr = decodeURIComponent(escape(atob(b64 + pad)));
+                        const obj = JSON.parse(jsonStr);
+                        if (obj && obj.ps) title = String(obj.ps).trim();
+                    } catch {}
+                }
+                if (!title) {
+                    const hashIdx = uri.indexOf('#');
+                    if (hashIdx > 0 && hashIdx < uri.length - 1) {
+                        const frag = uri.slice(hashIdx + 1).trim();
+                        try { title = decodeURIComponent(frag); } catch { title = frag; }
+                    }
+                }
+                if (!title && scheme === 'ssr' && m) {
+                    try {
+                        const b64 = uri.slice(m[0].length).split('#')[0].replace(/-/g, '+').replace(/_/g, '/');
+                        const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+                        const decoded = atob(b64 + pad);
+                        const remMatch = decoded.match(/[?&]remarks=([A-Za-z0-9+/_=-]+)/);
+                        if (remMatch) {
+                            const rb = remMatch[1].replace(/-/g, '+').replace(/_/g, '/');
+                            const rpad = rb.length % 4 ? '='.repeat(4 - (rb.length % 4)) : '';
+                            title = decodeURIComponent(escape(atob(rb + rpad))).trim();
+                        }
+                    } catch {}
+                }
+                if (!title) {
+                    title = fallbackLabel || `${protocol} 节点`;
+                }
+                const country = parseCountryLocal(title);
+                const region = country ? `${country.emoji} ${country.code}` : '';
+                return {
+                    title,
+                    meta: [protocol, region].filter(Boolean).join(' · '),
+                    uri
+                };
+            },
+
+            async openEditorSourceQrModal(detail = {}) {
+                if (this.isInputLocked() || !this.input || !this.input.trim()) return false;
+                const rawLines = String(this.input).split(/\r?\n/);
+                const anchorLine = Math.max(1, Math.min(rawLines.length, Number(detail.startLine) || 1));
+                const sliceStart = Math.max(1, Math.min(anchorLine, Number(detail.directiveStartLine) || anchorLine));
+                const sliceEnd = Math.min(rawLines.length, Math.max(anchorLine, Number(detail.endLine) || anchorLine));
+                const slicedText = rawLines.slice(sliceStart - 1, sliceEnd).join('\n');
+                const { compacted: cleanSlice } = compactMixedInputWithLineMapLocal(slicedText);
+                if (!cleanSlice) {
+                    this.notify('该行当前无有效订阅或节点内容', 'error');
+                    return false;
+                }
+                const activeLines = cleanSlice
+                    .split(/\r?\n/)
+                    .map(l => l.trim())
+                    .filter(l => l && !l.startsWith('#'));
+                const firstMatch = activeLines.length === 1 ? activeLines[0].match(URI_SCHEME_PREFIX_RE) : null;
+                const firstScheme = firstMatch ? firstMatch[1].toLowerCase() : '';
+                const isRemote = detail.kind === 'remote' || firstScheme === 'http' || firstScheme === 'https';
+                const localDir = parseLocalDirectivesForLine(this.input, anchorLine);
+
+                if (isRemote && activeLines[0]) {
+                    const remoteUrl = activeLines[0];
+                    let title = (localDir.name || '').trim();
+                    if (!title) {
+                        try { title = new URL(remoteUrl).hostname; } catch { title = `第 ${anchorLine} 行订阅源`; }
+                    }
+                    await this.openQrModal(title, remoteUrl, 'clash');
+                    return true;
+                }
+
+                let uris = [];
+                if (typeof window !== 'undefined' && window.SubSinkerConverter && typeof window.SubSinkerConverter.convert === 'function') {
+                    try {
+                        const conv = await window.SubSinkerConverter.convert(cleanSlice, {
+                            targetFormat: 'uri',
+                            dedupe: false,
+                            filterInfoNodes: false
+                        });
+                        if (conv && typeof conv.output === 'string') {
+                            uris = conv.output
+                                .split(/\r?\n/)
+                                .map(s => s.trim())
+                                .filter(s => {
+                                    const sm = s.match(URI_SCHEME_PREFIX_RE);
+                                    return Boolean(sm && sm[1].toLowerCase() !== 'http' && sm[1].toLowerCase() !== 'https');
+                                });
+                        }
+                    } catch {}
+                }
+
+                if (uris.length === 0) {
+                    const cachedSources = this._cachedPreviewBase?.sources || this.previewData?.sources || [];
+                    const hitSrc = cachedSources.find(s => Number(s.startLine) >= sliceStart && Number(s.startLine) <= sliceEnd);
+                    const srcNodes = hitSrc ? (hitSrc.baseNodes || hitSrc.nodes || []) : [];
+                    uris = srcNodes.map(n => n?.nodePayload?.shareUri || '').filter(Boolean);
+                }
+
+                if (uris.length === 0) {
+                    for (const line of activeLines) {
+                        const sm = line.match(URI_SCHEME_PREFIX_RE);
+                        if (sm && sm[1].toLowerCase() !== 'http' && sm[1].toLowerCase() !== 'https') {
+                            uris.push(line);
+                        } else if (/^[A-Za-z0-9+/_-]{20,}={0,2}$/.test(line) && !line.includes(':')) {
+                            try {
+                                const norm = line.replace(/-/g, '+').replace(/_/g, '/');
+                                const pad = norm.length % 4 ? '='.repeat(4 - (norm.length % 4)) : '';
+                                const decoded = atob(norm + pad);
+                                for (const sub of decoded.split(/\r?\n/)) {
+                                    const trimmedSub = sub.trim();
+                                    const subM = trimmedSub.match(URI_SCHEME_PREFIX_RE);
+                                    if (subM && subM[1].toLowerCase() !== 'http' && subM[1].toLowerCase() !== 'https') {
+                                        uris.push(trimmedSub);
+                                    }
+                                }
+                            } catch {}
+                        }
+                    }
+                    if (uris.length > 0 && (localDir.prefix || localDir.suffix || localDir.replace || localDir.rename)) {
+                        const parsedBase = uris.map(u => this.parseShareUriQrItem(u));
+                        const { names } = computeNamedListLocal(
+                            parsedBase.map(it => ({ currentName: it.title, origName: it.title, protocol: it.meta.split(' · ')[0] || '' })),
+                            {
+                                replace: localDir.replace,
+                                prefix: localDir.prefix,
+                                suffix: localDir.suffix,
+                                rename: localDir.rename,
+                                sourceName: localDir.name || `#${detail.index || 1}`
+                            }
+                        );
+                        uris = uris.map((u, idx) => (names[idx] ? renameShareUriFragmentLocal(u, names[idx]) : u));
+                    }
+                }
+
+                if (uris.length === 0) {
+                    this.notify('该行配置暂无通用扫码 URI 标准，可点击左侧「体检」查看多格式源码', 'info');
+                    return false;
+                }
+
+                const items = uris.map((u, idx) =>
+                    this.parseShareUriQrItem(u, `第 ${anchorLine} 行节点${uris.length > 1 ? (' #' + (idx + 1)) : ''}`)
+                );
+                this.qrModalNodeList = items;
+                this.selectQrModalNodeItem(0);
+                return true;
             },
 
             async openSingleNodeQrModal(node, fallbackOrdinal = -1) {
@@ -4186,19 +4397,13 @@ export const formLogicFn = (t) => {
                     return;
                 }
 
-                this.qrModalIsSingleNode = true;
-                this.qrModalTitle = node.name || '单节点分享';
-                this.qrModalNodeMeta = [
+                const meta = [
                     node.protocol || '',
                     (node.security && node.security !== 'NONE') ? node.security : '',
                     node.region || ''
                 ].filter(Boolean).join(' · ');
-                this.qrModalFieldKey = 'node';
-                this.qrModalBaseUrl = shareUri;
-                this.qrModalMode = 'raw';
-                this.qrModalUrl = shareUri;
-                this.qrSvgHtml = this.renderQrPayloadSvg(shareUri);
-                this.qrModalOpen = true;
+                this.qrModalNodeList = [{ title: node.name || '单节点分享', meta, uri: shareUri }];
+                this.selectQrModalNodeItem(0);
             },
 
             downloadQrSvg() {
@@ -4382,10 +4587,90 @@ export const formLogicFn = (t) => {
                 }
             },
 
+            getDisplayPreviewWarnings() {
+                const list = Array.isArray(this.previewData?.warnings) ? this.previewData.warnings : [];
+                if (this.getActiveExcludeRules().length === 0) return list;
+                return list.filter(w => !String(w || '').startsWith('已按排除规则屏蔽 '));
+            },
+
+            getActiveExcludeRules() {
+                if (!this.excludeNodes || !this.excludeNodes.trim()) return [];
+                const strippedLines = stripCommentsPreservingLines(this.excludeNodes, { mode: 'exclude' }).split(/\r?\n/);
+                const seen = new Set();
+                const out = [];
+                for (const line of strippedLines) {
+                    const rawRule = line.trim();
+                    if (!rawRule || seen.has(rawRule)) continue;
+                    seen.add(rawRule);
+                    const isExact = rawRule.toLowerCase().startsWith('exact:');
+                    const label = isExact ? rawRule.slice(6).trim() : `规则: ${rawRule}`;
+                    if (!label) continue;
+                    out.push({ rawRule, label, isExact });
+                }
+                return out;
+            },
+
+            isNodeExcluded(nodeName) {
+                const nm = String(nodeName || '').trim();
+                if (!nm || !this.excludeNodes || !this.excludeNodes.trim()) return false;
+                const matchers = buildExcludeMatchersLocal(this.excludeNodes);
+                return matchers.some(m => m(nm));
+            },
+
             getExcludeLineCount() {
-                if (!this.excludeNodes || !this.excludeNodes.trim()) return 0;
-                const stripped = stripCommentsPreservingLines(this.excludeNodes);
-                return stripped.split(/\r?\n/).map(l => l.trim()).filter(Boolean).length;
+                return this.getActiveExcludeRules().length;
+            },
+
+            syncExcludeEditorAfterMutation() {
+                if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+                    localStorage.setItem('subsinkerExcludeNodes', this.excludeNodes);
+                }
+                this._lastEffectiveExclude = compactExcludeRulesLocal(this.excludeNodes || '');
+                this.markSnapshotDirty();
+                this.markLinksStale();
+                this.syncWorkspaceBadge();
+                if (!this.recomputePreviewFromCache() && this.previewData && typeof fetch === 'function') {
+                    Promise.resolve().then(() => this.previewNodes(true));
+                }
+            },
+
+            unexcludeRule(targetRawRule) {
+                const target = String(targetRawRule || '').trim();
+                if (!target || !this.excludeNodes) return false;
+                const rawLines = this.excludeNodes.split(/\r?\n/);
+                const strippedLines = stripCommentsPreservingLines(this.excludeNodes, { mode: 'exclude' }).split(/\r?\n/);
+                const targetLower = target.toLowerCase();
+                const targetExactName = targetLower.startsWith('exact:') ? target.slice(6).trim() : '';
+                let removed = false;
+                const keptLines = [];
+                for (let idx = 0; idx < rawLines.length; idx++) {
+                    const active = (strippedLines[idx] || '').trim();
+                    const matchesDirect = active === target || (targetExactName && active.toLowerCase() === `exact:${targetExactName.toLowerCase()}`);
+                    if (active && matchesDirect) {
+                        removed = true;
+                        continue;
+                    }
+                    keptLines.push(rawLines[idx]);
+                }
+                if (!removed) return false;
+                this.excludeNodes = keptLines.join('\n').trim();
+                this.syncExcludeEditorAfterMutation();
+                const displayLabel = targetExactName || target;
+                this.notify(`已撤销屏蔽「${displayLabel}」，节点已即时恢复`, 'success');
+                return true;
+            },
+
+            clearAllExcludedNodes() {
+                if (!this.excludeNodes || !this.excludeNodes.trim()) return false;
+                this.excludeNodes = '';
+                this.syncExcludeEditorAfterMutation();
+                this.notify('已撤销全部屏蔽规则并恢复所有被屏蔽节点', 'success');
+                return true;
+            },
+
+            openExcludeRulesWorkspace() {
+                this.showExcludeEditor = true;
+                this.switchWorkspace('rules');
             },
 
             appendExcludeNodeNames(names = []) {
@@ -4395,7 +4680,7 @@ export const formLogicFn = (t) => {
                     .split(/\r?\n/)
                     .filter(l => l.trim().length > 0);
                 const activeSet = new Set(
-                    stripCommentsPreservingLines(this.excludeNodes || '')
+                    stripCommentsPreservingLines(this.excludeNodes || '', { mode: 'exclude' })
                         .split(/\r?\n/)
                         .map(l => l.trim())
                         .filter(Boolean)
@@ -4421,14 +4706,19 @@ export const formLogicFn = (t) => {
 
             excludeSingleNode(node) {
                 if (!node || !node.name) return;
+                const exactRule = `exact:${node.name}`;
+                if (this.unexcludeRule(exactRule)) {
+                    return;
+                }
                 const added = this.appendExcludeNodeNames([node.name]);
                 if (added > 0) {
-                    this.notify(`已将节点「${node.name}」加入动态屏蔽名单（已基于本地体检缓存即时剔除）`, 'success');
-                    if (!this.recomputePreviewFromCache() && typeof fetch === 'function') {
-                        Promise.resolve().then(() => this.previewNodes(true));
-                    }
-                } else {
-                    this.notify(`节点「${node.name}」已在动态屏蔽名单中`, 'info');
+                    this.syncExcludeEditorAfterMutation();
+                    this.notify(`已屏蔽节点「${node.name}」`, 'success', {
+                        label: '撤销屏蔽',
+                        onClick: () => this.unexcludeRule(exactRule)
+                    });
+                } else if (this.isNodeExcluded(node.name)) {
+                    this.notify(`节点「${node.name}」由自定义正则规则匹配屏蔽，可点击上方已屏蔽栏撤销对应规则`, 'info');
                 }
             },
 

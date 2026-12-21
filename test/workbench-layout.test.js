@@ -78,6 +78,10 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
         expect(toggleNodesListBtnIdx).toBeLessThan(nodesTableBodyIdx);
         expect(html).not.toContain("'匹配 ' + getFilteredPreviewNodes().length");
         expect(html).toContain('togglePreviewPanelCollapse()');
+        expect(html).toContain('id="preview-header-actions"');
+        expect(html).toContain('id="excluded-nodes-undo-bar"');
+        expect(html).toContain('triggerToastAction()');
+        expect(html).toContain('inset-y-0 right-0 w-7 flex items-center justify-center');
         // Top-mounted node list & instant search MUST sit ABOVE per-source diagnostics so users never scroll to the bottom
         expect(nodesTableBodyIdx).toBeLessThan(sourceDiagnosticsIdx);
         expect(sourceDiagnosticsIdx).toBeLessThan(optionalCardIdx);
@@ -282,6 +286,123 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
         data.collapseSubscriptionResults();
         expect(data.generatedLinks).toBeNull();
         expect(data.linksStale).toBe(false);
+    });
+
+    it('supports reversible node blocking (toast undo, chip unexclude, per-source restore) and inline editor QR generation', async () => {
+        const { SubSinkerConverter } = await import('../src/client/converterEntry.js');
+        const origin = ['https:', '//sub.subsinker.test'].join('');
+        const sep = ':' + '//';
+        const subLine = `https${sep}airport.subsinker.test/api/v1/client/subscribe?token=demo`;
+        const vlessLine = `vless${sep}11111111-1111-4111-8111-111111111111@jp.subsinker.test:443?security=reality&pbk=demoKey&sid=01#🇯🇵 Tokyo-01`;
+        const hy2Line = `hy2${sep}pass@ie.subsinker.test:8443?sni=ie.subsinker.test#pro-爱尔兰-2x`;
+
+        const realPreview = await buildNodePreview(`${vlessLine}\n${hy2Line}`, {
+            mode: 'inline',
+            includeNodePayloads: true
+        });
+        const fetchMock = vi.fn(async (url) => {
+            if (String(url) === '/api/preview') return Response.json(realPreview);
+            return Response.json({ ok: true, synced: false, items: [] });
+        });
+        const store = new Map();
+        const storage = {
+            setItem: vi.fn((k, v) => store.set(k, String(v))),
+            getItem: vi.fn((k) => (store.has(k) ? store.get(k) : '')),
+            removeItem: vi.fn((k) => store.delete(k))
+        };
+        const fakeWindow = {
+            APP_TRANSLATIONS: {},
+            PREDEFINED_RULE_SETS: { balanced: [] },
+            SubSinkerConverter,
+            location: { origin, href: `${origin}/`, search: '' },
+            history: { replaceState: vi.fn() },
+            dispatchEvent: vi.fn(),
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn()
+        };
+        const run = new Function(
+            'window', 'fetch', 'localStorage', 'alert', 'confirm',
+            '(' + formLogicFn.toString() + ')(); return window.formData();'
+        );
+        const data = run(fakeWindow, fetchMock, storage, vi.fn(), vi.fn(() => true));
+        data.$watch = () => {};
+        data.init();
+        data.input = `${vlessLine}\n${hy2Line}`;
+
+        await data.runNodeHealthCheck();
+        expect(data.previewData.nodeCount).toBe(2);
+        const previewCallsAfterInit = fetchMock.mock.calls.filter(([u]) => String(u) === '/api/preview').length;
+
+        // 1. Block node -> toast offers instant '撤销屏蔽' and #excluded-nodes-undo-bar exposes rule chips
+        const targetNode = { ...data.previewData.nodes[1], removableSingle: false };
+        data.excludeNodes = '# 保留用户注释';
+        data.excludeSingleNode(targetNode);
+        expect(data.previewData.nodeCount).toBe(1);
+        expect(data.isNodeExcluded('pro-爱尔兰-2x')).toBe(true);
+        expect(data.getActiveExcludeRules()).toEqual([
+            { rawRule: 'exact:pro-爱尔兰-2x', label: 'pro-爱尔兰-2x', isExact: true }
+        ]);
+        expect(data.toastActionLabel).toBe('撤销屏蔽');
+
+        // Clicking toast undo restores the node in 0 network requests while preserving user comments
+        data.triggerToastAction();
+        expect(data.previewData.nodeCount).toBe(2);
+        expect(data.isNodeExcluded('pro-爱尔兰-2x')).toBe(false);
+        expect(data.excludeNodes).toBe('# 保留用户注释');
+
+        // Blocking again & clicking chip / per-source toggle / clearAllExcludedNodes all restore cleanly
+        data.excludeSingleNode(targetNode);
+        expect(data.previewData.nodeCount).toBe(1);
+        data.excludeSingleNode(targetNode); // Toggle on per-source row restores directly
+        expect(data.previewData.nodeCount).toBe(2);
+
+        data.excludeSingleNode(targetNode);
+        expect(data.previewData.nodeCount).toBe(1);
+        data.clearAllExcludedNodes();
+        expect(data.previewData.nodeCount).toBe(2);
+        expect(data.getActiveExcludeRules()).toEqual([]);
+        expect(fetchMock.mock.calls.filter(([u]) => String(u) === '/api/preview').length).toBe(previewCallsAfterInit);
+
+        // 2. Editor inline QR plugin: remote subscription URL + single URI + multi-node YAML block
+        data.input = [
+            '# @name=主力机场',
+            subLine,
+            '# @prefix=[原生] ',
+            vlessLine,
+            'proxies:',
+            '  - { name: "🇭🇰 HK-01", type: trojan, server: hk.subsinker.test, port: 443, password: "p1" }',
+            '  - { name: "🇸🇬 SG-02", type: ss, server: sg.subsinker.test, port: 8388, cipher: aes-128-gcm, password: "p2" }'
+        ].join('\n');
+
+        await data.openEditorSourceQrModal({
+            editorId: 'input', index: 1, kind: 'remote', label: '订阅',
+            startLine: 2, endLine: 2, directiveStartLine: 1, totalSources: 3
+        });
+        expect(data.qrModalOpen).toBe(true);
+        expect(data.qrModalIsSingleNode).toBe(false);
+        expect(data.qrModalTitle).toBe('主力机场');
+        expect(data.qrModalUrl).toBe(subLine);
+        expect(data.qrSvgHtml).toContain('<svg');
+
+        await data.openEditorSourceQrModal({
+            editorId: 'input', index: 2, kind: 'uri', label: '节点',
+            startLine: 4, endLine: 4, directiveStartLine: 3, totalSources: 3
+        });
+        expect(data.qrModalIsSingleNode).toBe(true);
+        expect(data.qrModalTitle).toBe('[原生]🇯🇵 Tokyo-01');
+        expect(data.qrModalNodeMeta).toContain('VLESS');
+        expect(data.qrSvgHtml).toContain('<svg');
+
+        await data.openEditorSourceQrModal({
+            editorId: 'input', index: 3, kind: 'yamlBlock', label: 'YAML 块',
+            startLine: 5, endLine: 7, directiveStartLine: 5, totalSources: 3
+        });
+        expect(data.qrModalIsSingleNode).toBe(true);
+        expect(data.qrModalNodeList).toHaveLength(2);
+        expect(data.qrModalTitle).toBe('🇭🇰 HK-01');
+        data.stepQrModalNode(1);
+        expect(data.qrModalTitle).toBe('🇸🇬 SG-02');
+        expect(data.qrSvgHtml).toContain('<svg');
     });
 
     it('enforces modular component design with every JSX page, layout, app, and UI component strictly <= 500 lines', () => {

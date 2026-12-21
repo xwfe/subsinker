@@ -650,11 +650,18 @@ function buildThemeExtension(isDark) {
         '.cm-searchMatch.cm-searchMatch-selected': {
             backgroundColor: isDark ? 'rgba(16, 185, 129, 0.38)' : 'rgba(16, 185, 129, 0.35)'
         },
-        '.cm-subsinker-probe-btn': {
+        '.cm-subsinker-inline-actions': {
             display: 'inline-flex',
             alignItems: 'center',
-            gap: '3px',
+            gap: '4px',
             marginLeft: '8px',
+            verticalAlign: 'middle',
+            userSelect: 'none'
+        },
+        '.cm-subsinker-probe-btn, .cm-subsinker-qr-btn': {
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '3.5px',
             padding: '1px 7px',
             height: '19px',
             borderRadius: '9999px',
@@ -667,7 +674,9 @@ function buildThemeExtension(isDark) {
             userSelect: 'none',
             cursor: 'pointer',
             whiteSpace: 'nowrap',
-            transition: 'all 120ms ease',
+            transition: 'all 120ms ease'
+        },
+        '.cm-subsinker-probe-btn': {
             border: isDark ? '1px solid rgba(52, 211, 153, 0.35)' : '1px solid rgba(16, 185, 129, 0.38)',
             backgroundColor: isDark ? 'rgba(6, 78, 59, 0.45)' : 'rgba(236, 253, 245, 0.92)',
             color: isDark ? '#6ee7b7' : '#047857'
@@ -677,7 +686,18 @@ function buildThemeExtension(isDark) {
             borderColor: isDark ? 'rgba(52, 211, 153, 0.65)' : '#10b981',
             transform: 'translateY(-0.5px)'
         },
-        '.cm-subsinker-probe-btn:disabled': {
+        '.cm-subsinker-qr-btn': {
+            border: isDark ? '1px solid rgba(148, 163, 184, 0.3)' : '1px solid rgba(148, 163, 184, 0.42)',
+            backgroundColor: isDark ? 'rgba(30, 41, 59, 0.65)' : 'rgba(248, 250, 252, 0.95)',
+            color: isDark ? '#cbd5e1' : '#475569'
+        },
+        '.cm-subsinker-qr-btn:hover:not(:disabled)': {
+            backgroundColor: isDark ? 'rgba(14, 165, 233, 0.22)' : '#e0f2fe',
+            borderColor: isDark ? 'rgba(56, 189, 248, 0.55)' : '#38bdf8',
+            color: isDark ? '#7dd3fc' : '#0369a1',
+            transform: 'translateY(-0.5px)'
+        },
+        '.cm-subsinker-probe-btn:disabled, .cm-subsinker-qr-btn:disabled': {
             opacity: '0.5',
             cursor: 'not-allowed'
         },
@@ -692,6 +712,12 @@ function buildThemeExtension(isDark) {
             height: '5px',
             borderRadius: '9999px',
             backgroundColor: 'currentColor',
+            display: 'inline-block',
+            flexShrink: '0'
+        },
+        '.cm-subsinker-qr-icon': {
+            width: '9px',
+            height: '9px',
             display: 'inline-block',
             flexShrink: '0'
         }
@@ -1173,16 +1199,29 @@ class SourceProbeButtonWidget extends WidgetType {
     }
 
     toDOM() {
-        const btn = document.createElement('button');
-        btn.type = 'button';
+        const wrap = document.createElement('span');
+        wrap.className = 'cm-subsinker-inline-actions';
         const isLocked = Boolean(this.editorEntry?.locked);
         const isProbingThis = isLocked && Number(this.editorEntry?.probingLine || 0) === this.source.startLine;
 
-        btn.className = `cm-subsinker-probe-btn${isProbingThis ? ' is-probing' : ''}`;
-        btn.disabled = isLocked;
-        btn.setAttribute('data-probe-line', String(this.source.startLine));
-        btn.setAttribute('data-probe-kind', this.source.kind);
-        btn.title = this.source.kind === 'remote'
+        const buildDetail = () => ({
+            editorId: this.editorEntry?.id || 'input',
+            index: this.source.index,
+            kind: this.source.kind,
+            label: this.source.label,
+            startLine: this.source.startLine,
+            endLine: this.source.endLine,
+            directiveStartLine: this.source.directiveStartLine,
+            totalSources: this.totalSources
+        });
+
+        const probeBtn = document.createElement('button');
+        probeBtn.type = 'button';
+        probeBtn.className = `cm-subsinker-probe-btn${isProbingThis ? ' is-probing' : ''}`;
+        probeBtn.disabled = isLocked;
+        probeBtn.setAttribute('data-probe-line', String(this.source.startLine));
+        probeBtn.setAttribute('data-probe-kind', this.source.kind);
+        probeBtn.title = this.source.kind === 'remote'
             ? `仅体检此条订阅源 (#${this.source.index} · L${this.source.startLine})`
             : `仅体检此项节点/配置 (#${this.source.index} · L${this.source.startLine})`;
 
@@ -1190,34 +1229,48 @@ class SourceProbeButtonWidget extends WidgetType {
         dot.className = 'cm-subsinker-probe-dot';
         const text = document.createElement('span');
         text.textContent = isProbingThis ? '体检中…' : '体检';
-        btn.appendChild(dot);
-        btn.appendChild(text);
+        probeBtn.appendChild(dot);
+        probeBtn.appendChild(text);
 
-        btn.addEventListener('mousedown', (e) => {
+        const qrBtn = document.createElement('button');
+        qrBtn.type = 'button';
+        qrBtn.className = 'cm-subsinker-qr-btn';
+        qrBtn.disabled = isLocked;
+        qrBtn.setAttribute('data-qr-line', String(this.source.startLine));
+        qrBtn.setAttribute('data-qr-kind', this.source.kind);
+        qrBtn.title = this.source.kind === 'remote'
+            ? `生成此条订阅源扫码二维码 (#${this.source.index} · L${this.source.startLine})`
+            : `生成此项节点离线扫码二维码 (#${this.source.index} · L${this.source.startLine})`;
+        qrBtn.innerHTML = '<svg class="cm-subsinker-qr-icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.35"><rect x="1.2" y="1.2" width="3.6" height="3.6" rx="0.5"/><rect x="7.2" y="1.2" width="3.6" height="3.6" rx="0.5"/><rect x="1.2" y="7.2" width="3.6" height="3.6" rx="0.5"/><path d="M7.2 7.5h1.5v1.5H7.2zM9.3 9.3h1.5v1.5H9.3zM9.3 7.2h1.5" stroke-linecap="round"/></svg><span>二维码</span>';
+
+        const swallowMouseDown = (e) => {
             e.preventDefault();
             e.stopPropagation();
-        });
+        };
+        probeBtn.addEventListener('mousedown', swallowMouseDown);
+        qrBtn.addEventListener('mousedown', swallowMouseDown);
 
-        btn.addEventListener('click', (e) => {
+        probeBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
             if (this.editorEntry?.locked) return;
-            const detail = {
-                editorId: this.editorEntry?.id || 'input',
-                index: this.source.index,
-                kind: this.source.kind,
-                label: this.source.label,
-                startLine: this.source.startLine,
-                endLine: this.source.endLine,
-                directiveStartLine: this.source.directiveStartLine,
-                totalSources: this.totalSources
-            };
             if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
-                window.dispatchEvent(new CustomEvent('subsinker:probe-source', { detail }));
+                window.dispatchEvent(new CustomEvent('subsinker:probe-source', { detail: buildDetail() }));
             }
         });
 
-        return btn;
+        qrBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (this.editorEntry?.locked) return;
+            if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('subsinker:qr-source', { detail: buildDetail() }));
+            }
+        });
+
+        wrap.appendChild(probeBtn);
+        wrap.appendChild(qrBtn);
+        return wrap;
     }
 
     ignoreEvent() {
