@@ -1,6 +1,9 @@
-import { Compartment, EditorSelection, EditorState, Transaction } from '@codemirror/state';
+import { Compartment, EditorSelection, EditorState, StateEffect, Transaction } from '@codemirror/state';
 import {
+    Decoration,
     EditorView,
+    ViewPlugin,
+    WidgetType,
     crosshairCursor,
     drawSelection,
     dropCursor,
@@ -646,6 +649,51 @@ function buildThemeExtension(isDark) {
         },
         '.cm-searchMatch.cm-searchMatch-selected': {
             backgroundColor: isDark ? 'rgba(16, 185, 129, 0.38)' : 'rgba(16, 185, 129, 0.35)'
+        },
+        '.cm-subsinker-probe-btn': {
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '3px',
+            marginLeft: '8px',
+            padding: '1px 7px',
+            height: '19px',
+            borderRadius: '9999px',
+            fontSize: '10.5px',
+            lineHeight: '1',
+            fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+            fontWeight: '600',
+            letterSpacing: '0.01em',
+            verticalAlign: 'middle',
+            userSelect: 'none',
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+            transition: 'all 120ms ease',
+            border: isDark ? '1px solid rgba(52, 211, 153, 0.35)' : '1px solid rgba(16, 185, 129, 0.38)',
+            backgroundColor: isDark ? 'rgba(6, 78, 59, 0.45)' : 'rgba(236, 253, 245, 0.92)',
+            color: isDark ? '#6ee7b7' : '#047857'
+        },
+        '.cm-subsinker-probe-btn:hover:not(:disabled)': {
+            backgroundColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#d1fae5',
+            borderColor: isDark ? 'rgba(52, 211, 153, 0.65)' : '#10b981',
+            transform: 'translateY(-0.5px)'
+        },
+        '.cm-subsinker-probe-btn:disabled': {
+            opacity: '0.5',
+            cursor: 'not-allowed'
+        },
+        '.cm-subsinker-probe-btn.is-probing': {
+            opacity: '1',
+            borderColor: isDark ? 'rgba(56, 189, 248, 0.55)' : 'rgba(14, 165, 233, 0.5)',
+            backgroundColor: isDark ? 'rgba(12, 74, 110, 0.55)' : '#e0f2fe',
+            color: isDark ? '#7dd3fc' : '#0369a1'
+        },
+        '.cm-subsinker-probe-dot': {
+            width: '5px',
+            height: '5px',
+            borderRadius: '9999px',
+            backgroundColor: 'currentColor',
+            display: 'inline-block',
+            flexShrink: '0'
         }
     }, { dark: isDark });
 
@@ -807,6 +855,419 @@ function runTransactionBlockComment(view) {
 
 const registry = new Map();
 
+const refreshSourceProbeEffect = StateEffect.define();
+
+const SOURCE_DIRECTIVE_COMMENT_RE = /(?:^|[\s,;])@[A-Za-z][A-Za-z0-9_-]*/;
+const YAML_BLOCK_HEAD_RE = /^(?:proxies\s*:|-\s+(?:name|type|server|tag)\s*:)/i;
+const INI_PROXY_SECTION_RE = /^\s*\[(?:Proxy|server_local)\]\s*$/im;
+
+function analyzeMixedLines(rawText) {
+    if (!rawText || typeof rawText !== 'string') return [];
+    const rawLines = rawText.split('\n');
+    const out = [];
+    let inBlockComment = false;
+
+    for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
+        const rawFull = rawLines[lineIdx];
+        const line = rawFull.endsWith('\r') ? rawFull.slice(0, -1) : rawFull;
+        let codeBuf = '';
+        let commentBuf = '';
+        let inQuote = null;
+        let hasActiveCode = false;
+        let isUriLine = false;
+        let isHttpUriLine = false;
+        let isExactRuleLine = false;
+        let isSurgeLine = false;
+        let seenEqualsOnLine = false;
+
+        let i = 0;
+        while (i < line.length) {
+            if (inBlockComment) {
+                const closeIdx = line.indexOf('*/', i);
+                if (closeIdx === -1) {
+                    commentBuf += line.slice(i);
+                    i = line.length;
+                    break;
+                }
+                commentBuf += line.slice(i, closeIdx + 2);
+                i = closeIdx + 2;
+                inBlockComment = false;
+                continue;
+            }
+
+            const ch = line[i];
+            const next = i + 1 < line.length ? line[i + 1] : '';
+            const prev = i > 0 ? line[i - 1] : '';
+
+            if (inQuote) {
+                if (ch === '\\' && i + 1 < line.length) {
+                    codeBuf += line.slice(i, i + 2);
+                    i += 2;
+                    continue;
+                }
+                codeBuf += ch;
+                if (ch === inQuote) inQuote = null;
+                i += 1;
+                continue;
+            }
+
+            if (ch === '/' && next === '*') {
+                const canStartBlock = !hasActiveCode || (isUriLine ? (prev === ' ' || prev === '\t') : true);
+                if (canStartBlock) {
+                    const closeIdx = line.indexOf('*/', i + 2);
+                    if (closeIdx === -1) {
+                        commentBuf += line.slice(i);
+                        inBlockComment = true;
+                        i = line.length;
+                        break;
+                    }
+                    commentBuf += line.slice(i, closeIdx + 2);
+                    i = closeIdx + 2;
+                    continue;
+                }
+            }
+
+            if (ch === '/' && next === '/') {
+                const canStartSlash = !hasActiveCode
+                    || prev === ' '
+                    || prev === '\t'
+                    || (!isUriLine && ',}]"\''.includes(prev));
+                if (canStartSlash) {
+                    commentBuf += line.slice(i);
+                    break;
+                }
+            }
+
+            if (ch === ';' && !hasActiveCode) {
+                commentBuf += line.slice(i);
+                break;
+            }
+
+            if (ch === '#') {
+                let canStartHash = false;
+                if (!hasActiveCode) canStartHash = true;
+                else if (isExactRuleLine) canStartHash = false;
+                else if (isUriLine) canStartHash = isHttpUriLine && (prev === ' ' || prev === '\t');
+                else if (isSurgeLine && !seenEqualsOnLine) canStartHash = false;
+                else canStartHash = prev === ' ' || prev === '\t' || ',}]'.includes(prev);
+
+                if (canStartHash) {
+                    commentBuf += line.slice(i);
+                    break;
+                }
+            }
+
+            if (!hasActiveCode && ch !== ' ' && ch !== '\t') {
+                hasActiveCode = true;
+                const rest = line.slice(i);
+                const uriMatch = rest.match(URI_SCHEME_RE);
+                if (uriMatch) {
+                    isUriLine = true;
+                    const s = uriMatch[1].toLowerCase();
+                    isHttpUriLine = s === 'http' || s === 'https';
+                } else if (rest.toLowerCase().startsWith('exact:')) {
+                    isExactRuleLine = true;
+                } else if (SURGE_LINE_RE.test(rest)) {
+                    isSurgeLine = true;
+                }
+            }
+
+            if (ch === '=') seenEqualsOnLine = true;
+
+            if (!isUriLine && !isExactRuleLine && (ch === '"' || ch === "'")) {
+                const isMidWordApostrophe = ch === "'" && prev && /[A-Za-z0-9_]/.test(prev);
+                if (!isMidWordApostrophe) inQuote = ch;
+            }
+
+            codeBuf += ch;
+            i += 1;
+        }
+
+        const code = codeBuf.replace(/[ \t]+$/, '');
+        const trimmedCode = code.trim();
+        const trimmedComment = commentBuf.trim();
+        out.push({
+            lineNumber: lineIdx + 1,
+            rawCode: code,
+            trimmedCode,
+            hasCode: trimmedCode.length > 0,
+            isBlank: trimmedCode.length === 0 && trimmedComment.length === 0,
+            hasDirectiveComment: trimmedCode.length === 0 && SOURCE_DIRECTIVE_COMMENT_RE.test(trimmedComment)
+        });
+    }
+
+    return out;
+}
+
+/**
+ * Detect discrete subscription URLs, proxy share URIs, Surge/QuanX lines, inline objects,
+ * Base64 blocks, YAML blocks, or full config documents inside the mixed `#input` editor.
+ * Returns 1-based `{ index, kind, label, startLine, endLine, directiveStartLine }` items.
+ */
+function detectMixedSourceLines(docText) {
+    const analyzed = analyzeMixedLines(docText);
+    if (analyzed.length === 0) return [];
+
+    const activeLines = analyzed.filter(l => l.hasCode);
+    if (activeLines.length === 0) return [];
+
+    const findDirectiveStart = (startLine) => {
+        let dirStart = startLine;
+        for (let ln = startLine - 1; ln >= 1; ln--) {
+            const prev = analyzed[ln - 1];
+            if (!prev || prev.isBlank || prev.hasCode) break;
+            if (prev.hasDirectiveComment) {
+                dirStart = ln;
+            }
+        }
+        return dirStart;
+    };
+
+    const strippedJoined = analyzed.map(l => l.rawCode).join('\n');
+    const firstActive = activeLines[0];
+    const lastActive = activeLines[activeLines.length - 1];
+
+    // Whole-document Sing-Box JSON config (`{ ... "outbounds": [...] ... }`)
+    if (
+        firstActive.trimmedCode.startsWith('{') &&
+        lastActive.trimmedCode.endsWith('}') &&
+        strippedJoined.includes('"outbounds"') &&
+        activeLines.length > 1
+    ) {
+        return [{
+            index: 1,
+            kind: 'configDoc',
+            label: 'JSON 配置',
+            startLine: firstActive.lineNumber,
+            endLine: lastActive.lineNumber,
+            directiveStartLine: findDirectiveStart(firstActive.lineNumber)
+        }];
+    }
+
+    // Whole-document Surge / Loon / Quantumult X INI config
+    if (INI_PROXY_SECTION_RE.test(strippedJoined)) {
+        return [{
+            index: 1,
+            kind: 'configDoc',
+            label: 'INI 配置',
+            startLine: firstActive.lineNumber,
+            endLine: lastActive.lineNumber,
+            directiveStartLine: findDirectiveStart(firstActive.lineNumber)
+        }];
+    }
+
+    // Whole-document Clash YAML config (`proxies:` + `proxy-groups:` or `rules:`)
+    if (
+        /^\s*proxies\s*:/im.test(strippedJoined) &&
+        /^\s*(?:proxy-groups|rules|proxy-providers)\s*:/im.test(strippedJoined)
+    ) {
+        return [{
+            index: 1,
+            kind: 'configDoc',
+            label: 'YAML 配置',
+            startLine: firstActive.lineNumber,
+            endLine: lastActive.lineNumber,
+            directiveStartLine: findDirectiveStart(firstActive.lineNumber)
+        }];
+    }
+
+    const sources = [];
+    let yamlStart = 0;
+    let yamlEnd = 0;
+
+    const pushSource = (kind, label, startLine, endLine) => {
+        sources.push({
+            index: sources.length + 1,
+            kind,
+            label,
+            startLine,
+            endLine,
+            directiveStartLine: findDirectiveStart(startLine)
+        });
+    };
+
+    const flushYaml = () => {
+        if (!yamlStart) return;
+        pushSource('yamlBlock', 'YAML 块', yamlStart, yamlEnd);
+        yamlStart = 0;
+        yamlEnd = 0;
+    };
+
+    for (const item of analyzed) {
+        if (!item.hasCode) {
+            if (item.hasDirectiveComment && yamlStart) {
+                flushYaml();
+            }
+            continue;
+        }
+
+        const line = item.trimmedCode;
+        const uriMatch = line.match(URI_SCHEME_RE);
+        if (uriMatch) {
+            flushYaml();
+            const scheme = uriMatch[1].toLowerCase();
+            const isRemote = scheme === 'http' || scheme === 'https';
+            pushSource(
+                isRemote ? 'remote' : 'uri',
+                isRemote ? '订阅' : '节点',
+                item.lineNumber,
+                item.lineNumber
+            );
+            continue;
+        }
+
+        if (SURGE_LINE_RE.test(line)) {
+            flushYaml();
+            pushSource('surgeLine', '节点', item.lineNumber, item.lineNumber);
+            continue;
+        }
+
+        if (!yamlStart && /^(?:-\s*)?\{.*\}\s*,?$/.test(line)) {
+            pushSource('inlineObject', '节点', item.lineNumber, item.lineNumber);
+            continue;
+        }
+
+        if (YAML_BLOCK_HEAD_RE.test(line)) {
+            if (!yamlStart) yamlStart = item.lineNumber;
+            yamlEnd = item.lineNumber;
+            continue;
+        }
+
+        if (yamlStart && (/^\s+\S/.test(item.rawCode) || /^-\s+/.test(line))) {
+            yamlEnd = item.lineNumber;
+            continue;
+        }
+
+        flushYaml();
+        if (BASE64_BLOCK_RE.test(line) && !line.includes(':')) {
+            pushSource('base64', 'Base64', item.lineNumber, item.lineNumber);
+        } else {
+            pushSource('raw', '节点', item.lineNumber, item.lineNumber);
+        }
+    }
+
+    flushYaml();
+    return sources;
+}
+
+class SourceProbeButtonWidget extends WidgetType {
+    constructor(source, totalSources, editorEntry) {
+        super();
+        this.source = source;
+        this.totalSources = totalSources;
+        this.editorEntry = editorEntry;
+    }
+
+    eq(other) {
+        return (
+            other instanceof SourceProbeButtonWidget &&
+            this.source.index === other.source.index &&
+            this.source.kind === other.source.kind &&
+            this.source.startLine === other.source.startLine &&
+            this.source.endLine === other.source.endLine &&
+            this.source.directiveStartLine === other.source.directiveStartLine &&
+            this.totalSources === other.totalSources &&
+            Boolean(this.editorEntry?.locked) === Boolean(other.editorEntry?.locked) &&
+            Number(this.editorEntry?.probingLine || 0) === Number(other.editorEntry?.probingLine || 0)
+        );
+    }
+
+    toDOM() {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isLocked = Boolean(this.editorEntry?.locked);
+        const isProbingThis = isLocked && Number(this.editorEntry?.probingLine || 0) === this.source.startLine;
+
+        btn.className = `cm-subsinker-probe-btn${isProbingThis ? ' is-probing' : ''}`;
+        btn.disabled = isLocked;
+        btn.setAttribute('data-probe-line', String(this.source.startLine));
+        btn.setAttribute('data-probe-kind', this.source.kind);
+        btn.title = this.source.kind === 'remote'
+            ? `仅体检此条订阅源 (#${this.source.index} · L${this.source.startLine})`
+            : `仅体检此项节点/配置 (#${this.source.index} · L${this.source.startLine})`;
+
+        const dot = document.createElement('span');
+        dot.className = 'cm-subsinker-probe-dot';
+        const text = document.createElement('span');
+        text.textContent = isProbingThis ? '体检中…' : '体检';
+        btn.appendChild(dot);
+        btn.appendChild(text);
+
+        btn.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+        });
+
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (this.editorEntry?.locked) return;
+            const detail = {
+                editorId: this.editorEntry?.id || 'input',
+                index: this.source.index,
+                kind: this.source.kind,
+                label: this.source.label,
+                startLine: this.source.startLine,
+                endLine: this.source.endLine,
+                directiveStartLine: this.source.directiveStartLine,
+                totalSources: this.totalSources
+            };
+            if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('subsinker:probe-source', { detail }));
+            }
+        });
+
+        return btn;
+    }
+
+    ignoreEvent() {
+        return true;
+    }
+}
+
+function buildSourceProbeDecorations(state, editorEntry) {
+    const docText = state.doc.toString();
+    if (!docText || !docText.trim()) return Decoration.none;
+    const sources = detectMixedSourceLines(docText);
+    if (sources.length === 0) return Decoration.none;
+
+    const widgets = [];
+    for (const src of sources) {
+        if (src.startLine < 1 || src.startLine > state.doc.lines) continue;
+        const line = state.doc.line(src.startLine);
+        widgets.push(
+            Decoration.widget({
+                widget: new SourceProbeButtonWidget(src, sources.length, editorEntry),
+                side: 1
+            }).range(line.to)
+        );
+    }
+
+    return Decoration.set(widgets, true);
+}
+
+function createSourceProbeExtension(editorEntry) {
+    return ViewPlugin.fromClass(
+        class {
+            constructor(view) {
+                this.decorations = buildSourceProbeDecorations(view.state, editorEntry);
+            }
+
+            update(update) {
+                const forceRefresh = update.transactions.some(tr =>
+                    tr.effects.some(ef => ef.is(refreshSourceProbeEffect))
+                );
+                if (update.docChanged || forceRefresh) {
+                    this.decorations = buildSourceProbeDecorations(update.state, editorEntry);
+                }
+            }
+        },
+        {
+            decorations: (v) => v.decorations
+        }
+    );
+}
+
 function isDarkActive() {
     return typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
 }
@@ -830,19 +1291,26 @@ function mountEditorContainer(container) {
     const mode = container.getAttribute('data-subsinker-cm') || 'mixed';
     const initialConfigType = container.getAttribute('data-cm-config-type') || 'singbox';
     const isReadonly = container.getAttribute('data-cm-readonly') === 'true' || textarea.hasAttribute('readonly');
+    const enableSourceProbe = container.getAttribute('data-cm-source-probe') === 'true';
     const placeholderText = textarea.getAttribute('placeholder') || '';
 
     const langCompartment = new Compartment();
     const themeCompartment = new Compartment();
+    const lockCompartment = new Compartment();
 
     const entry = {
         id: targetId,
         mode,
         configType: initialConfigType,
+        isReadonly,
+        enableSourceProbe,
+        locked: false,
+        probingLine: 0,
         container,
         textarea,
         langCompartment,
         themeCompartment,
+        lockCompartment,
         view: null,
         syncingFromCm: false
     };
@@ -850,15 +1318,24 @@ function mountEditorContainer(container) {
     const customCommentKeymap = keymap.of([
         {
             key: 'Mod-/',
-            run: (view) => runTransactionLineComment(view, resolveDefaultLinePrefix(entry.mode, entry.configType))
+            run: (view) => {
+                if (entry.locked || entry.isReadonly) return true;
+                return runTransactionLineComment(view, resolveDefaultLinePrefix(entry.mode, entry.configType));
+            }
         },
         {
             key: 'Shift-Alt-a',
-            run: (view) => runTransactionBlockComment(view)
+            run: (view) => {
+                if (entry.locked || entry.isReadonly) return true;
+                return runTransactionBlockComment(view);
+            }
         },
         {
             key: 'Mod-Shift-/',
-            run: (view) => runTransactionBlockComment(view)
+            run: (view) => {
+                if (entry.locked || entry.isReadonly) return true;
+                return runTransactionBlockComment(view);
+            }
         }
     ]);
 
@@ -882,6 +1359,7 @@ function mountEditorContainer(container) {
             highlightSelectionMatches(),
             EditorView.lineWrapping,
             isReadonly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
+            lockCompartment.of([]),
             placeholderText ? cmPlaceholder(placeholderText) : [],
             isReadonly ? [] : customCommentKeymap,
             keymap.of([
@@ -893,6 +1371,7 @@ function mountEditorContainer(container) {
             ]),
             langCompartment.of(resolveLanguageExtension(mode, initialConfigType)),
             themeCompartment.of(buildThemeExtension(isDarkActive())),
+            enableSourceProbe ? createSourceProbeExtension(entry) : [],
             EditorView.updateListener.of((update) => {
                 if (update.docChanged) {
                     syncTextareaFromCm(textarea, update.state.doc.toString(), entry);
@@ -1000,6 +1479,40 @@ const SubSinkerEditor = {
         return registry.get(id)?.view || null;
     },
 
+    isLocked(id) {
+        return Boolean(registry.get(id)?.locked);
+    },
+
+    setLocked(id, locked, options = {}) {
+        const entry = registry.get(id);
+        if (!entry) return false;
+        const nextLocked = Boolean(locked);
+        const nextProbingLine = nextLocked ? (Number(options.probingLine) || 0) : 0;
+        entry.locked = nextLocked;
+        entry.probingLine = nextProbingLine;
+        entry.container.setAttribute('data-cm-locked', nextLocked ? 'true' : 'false');
+        if (nextLocked && entry.view?.contentDOM && typeof entry.view.contentDOM.blur === 'function') {
+            entry.view.contentDOM.blur();
+        }
+        const effects = [
+            entry.lockCompartment.reconfigure(
+                nextLocked ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []
+            )
+        ];
+        if (entry.enableSourceProbe) {
+            effects.push(refreshSourceProbeEffect.of(nextProbingLine));
+        }
+        entry.view.dispatch({ effects });
+        return true;
+    },
+
+    detectSources(idOrText) {
+        if (registry.has(idOrText)) {
+            return detectMixedSourceLines(registry.get(idOrText).view.state.doc.toString());
+        }
+        return detectMixedSourceLines(typeof idOrText === 'string' ? idOrText : '');
+    },
+
     setValue(id, nextText, options = {}) {
         const entry = registry.get(id);
         const normalized = String(nextText ?? '');
@@ -1011,7 +1524,7 @@ const SubSinkerEditor = {
             changes: { from: 0, to: current.length, insert: normalized },
             annotations: addToHistory ? [] : [Transaction.addToHistory.of(false)]
         });
-        if (options.focus) {
+        if (options.focus && !entry.locked) {
             entry.view.focus();
         }
         return true;
@@ -1019,14 +1532,14 @@ const SubSinkerEditor = {
 
     toggleLineComment(id, explicitPrefix = '') {
         const entry = registry.get(id);
-        if (!entry) return false;
+        if (!entry || entry.locked || entry.isReadonly) return false;
         const prefix = explicitPrefix || resolveDefaultLinePrefix(entry.mode, entry.configType);
         return runTransactionLineComment(entry.view, prefix);
     },
 
     toggleBlockComment(id) {
         const entry = registry.get(id);
-        if (!entry) return false;
+        if (!entry || entry.locked || entry.isReadonly) return false;
         return runTransactionBlockComment(entry.view);
     },
 
@@ -1069,7 +1582,9 @@ const SubSinkerEditor = {
             selection: EditorSelection.range(fromPos, toPos),
             effects: EditorView.scrollIntoView(fromPos, { y: 'center' })
         });
-        entry.view.focus();
+        if (!entry.locked) {
+            entry.view.focus();
+        }
         return true;
     }
 };
@@ -1080,6 +1595,8 @@ export {
     subSinkerJsoncLanguage,
     subSinkerSurgeOrYamlLanguage,
     subSinkerFoldExtension,
+    detectMixedSourceLines,
+    createSourceProbeExtension,
     SubSinkerEditor
 };
 

@@ -105,8 +105,7 @@ export function splitMixedInput(input) {
             continue;
         }
 
-        if (/^(-\s*)?\{.*\}\s*,?\s*$/.test(line)) {
-            flushYamlBuffer();
+        if (yamlBuffer.length === 0 && /^(-\s*)?\{.*\}\s*,?\s*$/.test(line)) {
             segments.push(attachDirectives({
                 kind: 'inlineObject',
                 raw: line.replace(/,\s*$/, ''),

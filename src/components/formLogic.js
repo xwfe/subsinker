@@ -2196,6 +2196,20 @@ export const formLogicFn = (t) => {
             linksStale: false,
             activeWorkspace: 'hub',
             showExtendedClientLinks: false,
+            inputEditorLocked: false,
+            previewLockLabel: '',
+            probingSingleLine: 0,
+            inspectedNodeOrdinal: -1,
+            inspectedIpKey: '',
+            inspectedIpContext: 'global',
+            inspectedIpSourceIndex: 0,
+            inspectedIpOrdinal: -1,
+            inspectedIpNode: null,
+            inspectedIpLoading: false,
+            inspectedIpError: '',
+            inspectedIpReport: null,
+            nodeIpProbeMap: {},
+            nodeIpProbingMap: {},
             converterInput: '',
             converterOutput: '',
             converterTarget: 'clash-meta',
@@ -2316,10 +2330,10 @@ export const formLogicFn = (t) => {
                     }
                     // Pure comment / blank-line / whitespace edits do NOT invalidate preview, links, shortlinks, or caches
                     if (nextCompacted.compacted === this._lastEffectiveInput) {
-                        if (this.previewData && nextCompacted.lineMap.length > 0) {
+                        if (this.previewData && !this.previewData.isScopedPreview && nextCompacted.lineMap.length > 0) {
                             attachAndRemapPreviewLineNumbersLocal(this.previewData, nextCompacted.lineMap);
                         }
-                        if (this._cachedPreviewBase && nextCompacted.lineMap.length > 0) {
+                        if (this._cachedPreviewBase && !this.previewData?.isScopedPreview && nextCompacted.lineMap.length > 0) {
                             attachAndRemapPreviewLineNumbersLocal(this._cachedPreviewBase, nextCompacted.lineMap);
                         }
                         return;
@@ -2478,6 +2492,14 @@ export const formLogicFn = (t) => {
                             this.runOfflineConvert();
                         }
                     });
+                    if (window.__subSinkerProbeSourceListener && typeof window.removeEventListener === 'function') {
+                        window.removeEventListener('subsinker:probe-source', window.__subSinkerProbeSourceListener);
+                    }
+                    window.__subSinkerProbeSourceListener = (e) => {
+                        if (!e?.detail || (e.detail.editorId && e.detail.editorId !== 'input')) return;
+                        this.previewSingleSource(e.detail);
+                    };
+                    window.addEventListener('subsinker:probe-source', window.__subSinkerProbeSourceListener);
                 }
 
                 this.syncConverterOutputEditorMode();
@@ -2571,7 +2593,28 @@ export const formLogicFn = (t) => {
                 }
             },
 
+            isInputLocked() {
+                return Boolean(this.inputEditorLocked || this.previewLoading || this.sourcePolicySaving);
+            },
+
+            getInputLockMessage() {
+                if (this.previewLockLabel) return this.previewLockLabel;
+                if (this.sourcePolicySaving) return '正在写回单源策略并刷新体检，输入区已临时锁定…';
+                return '正在执行节点体检，输入区已临时锁定…';
+            },
+
+            setEditorInputLocked(locked, probingLine = 0, label = '') {
+                const active = Boolean(locked);
+                this.inputEditorLocked = active;
+                this.probingSingleLine = active ? (Number(probingLine) || 0) : 0;
+                this.previewLockLabel = active ? (label || '正在执行节点体检，输入区已临时锁定…') : '';
+                if (typeof window !== 'undefined' && window.SubSinkerEditor && typeof window.SubSinkerEditor.setLocked === 'function') {
+                    window.SubSinkerEditor.setLocked('input', active, { probingLine: this.probingSingleLine });
+                }
+            },
+
             toggleLineComment(field = 'input', textareaId = 'input') {
+                if (field === 'input' && this.isInputLocked()) return;
                 if (typeof window !== 'undefined' && window.SubSinkerEditor && window.SubSinkerEditor.has(textareaId)) {
                     const defaultPrefix = (field === 'configEditor' && this.configType === 'singbox') ? '// ' : '# ';
                     window.SubSinkerEditor.toggleLineComment(textareaId, defaultPrefix);
@@ -2641,6 +2684,7 @@ export const formLogicFn = (t) => {
             },
 
             toggleBlockComment(field = 'input', textareaId = 'input') {
+                if (field === 'input' && this.isInputLocked()) return;
                 if (typeof window !== 'undefined' && window.SubSinkerEditor && window.SubSinkerEditor.has(textareaId)) {
                     window.SubSinkerEditor.toggleBlockComment(textareaId);
                     return;
@@ -2718,6 +2762,10 @@ export const formLogicFn = (t) => {
 
             handleEditorKeydown(event, field = 'input', textareaId = 'input') {
                 if (!event) return;
+                if (field === 'input' && this.isInputLocked()) {
+                    if (typeof event.preventDefault === 'function') event.preventDefault();
+                    return;
+                }
                 const hasMod = Boolean(event.metaKey || event.ctrlKey);
                 if (hasMod && !event.shiftKey && !event.altKey && (event.key === '/' || event.code === 'Slash')) {
                     event.preventDefault();
@@ -2735,6 +2783,7 @@ export const formLogicFn = (t) => {
             },
 
             fillDemoNodes() {
+                if (this.isInputLocked()) return;
                 const sep = ':' + '//';
                 const u = (scheme, rest) => scheme + sep + rest;
                 const host = 'node.example.com';
@@ -2787,6 +2836,7 @@ export const formLogicFn = (t) => {
             },
 
             cleanAndDedupeInput() {
+                if (this.isInputLocked()) return;
                 if (!this.input || !this.input.trim()) return;
                 const rawLines = this.input.split(/\r?\n/);
                 const strippedLines = stripCommentsPreservingLines(this.input).split(/\r?\n/);
@@ -2826,6 +2876,7 @@ export const formLogicFn = (t) => {
             },
 
             runNodeHealthCheck() {
+                if (this.isInputLocked()) return Promise.resolve();
                 if (!(this.input || '').trim()) {
                     this.validationMessage = '请先粘贴或输入至少一条订阅地址或节点链接。';
                     this.notify(this.validationMessage, 'error');
@@ -2840,6 +2891,7 @@ export const formLogicFn = (t) => {
             },
 
             async previewNodes(preserveTableState = false) {
+                if (this.previewLoading) return;
                 if (!this.input || !this.input.trim()) return;
                 const { compacted: cleanConfig, lineMap } = compactMixedInputWithLineMapLocal(this.input);
                 if (!cleanConfig) {
@@ -2851,6 +2903,9 @@ export const formLogicFn = (t) => {
                 this._lastEffectiveInput = cleanConfig;
                 this._lastEffectiveExclude = cleanExclude;
                 this.previewLoading = true;
+                if (!this.sourcePolicySaving) {
+                    this.setEditorInputLocked(true, 0, '正在体检全部输入源，输入区已临时锁定…');
+                }
                 try {
                     const response = await fetch('/api/preview', {
                         method: 'POST',
@@ -2878,6 +2933,9 @@ export const formLogicFn = (t) => {
                         throw new Error(await response.text());
                     }
                     const freshData = attachAndRemapPreviewLineNumbersLocal(await response.json(), lineMap);
+                    freshData.isScopedPreview = false;
+                    freshData.scopedSourceLine = 0;
+                    freshData.scopedLabel = '';
                     this.previewData = freshData;
                     this._cachedPreviewBase = buildPreviewCacheBaseLocal(freshData);
                     this.previewStale = false;
@@ -2888,9 +2946,11 @@ export const formLogicFn = (t) => {
                         this.selectedSourceFilter = 0;
                         this.inspectedSourceIndex = 0;
                         this.closeInspectedNode();
+                        this.closeInspectedIpNode();
                         this.scrollToOutput('node-preview-panel');
-                    } else if (this.inspectedNodeKey) {
-                        this.closeInspectedNode();
+                    } else {
+                        if (this.inspectedNodeKey) this.closeInspectedNode();
+                        if (this.inspectedIpKey) this.closeInspectedIpNode();
                     }
                     // Simple node previews are recorded strictly on this device (localStorage), never synced to backend KV.
                     this.recordLocalPreviewSnapshot(this.previewData);
@@ -2899,6 +2959,103 @@ export const formLogicFn = (t) => {
                     this.notify(this.validationMessage, 'error');
                 } finally {
                     this.previewLoading = false;
+                    if (!this.sourcePolicySaving) {
+                        this.setEditorInputLocked(false);
+                    }
+                }
+            },
+
+            async previewSingleSource(detail = {}) {
+                if (this.isInputLocked()) return;
+                if (!this.input || !this.input.trim()) return;
+                const rawLines = String(this.input).split(/\r?\n/);
+                const anchorLine = Math.max(1, Math.min(rawLines.length, Number(detail.startLine) || 1));
+                const sliceStart = Math.max(1, Math.min(anchorLine, Number(detail.directiveStartLine) || anchorLine));
+                const sliceEnd = Math.min(rawLines.length, Math.max(anchorLine, Number(detail.endLine) || anchorLine));
+                const slicedText = rawLines.slice(sliceStart - 1, sliceEnd).join('\n');
+                const { compacted: cleanSlice, lineMap: localLineMap } = compactMixedInputWithLineMapLocal(slicedText);
+                if (!cleanSlice) {
+                    this.notify('该行当前无有效订阅或节点内容', 'error');
+                    return;
+                }
+                const lineOffset = sliceStart - 1;
+                const globalLineMap = localLineMap.map((entry) => (
+                    entry && typeof entry === 'object'
+                        ? {
+                            ...entry,
+                            startLine: (Number(entry.startLine) || 1) + lineOffset,
+                            endLine: (Number(entry.endLine) || Number(entry.startLine) || 1) + lineOffset
+                        }
+                        : entry
+                ));
+                const fullCompacted = compactMixedInputWithLineMapLocal(this.input).compacted;
+                const cleanExclude = compactExcludeRulesLocal(this.excludeNodes);
+                this._lastEffectiveInput = fullCompacted;
+                this._lastEffectiveExclude = cleanExclude;
+
+                const lockMsg = `正在体检第 ${anchorLine} 行${detail.kind === 'remote' ? '订阅源' : '节点'}，输入区已临时锁定…`;
+                this.previewLoading = true;
+                this.setEditorInputLocked(true, anchorLine, lockMsg);
+                try {
+                    const response = await fetch('/api/preview', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            config: cleanSlice,
+                            mode: this.clashMode,
+                            ua: this.customUA,
+                            dedupe: this.dedupeNodes,
+                            filterInfoNodes: this.filterInfoNodes,
+                            exclude: cleanExclude,
+                            replace: this.nodeReplace || '',
+                            rename: (this.nodeRename || '').trim(),
+                            includeNodePayloads: true
+                        })
+                    });
+                    if (response.status === 401) {
+                        this.notify('登录会话已过期，正在返回登录页…', 'error');
+                        if (typeof window !== 'undefined' && window.location?.reload) {
+                            setTimeout(() => window.location.reload(), 600);
+                        }
+                        return;
+                    }
+                    if (!response.ok) {
+                        throw new Error(await response.text());
+                    }
+                    const freshData = attachAndRemapPreviewLineNumbersLocal(await response.json(), globalLineMap);
+                    const totalSources = Number(detail.totalSources) || 1;
+                    freshData.isScopedPreview = totalSources > 1;
+                    freshData.scopedSourceLine = anchorLine;
+                    freshData.scopedLabel = detail.label
+                        ? `第 ${anchorLine} 行 · ${detail.label}`
+                        : `第 ${anchorLine} 行`;
+                    this.previewData = freshData;
+                    this._cachedPreviewBase = buildPreviewCacheBaseLocal(freshData);
+                    this.previewStale = false;
+                    this.nodeSourceCache = {};
+                    this.outputTab = 'preview';
+                    this.nodeSearchQuery = '';
+                    this.selectedSourceFilter = 0;
+                    this.closeInspectedNode();
+                    this.closeInspectedIpNode();
+                    if (Array.isArray(freshData.sources) && freshData.sources.length === 1) {
+                        const firstSrc = freshData.sources[0];
+                        this.inspectedSourceIndex = firstSrc.index;
+                        this.loadSourcePolicyDraft(firstSrc);
+                        this.showPreviewNodesTable = true;
+                    } else {
+                        this.inspectedSourceIndex = 0;
+                    }
+                    this.scrollToOutput('node-preview-panel');
+                    this.notify(`第 ${anchorLine} 行单源体检完成（解析 ${freshData.nodeCount || 0} 个有效节点）`, 'success');
+                } catch (error) {
+                    this.validationMessage = error?.message || '单源节点体检失败';
+                    this.notify(this.validationMessage, 'error');
+                } finally {
+                    this.previewLoading = false;
+                    if (!this.sourcePolicySaving) {
+                        this.setEditorInputLocked(false);
+                    }
                 }
             },
 
@@ -2906,6 +3063,9 @@ export const formLogicFn = (t) => {
                 if (!this._cachedPreviewBase || this.previewStale || !this.previewData) {
                     return false;
                 }
+                const prevScoped = Boolean(this.previewData.isScopedPreview);
+                const prevScopedLine = this.previewData.scopedSourceLine || 0;
+                const prevScopedLabel = this.previewData.scopedLabel || '';
                 const nextPreview = recomputePreviewDataLocal(this._cachedPreviewBase, {
                     dedupeNodes: Boolean(this.dedupeNodes),
                     filterInfoNodes: Boolean(this.filterInfoNodes),
@@ -2914,6 +3074,9 @@ export const formLogicFn = (t) => {
                     nodeRename: this.nodeRename || ''
                 });
                 if (!nextPreview) return false;
+                nextPreview.isScopedPreview = prevScoped;
+                nextPreview.scopedSourceLine = prevScopedLine;
+                nextPreview.scopedLabel = prevScopedLabel;
                 this.previewData = nextPreview;
                 this.nodeSourceCache = {};
                 if (this.inspectedNodeKey) {
@@ -2936,6 +3099,7 @@ export const formLogicFn = (t) => {
                 this.inspectedSourceIndex = 0;
                 this.nodeSourceCache = {};
                 this.closeInspectedNode();
+                this.closeInspectedIpNode();
                 this.previewClashConfigOpen = false;
             },
 
@@ -2972,6 +3136,253 @@ export const formLogicFn = (t) => {
                 this.inspectedNodeLoading = false;
             },
 
+            getNodeServerHost(node) {
+                if (!node || typeof node !== 'object') return '';
+                const direct = node?.nodePayload?.clashObj?.server
+                    || node?.nodePayload?.singboxObj?.server
+                    || node?.server
+                    || '';
+                if (direct) return String(direct).trim();
+                const shareUri = String(node?.nodePayload?.shareUri || '').trim();
+                if (shareUri && shareUri.includes(':' + '//')) {
+                    try {
+                        const parsed = new URL(shareUri);
+                        if (parsed.hostname) return parsed.hostname.replace(/^\[|\]$/g, '');
+                    } catch {
+                        // Ignore non-standard base64 vmess:// share URIs; backend will resolve from config
+                    }
+                }
+                return '';
+            },
+
+            getNodeIpStoreKey(node, fallbackOrdinal = -1) {
+                const host = this.getNodeServerHost(node);
+                if (host) return `host:${host.toLowerCase()}`;
+                const sIdx = Number(node?.sourceIndex) || 0;
+                const nOrd = typeof node?.sourceNodeIndex === 'number' ? node.sourceNodeIndex : fallbackOrdinal;
+                return `node:${sIdx}:${nOrd}:${node?.name || ''}`;
+            },
+
+            getNodeIpInspectKey(node, context = 'global', fallbackOrdinal = -1) {
+                const sIdx = Number(node?.sourceIndex) || 0;
+                const nOrd = typeof node?.sourceNodeIndex === 'number' ? node.sourceNodeIndex : fallbackOrdinal;
+                return `${context}:${sIdx}:${nOrd}:${node?.name || ''}`;
+            },
+
+            isInspectedIpNode(node, context = 'global', fallbackOrdinal = -1) {
+                if (!node || !this.inspectedIpKey) return false;
+                return this.inspectedIpKey === this.getNodeIpInspectKey(node, context, fallbackOrdinal);
+            },
+
+            getNodeIpReport(node, fallbackOrdinal = -1) {
+                if (!node || !this.nodeIpProbeMap) return null;
+                return this.nodeIpProbeMap[this.getNodeIpStoreKey(node, fallbackOrdinal)] || null;
+            },
+
+            isNodeIpProbing(node, fallbackOrdinal = -1) {
+                if (!node || !this.nodeIpProbingMap) return false;
+                return Boolean(this.nodeIpProbingMap[this.getNodeIpStoreKey(node, fallbackOrdinal)]);
+            },
+
+            getNodeIpBadgeText(node, fallbackOrdinal = -1) {
+                if (!node || node.isInfoHint) return '';
+                if (this.isNodeIpProbing(node, fallbackOrdinal)) return 'IP探测中…';
+                const rep = this.getNodeIpReport(node, fallbackOrdinal);
+                if (!rep) return '';
+                const p = rep.purity || {};
+                const parts = [];
+                if (typeof p.score === 'number') parts.push(`${p.score}分`);
+                if (p.pseudoResi) {
+                    parts.push('伪家宽');
+                } else if (p.ipType === 'residential') {
+                    parts.push(p.nativeVerdict === 'native' ? '原生家宽' : '家宽');
+                } else if (p.ipType === 'isp') {
+                    parts.push(p.nativeVerdict === 'native' ? '原生宽带' : '运营商宽带');
+                } else if (p.ipType === 'mobile') {
+                    parts.push('移动蜂窝');
+                } else if (p.ipType === 'hosting' || p.ipType === 'datacenter') {
+                    parts.push('机房');
+                } else if (p.ipTypeLabel && p.ipTypeLabel !== '未知类型' && p.ipTypeLabel !== '待确认') {
+                    parts.push(p.ipTypeLabel);
+                }
+                const cc = rep?.location?.countryCode || '';
+                if (parts.length === 0 && cc) parts.push(cc);
+                return parts.join(' · ') || rep.ip || '';
+            },
+
+            getNodeIpBadgeClass(node, fallbackOrdinal = -1) {
+                if (this.isNodeIpProbing(node, fallbackOrdinal)) {
+                    return 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700';
+                }
+                const rep = this.getNodeIpReport(node, fallbackOrdinal);
+                if (!rep) return '';
+                return this.getIpScoreBadgeClass(rep);
+            },
+
+            getIpScoreBadgeClass(report) {
+                const p = report?.purity || {};
+                if (p.pseudoResi || (typeof p.score === 'number' && p.score < 50) || (p.dnsblHits || 0) >= 3) {
+                    return 'bg-rose-50 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/60';
+                }
+                if ((typeof p.score === 'number' && p.score >= 80 && (p.dnsblHits || 0) === 0) || (p.ipType === 'residential' && !p.pseudoResi)) {
+                    return 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60';
+                }
+                if ((typeof p.score === 'number' && p.score < 75) || (p.dnsblHits || 0) > 0) {
+                    return 'bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/60';
+                }
+                return 'bg-cyan-50 dark:bg-cyan-950/70 text-cyan-700 dark:text-cyan-300 border-cyan-200/80 dark:border-cyan-800/60';
+            },
+
+            getIpDisplaySignals(report) {
+                const list = report?.purity?.signals;
+                if (!Array.isArray(list)) return [];
+                return list.slice(0, 6);
+            },
+
+            getIpRiskSignals(report) {
+                const list = report?.purity?.signals;
+                if (!Array.isArray(list)) return [];
+                return list.filter(item => item && item.isRisk);
+            },
+
+            formatIpLocationText(report) {
+                if (!report) return '-';
+                const loc = report.location || {};
+                const parts = [loc.countryName, loc.region, loc.city]
+                    .map(v => String(v || '').trim())
+                    .filter(Boolean);
+                const deduped = [];
+                for (const p of parts) {
+                    if (!deduped.includes(p)) deduped.push(p);
+                }
+                if (deduped.length > 0) {
+                    return loc.countryCode && !deduped.includes(loc.countryCode)
+                        ? `${deduped.join(' · ')} (${loc.countryCode})`
+                        : deduped.join(' · ');
+                }
+                return loc.countryCode || '未知地区';
+            },
+
+            formatIpAsnText(report) {
+                if (!report) return '-';
+                const parts = [];
+                if (report.asn) parts.push(`AS${report.asn}`);
+                const orgLabel = String(report.isp || report.org || '').trim();
+                if (orgLabel) parts.push(orgLabel);
+                return parts.join(' · ') || '未知自治系统';
+            },
+
+            getIpReportExternalUrl(report, provider = 'ipsb') {
+                if (provider === 'ipx' && report?.externalLinks?.ipxAl) {
+                    return report.externalLinks.ipxAl;
+                }
+                if (provider !== 'ipx' && report?.externalLinks?.ipSb) {
+                    return report.externalLinks.ipSb;
+                }
+                const ip = String(report?.ip || '').trim();
+                if (!ip) return '#';
+                const scheme = ['https:', '//'].join('');
+                if (provider === 'ipx') {
+                    return `${scheme}ipx.al/${encodeURIComponent(ip)}`;
+                }
+                return `${scheme}ip.sb/ip/${encodeURIComponent(ip)}`;
+            },
+
+            closeInspectedIpNode() {
+                this.inspectedIpKey = '';
+                this.inspectedIpNode = null;
+                this.inspectedIpReport = null;
+                this.inspectedIpError = '';
+                this.inspectedIpLoading = false;
+            },
+
+            copyProbedIp() {
+                const ip = String(this.inspectedIpReport?.ip || '').trim();
+                if (!ip) return;
+                this.copyToClipboard(ip, `已复制节点 IP: ${ip}`);
+            },
+
+            async toggleProbeNodeIp(node, context = 'global', fallbackOrdinal = -1) {
+                if (!node || node.isInfoHint) return;
+                const key = this.getNodeIpInspectKey(node, context, fallbackOrdinal);
+                if (this.inspectedIpKey === key) {
+                    this.closeInspectedIpNode();
+                    return;
+                }
+                this.inspectedIpKey = key;
+                this.inspectedIpContext = context;
+                this.inspectedIpSourceIndex = Number(node.sourceIndex) || 0;
+                this.inspectedIpOrdinal = fallbackOrdinal;
+                this.inspectedIpNode = node;
+                this.inspectedIpError = '';
+                await this.runNodeIpProbe(node, false, fallbackOrdinal);
+            },
+
+            async runNodeIpProbe(node, bypassCache = false, fallbackOrdinal = -1) {
+                if (!node || node.isInfoHint) return null;
+                const storeKey = this.getNodeIpStoreKey(node, fallbackOrdinal);
+                if (!bypassCache && this.nodeIpProbeMap && this.nodeIpProbeMap[storeKey]) {
+                    const cached = this.nodeIpProbeMap[storeKey];
+                    this.inspectedIpReport = cached;
+                    this.inspectedIpLoading = false;
+                    this.inspectedIpError = '';
+                    return cached;
+                }
+                this.inspectedIpLoading = true;
+                this.inspectedIpError = '';
+                this.nodeIpProbingMap = { ...(this.nodeIpProbingMap || {}), [storeKey]: true };
+                try {
+                    const host = this.getNodeServerHost(node);
+                    const payload = {
+                        host,
+                        ua: this.customUA,
+                        sourceIndex: Number(node.sourceIndex) || 0,
+                        nodeName: node.name || '',
+                        nodeOrdinal: typeof node.sourceNodeIndex === 'number' ? node.sourceNodeIndex : fallbackOrdinal,
+                        bypassCache: Boolean(bypassCache)
+                    };
+                    if (!host && this.input) {
+                        payload.config = compactMixedInputWithLineMapLocal(this.input).compacted;
+                    }
+                    const response = await fetch('/api/ip-probe', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (response.status === 401) {
+                        this.notify('登录会话已过期，正在返回登录页…', 'error');
+                        if (typeof window !== 'undefined' && window.location?.reload) {
+                            setTimeout(() => window.location.reload(), 600);
+                        }
+                        return null;
+                    }
+                    const data = await response.json().catch(() => null);
+                    if (!response.ok || !data || !data.ok) {
+                        throw new Error(data?.error || `IP 质量探测失败 (HTTP ${response.status})`);
+                    }
+                    const nextMap = { ...(this.nodeIpProbeMap || {}), [storeKey]: data };
+                    if (data.host) {
+                        nextMap[`host:${String(data.host).toLowerCase()}`] = data;
+                    }
+                    if (data.ip) {
+                        nextMap[`host:${String(data.ip).toLowerCase()}`] = data;
+                    }
+                    this.nodeIpProbeMap = nextMap;
+                    this.inspectedIpReport = data;
+                    return data;
+                } catch (err) {
+                    const msg = err?.message || '节点 IP 质量探测失败';
+                    this.inspectedIpError = msg;
+                    this.notify(msg, 'error');
+                    return null;
+                } finally {
+                    this.inspectedIpLoading = false;
+                    const nextProbing = { ...(this.nodeIpProbingMap || {}) };
+                    delete nextProbing[storeKey];
+                    this.nodeIpProbingMap = nextProbing;
+                }
+            },
+
             async toggleInspectNode(node, context = 'global', fallbackOrdinal = -1) {
                 if (!node) return;
                 const key = this.getNodeInspectKey(node, context, fallbackOrdinal);
@@ -2987,6 +3398,7 @@ export const formLogicFn = (t) => {
                 this.inspectedNodeKey = key;
                 this.inspectedNodeContext = context;
                 this.inspectedNodeSourceIndex = sIdx;
+                this.inspectedNodeOrdinal = fallbackOrdinal;
                 this.inspectedNodeSummary = node;
                 this.inspectedNodeError = '';
 
@@ -3217,7 +3629,7 @@ export const formLogicFn = (t) => {
             },
 
             async applySourcePolicy(src, rerunCheck = true, clearHeaders = false) {
-                if (!src || !src.startLine) return;
+                if (!src || !src.startLine || this.isInputLocked()) return;
                 const keepIdx = src.index;
                 const prevDir = (src.directives && typeof src.directives === 'object') ? src.directives : {};
                 const nextDraft = this.sourcePolicyDraft || createEmptySourcePolicyDraft();
@@ -3230,6 +3642,7 @@ export const formLogicFn = (t) => {
                 );
 
                 this.sourcePolicySaving = true;
+                this.setEditorInputLocked(true, src.startLine, `正在应用来源 #${keepIdx} 策略并刷新体检，输入区已临时锁定…`);
                 try {
                     const prevLineCount = (this.input || '').split('\n').length;
                     const updatedText = upsertLineDirectivesLocal(
@@ -3291,19 +3704,24 @@ export const formLogicFn = (t) => {
                     }
 
                     if (rerunCheck) {
+                        const expectedStartLine = Math.max(1, src.startLine + lineDelta);
                         await this.previewNodes(true);
-                        const refreshed = (this.previewData?.sources || []).find(s => s.index === keepIdx);
+                        const refreshed = (this.previewData?.sources || []).find(s => s.startLine === expectedStartLine)
+                            || (this.previewData?.sources || []).find(s => s.index === keepIdx);
                         if (refreshed) {
-                            this.inspectedSourceIndex = keepIdx;
+                            this.inspectedSourceIndex = refreshed.index;
                             this.loadSourcePolicyDraft(refreshed);
                         }
-                        this.notify(`已更新来源 #${keepIdx} 的单源独立策略并刷新体检`, 'success');
+                        this.notify(`已更新来源 #${refreshed?.index || keepIdx} 的单源独立策略并刷新体检`, 'success');
                     } else {
                         this.markPreviewStale();
                         this.notify(`已将单源独立策略写回来源 #${keepIdx}`, 'success');
                     }
                 } finally {
                     this.sourcePolicySaving = false;
+                    if (!this.previewLoading) {
+                        this.setEditorInputLocked(false);
+                    }
                 }
             },
 
@@ -3401,6 +3819,7 @@ export const formLogicFn = (t) => {
             },
 
             removeLineRanges(ranges, successMessage, preserveTableState = false) {
+                if (this.isInputLocked()) return;
                 if (!Array.isArray(ranges) || ranges.length === 0 || !this.input) return;
                 const lines = this.input.split(/\r?\n/);
                 const dropSet = new Set();
@@ -3521,6 +3940,7 @@ export const formLogicFn = (t) => {
             },
 
             async replaceSourceWithRedirectUrl(src) {
+                if (this.isInputLocked()) return false;
                 if (!src || !src.startLine || !src.redirectUrl || !this.input) return false;
                 const nextUrl = String(src.redirectUrl).trim();
                 if (!nextUrl) return false;
@@ -3553,10 +3973,13 @@ export const formLogicFn = (t) => {
                 this.input = rawLines.join('\n');
 
                 if (typeof fetch === 'function') {
+                    const expectedStartLine = idx + 2;
                     await this.previewNodes(true);
-                    if (this.inspectedSourceIndex === keepIdx) {
-                        const refreshed = (this.previewData?.sources || []).find(s => s.index === keepIdx);
-                        if (refreshed) this.loadSourcePolicyDraft(refreshed);
+                    const refreshed = (this.previewData?.sources || []).find(s => s.startLine === expectedStartLine)
+                        || (this.previewData?.sources || []).find(s => s.index === keepIdx);
+                    if (refreshed && (this.inspectedSourceIndex === keepIdx || this.inspectedSourceIndex > 0)) {
+                        this.inspectedSourceIndex = refreshed.index;
+                        this.loadSourcePolicyDraft(refreshed);
                     }
                 }
                 this.notify(`已将来源 #${keepIdx} 替换为跳转新地址（原地址已自动注释保留）`, 'success');
@@ -3799,6 +4222,7 @@ export const formLogicFn = (t) => {
                     const canAssembleInlineLocally = (this.clashMode === 'inline' || this.clashMode === 'smart')
                         && this.previewData
                         && !this.previewStale
+                        && !this.previewData.isScopedPreview
                         && cachedNodes.length > 0
                         && Number(this.previewData.nodeCount) === cachedNodes.length
                         && cachedNodes.every(n => n?.nodePayload?.clashObj)
@@ -4376,6 +4800,7 @@ export const formLogicFn = (t) => {
             },
 
             clearAll() {
+                if (this.isInputLocked()) return;
                 const confirmFn = typeof confirm === 'function' ? confirm : () => true;
                 const promptMsg = (window.APP_TRANSLATIONS && window.APP_TRANSLATIONS.confirmClearAll)
                     || '确定要重置并清空所有输入源及自定义配置吗？此操作不可撤销。';
@@ -4420,6 +4845,9 @@ export const formLogicFn = (t) => {
                 this.inspectedSourceIndex = 0;
                 this.nodeSourceCache = {};
                 this.closeInspectedNode();
+                this.closeInspectedIpNode();
+                this.nodeIpProbeMap = {};
+                this.nodeIpProbingMap = {};
                 this.nodeDelayMap = {};
                 this.validationMessage = '';
                 this.activeSnapshot = null;
@@ -4518,7 +4946,7 @@ export const formLogicFn = (t) => {
                     if (this.clashMode !== 'custom' && this.clashMode !== 'standard') {
                         const mode = this.clashMode;
                         let result;
-                        if (this.previewData && !this.previewStale && Number(this.previewData.nodeCount) > 0) {
+                        if (this.previewData && !this.previewStale && !this.previewData.isScopedPreview && Number(this.previewData.nodeCount) > 0) {
                             // Reuse fresh health-check results directly — saves a full Cloudflare Worker + upstream fetch round-trip!
                             result = {
                                 nodeCount: this.previewData.nodeCount,
@@ -5975,7 +6403,7 @@ export const formLogicFn = (t) => {
 
             async importFromAggregatorToConverter(converterOverride = null) {
                 const activeNodes = Array.isArray(this.previewData?.nodes) ? this.previewData.nodes : [];
-                if (activeNodes.length > 0) {
+                if (activeNodes.length > 0 && !this.previewData?.isScopedPreview) {
                     const pieces = [];
                     const yamlItems = [];
                     for (const nd of activeNodes) {

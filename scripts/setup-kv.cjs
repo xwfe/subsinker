@@ -142,9 +142,9 @@ function updateWranglerConfig(kvNamespaceId) {
   try {
     let config = fs.readFileSync(WRANGLER_CONFIG_PATH, 'utf8');
     
-    // 使用正则表达式查找并替换KV namespace ID
-    const kvConfigRegex = /kv_namespaces\s*=\s*\[\s*{\s*binding\s*=\s*"SUBSINKER_KV"\s*,\s*id\s*=\s*"([^"]*)"\s*}\s*\]/;
-    
+    // Match either `{ binding = "SUBSINKER_KV" }` or `{ binding = "SUBSINKER_KV", id = "..." }`
+    const kvConfigRegex = /kv_namespaces\s*=\s*\[\s*{\s*binding\s*=\s*"SUBSINKER_KV"(?:\s*,\s*id\s*=\s*"([^"]*)")?\s*}\s*\]/;
+
     if (kvConfigRegex.test(config)) {
       config = config.replace(kvConfigRegex, `kv_namespaces = [\n  { binding = "SUBSINKER_KV", id = "${kvNamespaceId}" }\n]`);
     } else {
@@ -159,13 +159,27 @@ function updateWranglerConfig(kvNamespaceId) {
   }
 }
 
-// 主函数
+function isProvisionedKvId(id) {
+  if (!id || typeof id !== 'string') return false;
+  const trimmed = id.trim();
+  if (!trimmed || trimmed === 'REPLACE_WITH_YOUR_KV_ID') return false;
+  if (/^0+$/.test(trimmed)) return false;
+  return /^[a-fA-F0-9]{16,64}$/.test(trimmed);
+}
+
+// Skip auto-provisioning when Cloudflare Deploy Button or user already injected a real KV namespace ID.
 function main() {
   console.log('开始设置KV namespace...');
-  
+
+  const existingConfigId = getExistingIdFromConfig();
+  if (isProvisionedKvId(existingConfigId)) {
+    console.log(`wrangler.toml 中已配置有效 SUBSINKER_KV ID (${existingConfigId})，跳过自动创建。`);
+    return;
+  }
+
   // 检查KV namespace是否存在
   let namespace = checkKvNamespaceExists();
-  
+
   // 如果不存在，则创建
   if (!namespace) {
     console.log(`KV namespace "${KV_NAMESPACE_NAME}"不存在，正在创建...`);
@@ -174,11 +188,11 @@ function main() {
   } else {
     console.log(`KV namespace "${KV_NAMESPACE_NAME}"已存在，ID: ${namespace.id}`);
   }
-  
+
   // 更新wrangler.toml文件
   updateWranglerConfig(namespace.id);
-  
+
   console.log('设置完成！');
 }
 
-main(); 
+main();

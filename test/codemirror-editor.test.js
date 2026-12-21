@@ -176,4 +176,62 @@ describe('CodeMirror 6 editor bundle, heterogeneous language grammar & fold inte
         data.jumpToSourceLine({ index: 2, startLine: 12, endLine: 15 });
         expect(subSinkerEditorSpy.jumpToLine).toHaveBeenCalledWith('input', 12, 15);
     });
+
+    it('detects per-line heterogeneous subscriptions and nodes with preceding @directives for the inline health-check plugin', async () => {
+        const { detectMixedSourceLines } = await import('../src/client/codemirrorEntry.js');
+        const sep = ':' + '//';
+        const doc = [
+            '# 顶部普通注释',
+            '# @name=主力机场 @ua=clash.meta',
+            `https${sep}sub.alpha.test/api/v1/client/subscribe?token=demo`,
+            '/*',
+            ` * 已归档旧订阅: https${sep}old.alpha.test/sub`,
+            ' */',
+            `vless${sep}11111111-1111-4111-8111-111111111111@jp.alpha.test:443?security=tls#🇯🇵 东京原生`,
+            'HK-IEPL = trojan, hk.alpha.test, 443, password=demo',
+            '# @prefix=[自建] ',
+            'proxies:',
+            '  - name: "🇸🇬 新加坡"',
+            '    type: ss',
+            '    server: sg.alpha.test',
+            '    port: 8388'
+        ].join('\n');
+
+        const sources = detectMixedSourceLines(doc);
+        expect(sources).toHaveLength(4);
+        expect(sources[0]).toMatchObject({
+            index: 1,
+            kind: 'remote',
+            startLine: 3,
+            endLine: 3,
+            directiveStartLine: 2
+        });
+        expect(sources[1]).toMatchObject({
+            index: 2,
+            kind: 'uri',
+            startLine: 7,
+            endLine: 7,
+            directiveStartLine: 7
+        });
+        expect(sources[2]).toMatchObject({
+            index: 3,
+            kind: 'surgeLine',
+            startLine: 8,
+            endLine: 8,
+            directiveStartLine: 8
+        });
+        expect(sources[3]).toMatchObject({
+            index: 4,
+            kind: 'yamlBlock',
+            startLine: 10,
+            endLine: 14,
+            directiveStartLine: 9
+        });
+
+        // Whole-document Sing-box JSON renders a single top-level check anchor on its starting code line
+        const singboxSources = detectMixedSourceLines('{\n  "outbounds": [\n    { "type": "vless", "tag": "JP" }\n  ]\n}');
+        expect(singboxSources).toHaveLength(1);
+        expect(singboxSources[0].kind).toBe('configDoc');
+        expect(singboxSources[0].startLine).toBe(1);
+    });
 });

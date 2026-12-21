@@ -23,6 +23,9 @@ export const TextareaWithActions = (props) => {
     cmMode = null,
     cmConfigType = null,
     cmReadonly = false,
+    cmSourceProbe = false,
+    lockWhenExpr = '',
+    lockLabelExpr = '',
     preserveLabelSpace = true,
     children
   } = props;
@@ -39,6 +42,9 @@ export const TextareaWithActions = (props) => {
   }
   if (cmReadonly) {
     textareaBindings.readonly = true;
+  }
+  if (lockWhenExpr && !textareaBindings['x-bind:readonly']) {
+    textareaBindings['x-bind:readonly'] = lockWhenExpr;
   }
 
   const classNames = [
@@ -70,13 +76,18 @@ export const TextareaWithActions = (props) => {
             attrs = {}
           } = action;
 
+          const mergedAttrs = { ...attrs };
+          if (lockWhenExpr && !mergedAttrs['x-bind:disabled']) {
+            mergedAttrs['x-bind:disabled'] = lockWhenExpr;
+          }
+
           return (
             <button
               type={type}
               title={title || actionLabel}
-              class={actionClass}
+              class={`${actionClass} disabled:opacity-45 disabled:pointer-events-none`.trim()}
               key={key || `${actionLabel || 'action'}-${index}`}
-              {...attrs}
+              {...mergedAttrs}
             >
               {icon && <i class={icon}></i>}
               {actionLabel && (
@@ -86,6 +97,27 @@ export const TextareaWithActions = (props) => {
           );
         })
       : null;
+
+  const renderLockMask = () =>
+    lockWhenExpr ? (
+      <div
+        id={`${id}-lock-mask`}
+        x-cloak
+        x-show={lockWhenExpr}
+        role="status"
+        aria-live="polite"
+        class="absolute inset-0 z-30 flex items-center justify-center bg-slate-900/20 dark:bg-slate-950/65 backdrop-blur-[1.5px] select-none cursor-not-allowed transition-opacity"
+      >
+        <div class="px-4 py-2.5 rounded-xl bg-white/95 dark:bg-[#111726]/95 border border-slate-200/90 dark:border-slate-700/80 shadow-lg flex items-center gap-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
+          <i class="fas fa-circle-notch fa-spin text-emerald-500 text-xs"></i>
+          {lockLabelExpr ? (
+            <span x-text={lockLabelExpr}>正在执行体检，输入区暂时锁定…</span>
+          ) : (
+            <span>正在执行体检，输入区暂时锁定…</span>
+          )}
+        </div>
+      </div>
+    ) : null;
 
   const hasLabelContent = Boolean(label || labelPrefix);
   const hasLabelSection = Boolean(hasLabelContent || (labelActions?.length ?? 0) > 0);
@@ -120,6 +152,7 @@ export const TextareaWithActions = (props) => {
           data-cm-target={id}
           {...(cmConfigType ? { 'data-cm-config-type': cmConfigType } : {})}
           {...(cmReadonly ? { 'data-cm-readonly': 'true' } : {})}
+          {...(cmSourceProbe ? { 'data-cm-source-probe': 'true' } : {})}
           class={cmShellClass}
         >
           <div data-cm-mount class="hidden h-full w-full"></div>
@@ -137,6 +170,7 @@ export const TextareaWithActions = (props) => {
           {inlineActions?.length ? (
             <div class={inlineActionsWrapperClass}>{renderActions(inlineActions)}</div>
           ) : null}
+          {renderLockMask()}
         </div>
       ) : (
         <div class="relative">
@@ -144,6 +178,7 @@ export const TextareaWithActions = (props) => {
           {inlineActions?.length ? (
             <div class={inlineActionsWrapperClass}>{renderActions(inlineActions)}</div>
           ) : null}
+          {renderLockMask()}
         </div>
       )}
 

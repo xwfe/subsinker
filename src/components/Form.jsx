@@ -66,6 +66,16 @@ export const Form = (props) => {
           </button>
           <button
             type="button"
+            x-show="inspectedNodeSummary && !inspectedNodeSummary.isInfoHint"
+            x-on:click="toggleProbeNodeIp(inspectedNodeSummary, inspectedNodeContext || 'global', inspectedNodeOrdinal)"
+            class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-cyan-50/90 dark:bg-cyan-950/60 border border-cyan-200/80 dark:border-cyan-800/70 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-100/80 dark:hover:bg-cyan-900/60 transition-colors flex items-center gap-1"
+            title="通过 ip.sb 与 ipx.al 探查该节点 IP、地理位置、ASN 与纯净度"
+          >
+            <i class="fas fa-shield-halved text-[10px]"></i>
+            <span>IP 质量</span>
+          </button>
+          <button
+            type="button"
             x-show="!inspectedNodeLoading && !inspectedNodeError && inspectedNodeSummary"
             x-on:click="openSingleNodeQrModal(inspectedNodeSummary)"
             class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-primary-600 dark:hover:text-primary-400 transition-colors flex items-center gap-1"
@@ -123,6 +133,182 @@ export const Form = (props) => {
           class="max-h-56 overflow-auto thin-scroll rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#05080f] p-2.5 font-mono text-[11px] leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-all select-text"
           x-text="getActiveNodeSourceText()"
         ></pre>
+      </div>
+    </div>
+  );
+
+  // Reusable per-node IP quality & purity diagnostic card (powered by Cloudflare DoH + ip.sb + ipx.al)
+  const renderNodeIpProbeViewer = (showExpr, containerClass) => (
+    <div x-show={showExpr} class={`space-y-2.5 text-xs ${containerClass}`}>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+          <i class="fas fa-shield-halved text-cyan-600 dark:text-cyan-400 text-xs"></i>
+          <span class="font-semibold text-slate-800 dark:text-slate-100 truncate max-w-[240px]" x-text="(inspectedIpNode && inspectedIpNode.name) || '节点 IP 质量与纯净度'"></span>
+          <span
+            x-show="inspectedIpReport && inspectedIpReport.host"
+            class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200/60 dark:border-cyan-800/50"
+            x-text="(inspectedIpReport && inspectedIpReport.host) || ''"
+          ></span>
+          <span
+            x-show="inspectedIpReport && inspectedIpReport.cached"
+            class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+          >5m 缓存</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            x-show="!inspectedIpLoading && inspectedIpReport && inspectedIpReport.ip"
+            x-on:click="copyProbedIp()"
+            class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors flex items-center gap-1"
+          >
+            <i class="fas fa-copy text-[10px]"></i>
+            <span>复制 IP</span>
+          </button>
+          <button
+            type="button"
+            x-show="!inspectedIpLoading && inspectedIpNode"
+            x-on:click="runNodeIpProbe(inspectedIpNode, true, inspectedIpOrdinal)"
+            class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors flex items-center gap-1"
+            title="跳过 5 分钟内存缓存并重新向 ip.sb / ipx.al 发起实时探测"
+          >
+            <i class="fas fa-arrows-rotate text-[10px]"></i>
+            <span>重新探测</span>
+          </button>
+          <a
+            x-show="!inspectedIpLoading && inspectedIpReport && inspectedIpReport.ip"
+            x-bind:href="getIpReportExternalUrl(inspectedIpReport, 'ipsb')"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors inline-flex items-center gap-1"
+          >
+            <span>ip.sb</span>
+            <i class="fas fa-arrow-up-right-from-square text-[9px]"></i>
+          </a>
+          <a
+            x-show="!inspectedIpLoading && inspectedIpReport && inspectedIpReport.ip"
+            x-bind:href="getIpReportExternalUrl(inspectedIpReport, 'ipx')"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors inline-flex items-center gap-1"
+          >
+            <span>ipx.al</span>
+            <i class="fas fa-arrow-up-right-from-square text-[9px]"></i>
+          </a>
+          <button
+            type="button"
+            x-on:click="closeInspectedIpNode()"
+            class="px-2 py-0.5 rounded-md text-[11px] text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors"
+          >
+            收起
+          </button>
+        </div>
+      </div>
+
+      <div x-show="inspectedIpLoading" class="py-3 text-center text-slate-500 dark:text-slate-400 font-mono text-[11px]">
+        <i class="fas fa-spinner fa-spin mr-1.5 text-cyan-500"></i>
+        <span>正在通过 Cloudflare DoH · ip.sb · ipx.al 联合探查节点 IP 与纯净度…</span>
+      </div>
+
+      <div
+        x-show="!inspectedIpLoading && inspectedIpError"
+        class="px-3 py-2 rounded-lg bg-red-50/80 dark:bg-red-950/40 border border-red-200/70 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs"
+        x-text="inspectedIpError"
+      ></div>
+
+      <div x-show="!inspectedIpLoading && !inspectedIpError && inspectedIpReport" class="space-y-2">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div class="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0b101b] p-2.5 space-y-1">
+            <div class="text-[10px] font-medium text-slate-400 flex items-center justify-between">
+              <span>节点连接 IP</span>
+              <span class="font-mono" x-text="'IPv' + ((inspectedIpReport && inspectedIpReport.version) || 4)"></span>
+            </div>
+            <div class="font-mono font-semibold text-slate-900 dark:text-white break-all text-xs" x-text="(inspectedIpReport && inspectedIpReport.ip) || '-'"></div>
+            <div
+              x-show="inspectedIpReport && inspectedIpReport.isDomain"
+              class="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate"
+              x-text="'DoH 解析 · 共 ' + ((inspectedIpReport && inspectedIpReport.resolvedIps && inspectedIpReport.resolvedIps.length) || 1) + ' 个公网记录'"
+            ></div>
+            <div
+              x-show="inspectedIpReport && inspectedIpReport.hostname"
+              class="text-[10px] font-mono text-slate-400 truncate"
+              x-text="'PTR: ' + ((inspectedIpReport && inspectedIpReport.hostname) || '')"
+            ></div>
+          </div>
+
+          <div class="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0b101b] p-2.5 space-y-1">
+            <div class="text-[10px] font-medium text-slate-400 flex items-center justify-between">
+              <span>归属地 & ASN (ip.sb)</span>
+              <span class="font-mono" x-text="(inspectedIpReport && inspectedIpReport.location && inspectedIpReport.location.timezone) || ''"></span>
+            </div>
+            <div class="font-semibold text-slate-800 dark:text-slate-100 truncate" x-text="formatIpLocationText(inspectedIpReport)"></div>
+            <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate" x-text="formatIpAsnText(inspectedIpReport)"></div>
+          </div>
+
+          <div class="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0b101b] p-2.5 space-y-1">
+            <div class="text-[10px] font-medium text-slate-400 flex items-center justify-between">
+              <span>纯净度 & 线路属性 (ipx.al)</span>
+              <span class="font-mono" x-text="(inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.source) || ''"></span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span
+                x-show="inspectedIpReport && inspectedIpReport.purity && typeof inspectedIpReport.purity.score === 'number'"
+                class="px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold border"
+                x-bind:class="getIpScoreBadgeClass(inspectedIpReport)"
+                x-text="((inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.score) ?? '-') + ' / 100' + ((inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.grade) ? (' · ' + inspectedIpReport.purity.grade) : '')"
+              ></span>
+              <span
+                class="px-1.5 py-0.5 rounded text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                x-text="(inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.ipTypeLabel) || '未知类型'"
+              ></span>
+              <span
+                x-show="inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.nativeLabel"
+                class="px-1.5 py-0.5 rounded text-[10px] font-medium border"
+                x-bind:class="(inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.nativeVerdict === 'native')
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-800/60'
+                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/70 dark:border-amber-800/60'"
+                x-text="(inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.nativeLabel) || ''"
+              ></span>
+            </div>
+            <div
+              x-show="inspectedIpReport && inspectedIpReport.purity && (inspectedIpReport.purity.regCountry || inspectedIpReport.purity.useCountry)"
+              class="text-[10px] font-mono text-slate-500 dark:text-slate-400"
+              x-text="'注册国 ' + ((inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.regCountry) || '-') + ' · 使用国 ' + ((inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.useCountry) || '-')"
+            ></div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/90 dark:bg-[#0b101b]/90 border border-slate-200/70 dark:border-slate-800/80">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span
+              x-show="inspectedIpReport && inspectedIpReport.purity && typeof inspectedIpReport.purity.dnsblTotal === 'number' && inspectedIpReport.purity.dnsblTotal > 0"
+              class="px-2 py-0.5 rounded text-[11px] font-mono border"
+              x-bind:class="((inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.dnsblHits) || 0) === 0
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-800/60'
+                : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200/70 dark:border-amber-800/60'"
+              x-text="'DNSBL 黑名单 ' + ((inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.dnsblHits) || 0) + '/' + ((inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.dnsblTotal) || 0)"
+            ></span>
+            <span
+              x-show="inspectedIpReport && inspectedIpReport.purity && typeof inspectedIpReport.purity.humanPct === 'number'"
+              class="px-2 py-0.5 rounded text-[11px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+              x-text="'真人流量占比 ' + ((inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.humanPct) ?? 0) + '%'"
+            ></span>
+            <span
+              x-show="inspectedIpReport && inspectedIpReport.purity && inspectedIpReport.purity.available && getIpRiskSignals(inspectedIpReport).length === 0"
+              class="px-2 py-0.5 rounded text-[11px] bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60"
+            >未检出伪家宽或风险扣分项</span>
+            <template x-for="(sig, sigIdx) in getIpDisplaySignals(inspectedIpReport)" x-bind:key="sigIdx">
+              <span
+                class="px-2 py-0.5 rounded text-[11px] border"
+                x-bind:class="sig.isRisk
+                  ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200/70 dark:border-amber-800/60'
+                  : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-800/60'"
+                x-text="sig.label + (sig.pts ? (' (' + (sig.pts > 0 ? '+' : '') + sig.pts + ')') : '')"
+              ></span>
+            </template>
+          </div>
+          <span class="text-[10px] text-slate-400">注：探测目标为节点连接地址；中转/CDN 节点若实际落地出口不同，请结合客户端连通后实测</span>
+        </div>
       </div>
     </div>
   );
@@ -234,9 +420,9 @@ export const Form = (props) => {
         <div class="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            x-on:click="previewData?.nodeCount ? importFromAggregatorToConverter() : switchWorkspace('converter')"
+            x-on:click="(previewData?.nodeCount && !previewData?.isScopedPreview) ? importFromAggregatorToConverter() : switchWorkspace('converter')"
             class="px-3 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#111726] text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 hover:border-primary-300 dark:hover:border-primary-700 text-xs font-medium transition-colors hidden sm:flex items-center gap-1.5 shadow-2xs"
-            title="切换至 100% 纯浏览器离线双向格式互转工作台（已有体检缓存时自动零请求带入节点）"
+            title="切换至 100% 纯浏览器离线双向格式互转工作台（已有全量体检缓存时自动零请求带入节点）"
           >
             <i class="fas fa-right-left text-[11px] text-primary-500"></i>
             <span>{isEn ? 'Offline Converter' : '离线互转'}</span>
@@ -245,14 +431,14 @@ export const Form = (props) => {
             id="header-node-check-btn"
             type="button"
             x-on:click="runNodeHealthCheck()"
-            x-bind:disabled="previewLoading"
+            x-bind:disabled="isInputLocked()"
             class="px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-2 shadow-2xs disabled:opacity-60"
             x-bind:class="previewData
               ? 'border-emerald-300 dark:border-emerald-700/80 text-emerald-800 dark:text-emerald-300 bg-emerald-50/90 dark:bg-emerald-950/50 hover:bg-emerald-100/80'
               : 'bg-white dark:bg-[#111726] text-slate-700 dark:text-slate-200 border-slate-200/90 dark:border-slate-700/80 hover:bg-slate-50 dark:hover:bg-slate-800/70'"
-            title={isEn ? 'Inspect sources, check node health, and probe via local Clash' : '检查各输入源节点情况、查看源码详情或通过本机 Clash 测活'}
+            title={isEn ? 'Inspect sources, check node health, and probe via local Clash' : '检查全部输入源节点情况、查看源码详情或通过本机 Clash 测活'}
           >
-            <i class="fas text-xs" x-bind:class="previewLoading ? 'fa-spinner fa-spin' : 'fa-heart-pulse text-emerald-500'"></i>
+            <i class="fas text-xs" x-bind:class="isInputLocked() ? 'fa-spinner fa-spin' : 'fa-heart-pulse text-emerald-500'"></i>
             <span x-text={`previewLoading ? '${t('previewingNodes')}' : '${t('previewNodes')}'`}>{t('previewNodes')}</span>
             <span
               x-cloak
@@ -351,6 +537,9 @@ export const Form = (props) => {
             label={t('shareUrls')}
             variant="mono"
             cmMode="mixed"
+            cmSourceProbe={true}
+            lockWhenExpr="isInputLocked()"
+            lockLabelExpr="getInputLockMessage()"
             textareaClass="h-[402px] min-h-[402px]"
             textareaAttrs={{
               'x-on:keydown': "handleEditorKeydown($event, 'input', 'input')"
@@ -419,7 +608,7 @@ export const Form = (props) => {
                   'px-2.5 py-1 text-xs font-medium bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-primary-50 dark:hover:bg-primary-950/60 hover:text-primary-600 dark:hover:text-primary-400 transition-colors flex items-center gap-1.5',
                 title: t('paste'),
                 attrs: {
-                  'x-on:click': "navigator.clipboard.readText().then(text => input = text).catch(() => {})"
+                  'x-on:click': "if (!isInputLocked()) navigator.clipboard.readText().then(text => { if (!isInputLocked()) input = text; }).catch(() => {})"
                 }
               },
               {
@@ -431,7 +620,7 @@ export const Form = (props) => {
                   'px-2.5 py-1 text-xs font-medium bg-slate-100/90 dark:bg-slate-800 text-slate-500 dark:text-slate-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-600 dark:hover:text-red-400 transition-colors flex items-center gap-1.5',
                 title: t('clear'),
                 attrs: {
-                  'x-on:click': "input = ''",
+                  'x-on:click': "if (!isInputLocked()) input = ''",
                   'x-show': 'input'
                 }
               }
@@ -547,6 +736,24 @@ export const Form = (props) => {
                     <span>节点体检与源健康诊断</span>
                     <span class="px-2 py-0.5 rounded-full text-xs font-mono tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200" x-text="(previewData?.nodeCount || 0) + ' 个有效节点'"></span>
                     <span
+                      x-show="previewData?.isScopedPreview"
+                      class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60 inline-flex items-center gap-1"
+                    >
+                      <i class="fas fa-crosshairs text-[10px]"></i>
+                      <span x-text="'单源体检: ' + (previewData?.scopedLabel || '当前行')"></span>
+                    </span>
+                    <button
+                      type="button"
+                      x-show="previewData?.isScopedPreview"
+                      x-on:click="runNodeHealthCheck()"
+                      x-bind:disabled="isInputLocked()"
+                      class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white dark:bg-slate-800 text-primary-600 dark:text-primary-400 border border-primary-200/80 dark:border-primary-800/60 hover:bg-primary-50 dark:hover:bg-primary-950/50 transition-colors inline-flex items-center gap-1 disabled:opacity-50"
+                      title="扩展体检范围至输入区中的全部订阅与节点"
+                    >
+                      <i class="fas fa-layer-group text-[10px]"></i>
+                      <span>体检全部输入源</span>
+                    </button>
+                    <span
                       x-show="previewData?.trafficSummary"
                       class="px-2.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums border inline-flex items-center gap-1.5"
                       x-bind:class="getTrafficAlertLevel(previewData?.trafficSummary) === 'danger'
@@ -568,11 +775,11 @@ export const Form = (props) => {
                       type="button"
                       x-show="previewStale"
                       x-on:click="runNodeHealthCheck()"
-                      x-bind:disabled="previewLoading"
-                      class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 hover:bg-amber-200/80 transition-colors inline-flex items-center gap-1"
+                      x-bind:disabled="isInputLocked()"
+                      class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 hover:bg-amber-200/80 transition-colors inline-flex items-center gap-1 disabled:opacity-50"
                       title="输入或过滤项已修改，点击重新体检刷新结果"
                     >
-                      <i class="fas fa-arrows-rotate text-[10px]" x-bind:class="previewLoading ? 'fa-spin' : ''"></i>
+                      <i class="fas fa-arrows-rotate text-[10px]" x-bind:class="isInputLocked() ? 'fa-spin' : ''"></i>
                       <span>输入已变更 · 重新体检</span>
                     </button>
                   </h3>
@@ -977,6 +1184,12 @@ export const Form = (props) => {
                                         x-show="nodeDelayMap[sNode.name] === -1"
                                         class="shrink-0 px-1.5 py-0.2 rounded text-[10px] font-mono bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300"
                                       >超时</span>
+                                      <span
+                                        x-show="!sNode.isInfoHint && Boolean(getNodeIpBadgeText(sNode, sIdx))"
+                                        class="shrink-0 px-1.5 py-0.2 rounded text-[10px] font-mono border"
+                                        x-bind:class="getNodeIpBadgeClass(sNode, sIdx)"
+                                        x-text="getNodeIpBadgeText(sNode, sIdx)"
+                                      ></span>
                                     </div>
                                   </td>
                                   <td class="py-1.5 px-2.5 text-[11px] text-slate-600 dark:text-slate-300">
@@ -986,6 +1199,19 @@ export const Form = (props) => {
                                   <td class="py-1.5 px-2.5 text-slate-600 dark:text-slate-400" x-text="sNode.region"></td>
                                   <td class="py-1.5 px-2.5 text-right font-sans">
                                     <div class="inline-flex items-center justify-end gap-1">
+                                      <button
+                                        type="button"
+                                        x-show="!sNode.isInfoHint"
+                                        {...{ 'x-on:click.stop': "toggleProbeNodeIp(sNode, 'source', sIdx)" }}
+                                        class="px-2 py-0.5 rounded text-[11px] transition-colors inline-flex items-center gap-1"
+                                        x-bind:class="isInspectedIpNode(sNode, 'source', sIdx)
+                                          ? 'bg-cyan-600 text-white font-medium'
+                                          : 'text-cyan-700 dark:text-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-950/50'"
+                                        title="通过 ip.sb 与 ipx.al 探查该节点 IP、ASN 与纯净度评分"
+                                      >
+                                        <i class="fas text-[10px]" x-bind:class="isNodeIpProbing(sNode, sIdx) ? 'fa-spinner fa-spin' : 'fa-shield-halved'"></i>
+                                        <span x-text="isInspectedIpNode(sNode, 'source', sIdx) ? '收起IP' : 'IP 质量'"></span>
+                                      </button>
                                       <button
                                         type="button"
                                         {...{ 'x-on:click.stop': 'openSingleNodeQrModal(sNode, sIdx)' }}
@@ -1031,6 +1257,10 @@ export const Form = (props) => {
                         {renderNodeSourceViewer(
                           "inspectedNodeContext === 'source' && inspectedNodeSourceIndex === src.index && Boolean(inspectedNodeKey)",
                           'rounded-xl border border-primary-200/80 dark:border-primary-800/70 p-3 bg-slate-50/80 dark:bg-[#070b12]'
+                        )}
+                        {renderNodeIpProbeViewer(
+                          "inspectedIpContext === 'source' && inspectedIpSourceIndex === src.index && Boolean(inspectedIpKey)",
+                          'rounded-xl border border-cyan-200/80 dark:border-cyan-800/70 p-3 bg-slate-50/80 dark:bg-[#070b12]'
                         )}
                       </div>
 
@@ -1383,6 +1613,12 @@ export const Form = (props) => {
                               x-show="nodeDelayMap[node.name] === -1"
                               class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300"
                             >超时不通</span>
+                            <span
+                              x-show="!node.isInfoHint && Boolean(getNodeIpBadgeText(node, nIdx))"
+                              class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono border"
+                              x-bind:class="getNodeIpBadgeClass(node, nIdx)"
+                              x-text="getNodeIpBadgeText(node, nIdx)"
+                            ></span>
                           </div>
                         </td>
                         <td class="py-1.5 px-3">
@@ -1392,6 +1628,19 @@ export const Form = (props) => {
                         <td class="py-1.5 px-3 text-slate-500 dark:text-slate-400 text-[11px]" x-text="node.sourceIndex ? ('#' + node.sourceIndex) : '-'"></td>
                         <td class="py-1.5 px-3 text-right font-sans">
                           <div class="inline-flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              x-show="!node.isInfoHint"
+                              {...{ 'x-on:click.stop': "toggleProbeNodeIp(node, 'global', nIdx)" }}
+                              class="px-2 py-0.5 rounded text-[11px] transition-colors inline-flex items-center gap-1"
+                              x-bind:class="isInspectedIpNode(node, 'global', nIdx)
+                                ? 'bg-cyan-600 text-white font-medium'
+                                : 'text-cyan-700 dark:text-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-950/50'"
+                              title="通过 ip.sb 与 ipx.al 探查该节点 IP、ASN 与纯净度评分"
+                            >
+                              <i class="fas text-[10px]" x-bind:class="isNodeIpProbing(node, nIdx) ? 'fa-spinner fa-spin' : 'fa-shield-halved'"></i>
+                              <span x-text="isInspectedIpNode(node, 'global', nIdx) ? '收起IP' : 'IP 质量'"></span>
+                            </button>
                             <button
                               type="button"
                               {...{ 'x-on:click.stop': 'openSingleNodeQrModal(node, nIdx)' }}
@@ -1445,6 +1694,10 @@ export const Form = (props) => {
               {renderNodeSourceViewer(
                 "inspectedNodeContext === 'global' && Boolean(inspectedNodeKey)",
                 'border-t border-slate-200/80 dark:border-slate-800 p-3 bg-slate-50/70 dark:bg-[#080d17]'
+              )}
+              {renderNodeIpProbeViewer(
+                "inspectedIpContext === 'global' && Boolean(inspectedIpKey)",
+                'border-t border-cyan-200/80 dark:border-cyan-800/70 p-3 bg-slate-50/70 dark:bg-[#080d17]'
               )}
             </div>
           </div>

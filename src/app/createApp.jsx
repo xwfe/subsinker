@@ -20,6 +20,7 @@ import { ConfigStorageService } from '../services/configStorageService.js';
 import { SnapshotHistoryService } from '../services/snapshotHistoryService.js';
 import { ServiceError, MissingDependencyError } from '../services/errors.js';
 import { buildMergedUriList, buildNodePreview, resolveNodeSourceDetail } from '../services/nodePreviewService.js';
+import { probeTargetIpQuality, resolveNodeHostFromConfig } from '../services/ipProbeService.js';
 import { normalizeRuntime } from '../runtime/runtimeConfig.js';
 import { withPrivateAccess } from './privateAccess.js';
 import { buildClashProfile } from '../profiles/inlineClash.js';
@@ -222,6 +223,34 @@ export function createApp(bindings = {}) {
                 nodeOrdinal
             });
             return c.json(detail);
+        } catch (error) {
+            if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
+            return handleError(c, error, runtime.logger);
+        }
+    });
+
+    app.post('/api/ip-probe', async (c) => {
+        try {
+            const {
+                host = '',
+                config = '',
+                ua,
+                sourceIndex = 0,
+                nodeName = '',
+                nodeOrdinal = -1,
+                bypassCache = false
+            } = await c.req.json();
+            let targetHost = typeof host === 'string' ? host.trim() : '';
+            if (!targetHost && config) {
+                targetHost = await resolveNodeHostFromConfig(config, {
+                    userAgent: resolveExplicitUpstreamUa(ua),
+                    sourceIndex,
+                    nodeName,
+                    nodeOrdinal
+                });
+            }
+            const report = await probeTargetIpQuality(targetHost, { bypassCache: Boolean(bypassCache) });
+            return c.json(report);
         } catch (error) {
             if (error instanceof SyntaxError) return c.text('Invalid JSON', 400);
             return handleError(c, error, runtime.logger);

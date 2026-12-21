@@ -4,9 +4,10 @@ main = "src/worker.jsx"
 compatibility_date = "2024-07-24"
 compatibility_flags = ["nodejs_compat"]
 
-# Replace id with your own Cloudflare KV namespace ID before public deployment.
+# Leave id omitted in the public repo template so Cloudflare's Deploy Button
+# and Wrangler automatic resource provisioning create SUBSINKER_KV automatically.
 kv_namespaces = [
-  { binding = "SUBSINKER_KV", id = "00000000000000000000000000000000" }
+  { binding = "SUBSINKER_KV" }
 ]
 
 [assets]

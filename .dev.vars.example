@@ -1,0 +1,9 @@
+# 必填（强烈推荐）：设置后自动开启私有安全模式（登录挑战 / WebAuthn Passkey 免密登录 + 24 位以上高熵短码防枚举）
+ADMIN_PASSWORD=
+
+# 可选：用于 CLI / 自动化脚本或 AI Agent 仅调用转换与体检接口的受限令牌（不可访问登录与管理接口）
+# API_TOKEN=
+
+# 可选：配置 Cloudflare Turnstile 后登录页将优先启用无感挑战替代本地算术验证码
+# TURNSTILE_SITE_KEY=
+# TURNSTILE_SECRET_KEY=

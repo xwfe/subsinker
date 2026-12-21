@@ -39,5 +39,15 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SUBSINKER_KV": {
+        "description": "用于持久化存储固定短链、自定义底包模板、WebAuthn Passkey 公钥与压缩订阅操作历史"
+      },
+      "ADMIN_PASSWORD": {
+        "description": "工作台管理员登录密码（设置后自动开启私有模式、Passkey 免密登录与高熵防枚举短链保护）"
+      }
+    }
   }
 }
