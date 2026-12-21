@@ -1,0 +1,231 @@
+/** @jsxRuntime automatic */
+/** @jsxImportSource hono/jsx */
+import { GlobalNodesTablePanel } from './GlobalNodesTablePanel.jsx';
+import { SourceDiagnosticsList } from './SourceDiagnosticsList.jsx';
+
+export const NodePreviewPanel = ({ isEn }) => (
+          <div
+            id="node-preview-panel"
+            x-cloak
+            x-show="previewData"
+            class="mt-4 pt-4 border-t border-slate-200/80 dark:border-slate-800/90 space-y-4"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60 flex items-center justify-center shrink-0">
+                  <i class="fas fa-heart-pulse text-xs"></i>
+                </span>
+                <div>
+                  <h3 class="text-sm font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+                    <span>订阅与节点健康诊断</span>
+                    <span class="px-2 py-0.5 rounded-full text-xs font-mono tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200" x-text="(previewData?.nodeCount || 0) + ' 个有效节点'"></span>
+                    <span
+                      x-show="previewData?.isScopedPreview"
+                      class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60 inline-flex items-center gap-1"
+                    >
+                      <i class="fas fa-crosshairs text-[10px]"></i>
+                      <span x-text="'单源体检: ' + (previewData?.scopedLabel || '当前行')"></span>
+                    </span>
+                    <button
+                      type="button"
+                      x-show="previewData?.isScopedPreview"
+                      x-on:click="runNodeHealthCheck()"
+                      x-bind:disabled="isInputLocked()"
+                      class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white dark:bg-slate-800 text-primary-600 dark:text-primary-400 border border-primary-200/80 dark:border-primary-800/60 hover:bg-primary-50 dark:hover:bg-primary-950/50 transition-colors inline-flex items-center gap-1 disabled:opacity-50"
+                      title="扩展体检范围至输入区中的全部订阅与节点"
+                    >
+                      <i class="fas fa-layer-group text-[10px]"></i>
+                      <span>体检全部输入源</span>
+                    </button>
+                    <span
+                      x-show="previewData?.trafficSummary"
+                      class="px-2.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums border inline-flex items-center gap-1.5"
+                      x-bind:class="getTrafficAlertLevel(previewData?.trafficSummary) === 'danger'
+                        ? 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border-red-200/80 dark:border-red-800/60'
+                        : (getTrafficAlertLevel(previewData?.trafficSummary) === 'warn'
+                          ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/60'
+                          : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200/70 dark:border-sky-800/60')"
+                      title="多机场汇总已用流量 / 总配额与最早到期预警"
+                    >
+                      <i class="fas fa-chart-pie text-[10px]"></i>
+                      <span x-text="'汇总流量: ' + formatTrafficSummaryText(previewData?.trafficSummary) + (formatExpireBadgeText(previewData?.trafficSummary) ? (' · 最早 ' + formatExpireBadgeText(previewData?.trafficSummary)) : '')"></span>
+                    </span>
+                    <span
+                      x-show="getRemovableProblemSources().length > 0"
+                      class="px-2 py-0.5 rounded-full text-xs font-medium bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-800/60"
+                      x-text="getRemovableProblemSources().length + ' 个异常源可清理'"
+                    ></span>
+                    <button
+                      type="button"
+                      x-show="previewStale"
+                      x-on:click="runNodeHealthCheck()"
+                      x-bind:disabled="isInputLocked()"
+                      class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 hover:bg-amber-200/80 transition-colors inline-flex items-center gap-1 disabled:opacity-50"
+                      title="输入或过滤项已修改，点击重新体检刷新结果"
+                    >
+                      <i class="fas fa-arrows-rotate text-[10px]" x-bind:class="isInputLocked() ? 'fa-spin' : ''"></i>
+                      <span>输入已变更 · 重新体检</span>
+                    </button>
+                  </h3>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  x-show="getRemovableProblemSources().length > 0"
+                  x-on:click="removeProblemSources(true)"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-500 text-white transition-colors flex items-center gap-1.5"
+                >
+                  <i class="fas fa-broom text-[11px]"></i>
+                  <span x-text="'一键剔除异常源 (' + getRemovableProblemSources().length + ')'"></span>
+                </button>
+                <button
+                  type="button"
+                  x-show="getDeadRemovableNodes().length > 0"
+                  x-on:click="removeDeadProbedNodes()"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors flex items-center gap-1.5"
+                >
+                  <i class="fas fa-trash-can text-[11px]"></i>
+                  <span x-text="'剔除实测死节点 (' + getDeadRemovableNodes().length + ')'"></span>
+                </button>
+
+                {/* Unified "本机 Clash 测活" Button (Merges Local Kernel Connection, Hot-Reload & Live Node Probing) */}
+                <button
+                  type="button"
+                  x-show="previewData?.nodes?.length > 0"
+                  x-on:click="previewClashConfigOpen = !previewClashConfigOpen"
+                  x-bind:class="previewClashConfigOpen
+                    ? 'bg-primary-600 text-white border-primary-600'
+                    : 'bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 border-primary-200/70 dark:border-primary-800/60 hover:bg-primary-100'"
+                  class="px-3 py-1 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5"
+                  title="展开本机 Clash / Mihomo 内核连接、直推热加载与节点真实延迟测活"
+                >
+                  <span
+                    class="w-1.5 h-1.5 rounded-full"
+                    x-bind:class="localClashConnected ? (previewClashConfigOpen ? 'bg-white' : 'bg-emerald-500') : (previewClashConfigOpen ? 'bg-primary-200' : 'bg-slate-400')"
+                  ></span>
+                  <i class="fas text-[10px]" x-bind:class="localClashProbing ? 'fa-spinner fa-spin' : 'fa-heart-pulse'"></i>
+                  <span x-text="localClashProbing ? '本机测活中…' : '本机 Clash 测活'"></span>
+                </button>
+
+                {/* Expand / Collapse Merged Node List Button */}
+                <button
+                  id="toggle-preview-nodes-btn"
+                  type="button"
+                  x-show="(previewData?.nodes?.length || 0) > 0"
+                  x-on:click="togglePreviewNodesTable()"
+                  class="px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors flex items-center gap-1.5"
+                  x-bind:class="showPreviewNodesTable
+                    ? 'bg-slate-800 text-white border-slate-800 dark:bg-slate-200 dark:text-slate-900 dark:border-slate-200'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'"
+                >
+                  <span x-text="showPreviewNodesTable ? '收起节点清单' : ('节点清单 (' + (previewData?.nodes?.length || 0) + ')')"></span>
+                  <i class="fas fa-chevron-down text-[10px] transition-transform duration-150" x-bind:class="showPreviewNodesTable ? 'rotate-180' : ''"></i>
+                </button>
+
+                {/* Explicit Collapse Button — Panel Stays Visible Until User Clicks This */}
+                <button
+                  id="collapse-preview-btn"
+                  type="button"
+                  x-on:click="collapsePreviewPanel()"
+                  class="px-2.5 py-1 rounded-lg text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-1"
+                  title="主动收起节点体检面板"
+                >
+                  <i class="fas fa-times text-[10px]"></i>
+                  <span>收起</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Merged Local Clash Kernel & Live Node Probing Panel inside "本机 Clash 测活" */}
+            <div
+              id="local-clash-probe-panel"
+              x-show="previewClashConfigOpen"
+              class="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-primary-200/70 dark:border-primary-800/60 space-y-2.5"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  <i class="fas fa-plug text-emerald-500 text-[11px]"></i>
+                  <span>本机 Clash / Mihomo 内核连接与实测死活</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span
+                    x-show="localClashStatusText"
+                    class="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[280px]"
+                    x-text="localClashStatusText"
+                  ></span>
+                  <span
+                    class="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                    x-bind:class="localClashConnected ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60' : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500'"
+                    x-text="localClashConnected ? '内核已连接' : '未连接'"
+                  ></span>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <div class="sm:col-span-5 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    x-model="localClashApiUrl"
+                    placeholder="http://127.0.0.1:9090"
+                    class="w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                  />
+                  <button type="button" x-on:click="localClashApiUrl = 'http://127.0.0.1:9090'" class="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] hover:text-primary-600 shrink-0">:9090</button>
+                  <button type="button" x-on:click="localClashApiUrl = 'http://127.0.0.1:9097'" class="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] hover:text-primary-600 shrink-0">:9097</button>
+                </div>
+
+                <div class="sm:col-span-7 flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+                  <input
+                    type="password"
+                    x-model="localClashSecret"
+                    placeholder={isEn ? 'Secret (optional)' : '密钥 Secret（可选）'}
+                    class="flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500"
+                  />
+                  <button
+                    type="button"
+                    x-on:click="connectLocalClash()"
+                    x-bind:disabled="localClashConnecting"
+                    class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 whitespace-nowrap"
+                  >
+                    <span x-text="localClashConnecting ? '连接中…' : '测试连接'"></span>
+                  </button>
+                  <button
+                    type="button"
+                    x-on:click="pushConfigToLocalClash()"
+                    x-bind:disabled="localClashPushing || !input.trim()"
+                    class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <span x-text="localClashPushing ? '推送中…' : '直推本地内核热加载'"></span>
+                  </button>
+                  <button
+                    type="button"
+                    x-on:click="probeNodesViaLocalClash()"
+                    x-bind:disabled="localClashProbing || !input.trim()"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white disabled:opacity-50 whitespace-nowrap flex items-center gap-1"
+                  >
+                    <i class="fas text-[10px]" x-bind:class="localClashProbing ? 'fa-spinner fa-spin' : 'fa-play'"></i>
+                    <span x-text="localClashProbing ? '测活中…' : '开始测活'"></span>
+                  </button>
+                </div>
+              </div>
+
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                提示：若本地内核尚未加载当前节点池，可先点击「直推本地内核热加载」（或在订阅链接中导入 Clash），再点击「开始测活」逐节点并发探测真实握手延迟。
+              </p>
+            </div>
+
+            {/* Compatibility & Source Warnings */}
+            <div x-show="(previewData?.warnings?.length || 0) > 0" class="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200/70 dark:border-amber-800/50 space-y-1">
+              <template x-for="(warn, wIdx) in (previewData?.warnings || [])" x-bind:key="wIdx">
+                <p class="text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                  <i class="fas fa-triangle-exclamation text-[11px] mt-0.5 text-amber-500"></i>
+                  <span x-text="warn"></span>
+                </p>
+              </template>
+            </div>
+
+            <GlobalNodesTablePanel />
+            <SourceDiagnosticsList />
+          </div>
+);

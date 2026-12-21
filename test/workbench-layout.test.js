@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import { createApp } from '../src/app/createApp.jsx';
 import { formLogicFn } from '../src/components/formLogic.js';
@@ -47,6 +49,8 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
         const mergedClashProbeIdx = html.indexOf('id="local-clash-probe-panel"');
         const toggleNodesListBtnIdx = html.indexOf('id="toggle-preview-nodes-btn"');
         const nodesTableWrapIdx = html.indexOf('id="preview-nodes-table-wrap"');
+        const nodeSearchInputIdx = html.indexOf('id="preview-node-search-input"');
+        const sourceDiagnosticsIdx = html.indexOf('id="source-diagnostics-section"');
         const optionalCardIdx = html.indexOf('id="optional-settings-card"');
         const bottomSubmitBarIdx = html.indexOf('id="bottom-submit-bar"');
         const bottomResetIdx = html.indexOf('id="bottom-reset-btn"');
@@ -62,7 +66,10 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
         expect(previewPanelIdx).toBeLessThan(toggleNodesListBtnIdx);
         expect(toggleNodesListBtnIdx).toBeLessThan(mergedClashProbeIdx);
         expect(mergedClashProbeIdx).toBeLessThan(nodesTableWrapIdx);
-        expect(nodesTableWrapIdx).toBeLessThan(optionalCardIdx);
+        expect(nodesTableWrapIdx).toBeLessThan(nodeSearchInputIdx);
+        // Top-mounted node list & instant search MUST sit ABOVE per-source diagnostics so users never scroll to the bottom
+        expect(nodeSearchInputIdx).toBeLessThan(sourceDiagnosticsIdx);
+        expect(sourceDiagnosticsIdx).toBeLessThan(optionalCardIdx);
         expect(optionalCardIdx).toBeLessThan(bottomSubmitBarIdx);
         expect(bottomSubmitBarIdx).toBeLessThan(bottomResetIdx);
         expect(bottomResetIdx).toBeLessThan(bottomGenerateIdx);
@@ -188,9 +195,14 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
             { label: 'VLESS', count: 1 },
             { label: 'Hysteria2', count: 1 }
         ]);
-        expect(data.showPreviewNodesTable).toBe(false);
-        data.togglePreviewNodesTable();
+        // Node list opens immediately at the top after health check and supports one-click protocol/region chip filtering
         expect(data.showPreviewNodesTable).toBe(true);
+        expect(data.getFilteredPreviewNodes()).toHaveLength(2);
+        data.toggleQuickNodeSearch('VLESS');
+        expect(data.isQuickNodeSearchActive('VLESS')).toBe(true);
+        expect(data.getFilteredPreviewNodes().map((n) => n.protocol)).toEqual(['VLESS']);
+        data.clearNodeListFilters();
+        expect(data.getFilteredPreviewNodes()).toHaveLength(2);
         data.togglePreviewNodesTable();
         expect(data.showPreviewNodesTable).toBe(false);
         data.togglePreviewNodesTable();
@@ -239,6 +251,25 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
         data.collapseSubscriptionResults();
         expect(data.generatedLinks).toBeNull();
         expect(data.linksStale).toBe(false);
+    });
+
+    it('enforces modular component design with every JSX page, layout, app, and UI component strictly <= 500 lines', () => {
+        const srcDir = path.resolve(process.cwd(), 'src');
+        const jsxFiles = [];
+        const walk = (dir) => {
+            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                if (ent.name === 'generated') continue;
+                const full = path.join(dir, ent.name);
+                if (ent.isDirectory()) walk(full);
+                else if (ent.isFile() && ent.name.endsWith('.jsx')) jsxFiles.push(full);
+            }
+        };
+        walk(srcDir);
+        expect(jsxFiles.length).toBeGreaterThanOrEqual(20);
+        for (const file of jsxFiles) {
+            const lineCount = fs.readFileSync(file, 'utf8').split(/\r?\n/).length;
+            expect(lineCount, `${path.relative(process.cwd(), file)} (${lineCount} lines) exceeds 500 lines`).toBeLessThanOrEqual(500);
+        }
     });
 });
 

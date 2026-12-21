@@ -2942,6 +2942,7 @@ export const formLogicFn = (t) => {
                     this.nodeSourceCache = {};
                     this.outputTab = 'preview';
                     if (!preserveTableState) {
+                        this.showPreviewNodesTable = true;
                         this.nodeSearchQuery = '';
                         this.selectedSourceFilter = 0;
                         this.inspectedSourceIndex = 0;
@@ -3526,6 +3527,7 @@ export const formLogicFn = (t) => {
                 if (target) {
                     this.loadSourcePolicyDraft(target);
                 }
+                this.scrollToOutput(`source-card-${idx}`);
             },
 
             hasActiveSourceDirectives(src) {
@@ -3803,6 +3805,27 @@ export const formLogicFn = (t) => {
                 return list.filter(s => s.status === 'failed' || (includeInfoOnly && s.status === 'info_only'));
             },
 
+            toggleQuickNodeSearch(keyword) {
+                const kw = String(keyword || '').trim();
+                if (!kw) return;
+                this.showPreviewNodesTable = true;
+                if (String(this.nodeSearchQuery || '').trim().toLowerCase() === kw.toLowerCase()) {
+                    this.nodeSearchQuery = '';
+                } else {
+                    this.nodeSearchQuery = kw;
+                }
+            },
+
+            isQuickNodeSearchActive(keyword) {
+                const kw = String(keyword || '').trim().toLowerCase();
+                return Boolean(kw && String(this.nodeSearchQuery || '').trim().toLowerCase() === kw);
+            },
+
+            clearNodeListFilters() {
+                this.nodeSearchQuery = '';
+                this.selectedSourceFilter = 0;
+            },
+
             getFilteredPreviewNodes() {
                 const list = this.previewData?.nodes || [];
                 const q = (this.nodeSearchQuery || '').trim().toLowerCase();
@@ -3813,7 +3836,10 @@ export const formLogicFn = (t) => {
                     return (
                         (node.name || '').toLowerCase().includes(q) ||
                         (node.protocol || '').toLowerCase().includes(q) ||
-                        (node.region || '').toLowerCase().includes(q)
+                        (node.region || '').toLowerCase().includes(q) ||
+                        (node.transport || '').toLowerCase().includes(q) ||
+                        (node.security || '').toLowerCase().includes(q) ||
+                        (node.sourceIndex ? `#${node.sourceIndex}` === q : false)
                     );
                 });
             },
