@@ -273,10 +273,14 @@ describe('Cloudflare Free Tier CPU/quota optimizations & single-node offline QR 
         ]);
         expect(vm.previewData.nodes[0].nodePayload.shareUri).toContain(encodeURIComponent('[主力] 日本 东京 01'));
 
-        // 6. Exclude a single node -> 0 extra Worker calls!
+        // 6. Exclude a single node -> keeps row in-place with excluded: true for 1-click undo while active nodeCount drops to 1 (0 extra Worker calls!)
         vm.excludeSingleNode(vm.previewData.nodes[0]);
         expect(workerCalls).toHaveLength(1);
-        expect(vm.previewData.nodes.map(n => n.name)).toEqual(['新加坡 手工节点']);
+        expect(vm.previewData.nodeCount).toBe(1);
+        expect(vm.previewData.nodes.map(n => ({ name: n.name, excluded: n.excluded }))).toEqual([
+            { name: '[主力] 日本 东京 01', excluded: true },
+            { name: '新加坡 手工节点', excluded: false }
+        ]);
 
         // 7. Remove first source -> 0 extra Worker calls!
         await vm.removeSingleSource(vm.previewData.sources[0]);

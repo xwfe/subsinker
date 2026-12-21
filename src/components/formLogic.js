@@ -1937,32 +1937,24 @@ export const formLogicFn = (t) => {
             }
 
             let filteredInfoCount = 0;
-            let excludedCount = 0;
-            const filteredCandidates = [];
+            const infoFilteredCandidates = [];
             for (const nd of rawCandidates) {
                 if (filterInfoNodes && nd.isInfoHint) {
                     filteredInfoCount += 1;
                     continue;
                 }
-                if (excludeMatchers.length > 0 && excludeMatchers.some(m => m(nd.name || ''))) {
-                    excludedCount += 1;
-                    continue;
-                }
-                filteredCandidates.push(nd);
-            }
-            if (filteredInfoCount > 0) {
-                warnings.push(`已动态过滤 ${filteredInfoCount} 个套餐到期/流量提示占位节点。`);
-            }
-            if (excludedCount > 0) {
-                warnings.push(`已按排除规则屏蔽 ${excludedCount} 个指定节点。`);
+                infoFilteredCandidates.push({
+                    ...nd,
+                    excludeTargetName: nd.name || ''
+                });
             }
 
-            let allNodes = filteredCandidates;
+            let allNodes = infoFilteredCandidates;
             let dedupedCount = 0;
             if (dedupeNodes) {
                 const seenByFp = new Map();
                 const unique = [];
-                for (const nd of filteredCandidates) {
+                for (const nd of infoFilteredCandidates) {
                     const fp = nd?.nodePayload?.fingerprint || '';
                     if (!fp) {
                         unique.push(nd);
@@ -1998,9 +1990,6 @@ export const formLogicFn = (t) => {
                 }
                 allNodes = unique;
             }
-            if (dedupedCount > 0) {
-                warnings.push(`已自动合并去重 ${dedupedCount} 个连接参数完全相同的重复节点。`);
-            }
 
             if ((nodeReplace && nodeReplace.trim()) || (nodeRename && nodeRename.trim())) {
                 const { names: globalNames, renamedMap } = computeNamedListLocal(
@@ -2015,6 +2004,7 @@ export const formLogicFn = (t) => {
                     }
                 );
                 allNodes = allNodes.map((nd, idx) => {
+                    const preGlobalName = nd.excludeTargetName || nd.name || '';
                     const nextName = globalNames[idx] || nd.name;
                     const prevDialer = nd.dialerProxy || nd.nodePayload?.dialerProxy || '';
                     const nextDialer = (prevDialer && renamedMap.has(prevDialer)) ? renamedMap.get(prevDialer) : prevDialer;
@@ -2041,6 +2031,7 @@ export const formLogicFn = (t) => {
                     }
                     const updated = {
                         ...nd,
+                        excludeTargetName: preGlobalName,
                         name: nextName,
                         region: nextRegion,
                         nodePayload: nextPayload
@@ -2050,16 +2041,64 @@ export const formLogicFn = (t) => {
                 });
             }
 
+            // Keep excluded nodes visible in-place (excluded: true) so rows stay stable for instant strikethrough & 1-click restore,
+            // while nodeCount, protocolCounts, regionCounts, and exported subscriptions count strictly active non-excluded nodes.
+            let excludedCount = 0;
+            allNodes = allNodes.map((nd) => {
+                const curName = String(nd.name || '');
+                const preName = String(nd.excludeTargetName || curName);
+                const isExcluded = excludeMatchers.length > 0 && excludeMatchers.some(
+                    m => (curName && m(curName)) || (preName && preName !== curName && m(preName))
+                );
+                if (isExcluded) excludedCount += 1;
+                return {
+                    ...nd,
+                    excludeTargetName: preName || curName,
+                    excluded: isExcluded
+                };
+            });
+
+            if (filteredInfoCount > 0) {
+                warnings.push(`已动态过滤 ${filteredInfoCount} 个套餐到期/流量提示占位节点。`);
+            }
+            if (excludedCount > 0) {
+                warnings.push(`已按排除规则屏蔽 ${excludedCount} 个指定节点。`);
+            }
+            if (dedupedCount > 0) {
+                warnings.push(`已自动合并去重 ${dedupedCount} 个连接参数完全相同的重复节点。`);
+            }
+
+            const activeNodes = allNodes.filter(nd => !nd.excluded);
             const protocolCounts = {};
             const regionCounts = {};
-            for (const nd of allNodes) {
+            let ssrOrSnellCount = 0;
+            let vlessOrAnytlsCount = 0;
+            for (const nd of activeNodes) {
                 protocolCounts[nd.protocol] = (protocolCounts[nd.protocol] || 0) + 1;
                 regionCounts[nd.region] = (regionCounts[nd.region] || 0) + 1;
+                if (base.mode !== 'inline') {
+                    const cObj = nd?.nodePayload?.clashObj;
+                    const pType = String(cObj?.type || nd.protocol || '').toLowerCase();
+                    if (['ssr', 'snell', 'mieru', 'sudoku', 'masque'].includes(pType) || cObj?.network === 'xhttp' || cObj?.transport?.type === 'xhttp') {
+                        ssrOrSnellCount++;
+                    }
+                    if (['vless', 'anytls', 'ssr', 'wireguard', 'mieru', 'sudoku', 'masque'].includes(pType)) {
+                        vlessOrAnytlsCount++;
+                    }
+                }
+            }
+            if (base.mode !== 'inline') {
+                if (ssrOrSnellCount > 0) {
+                    warnings.push(`含 ${ssrOrSnellCount} 个 SSR/Snell/XHTTP/Mihomo 专属协议节点：Clash Meta 可正常使用，Sing-Box 输出会自动跳过不兼容协议。`);
+                }
+                if (vlessOrAnytlsCount > 0) {
+                    warnings.push(`含 ${vlessOrAnytlsCount} 个 VLESS/AnyTLS/SSR/WireGuard/Mihomo 专属节点：Surge 输出会将其标记为注释并从策略组排除。`);
+                }
             }
 
             const trafficSummary = aggregateTrafficSummaryLocal(nextSources);
             return {
-                nodeCount: allNodes.length,
+                nodeCount: activeNodes.length,
                 dedupedCount,
                 filteredInfoCount,
                 excludedCount,
@@ -2965,8 +3004,29 @@ export const formLogicFn = (t) => {
                     freshData.isScopedPreview = false;
                     freshData.scopedSourceLine = 0;
                     freshData.scopedLabel = '';
-                    this.previewData = freshData;
                     this._cachedPreviewBase = buildPreviewCacheBaseLocal(freshData);
+                    if (this._cachedPreviewBase && cleanExclude) {
+                        const localHydrated = recomputePreviewDataLocal(this._cachedPreviewBase, {
+                            dedupeNodes: Boolean(this.dedupeNodes),
+                            filterInfoNodes: Boolean(this.filterInfoNodes),
+                            excludeNodes: this.excludeNodes || '',
+                            nodeReplace: this.nodeReplace || '',
+                            nodeRename: this.nodeRename || ''
+                        });
+                        if (localHydrated) {
+                            for (const w of (freshData.warnings || [])) {
+                                if (!localHydrated.warnings.includes(w)) localHydrated.warnings.push(w);
+                            }
+                            localHydrated.isScopedPreview = false;
+                            localHydrated.scopedSourceLine = 0;
+                            localHydrated.scopedLabel = '';
+                            this.previewData = localHydrated;
+                        } else {
+                            this.previewData = freshData;
+                        }
+                    } else {
+                        this.previewData = freshData;
+                    }
                     this.previewStale = false;
                     this.previewPanelCollapsed = false;
                     this.nodeSourceCache = {};
@@ -3060,8 +3120,29 @@ export const formLogicFn = (t) => {
                     freshData.scopedLabel = detail.label
                         ? `第 ${anchorLine} 行 · ${detail.label}`
                         : `第 ${anchorLine} 行`;
-                    this.previewData = freshData;
                     this._cachedPreviewBase = buildPreviewCacheBaseLocal(freshData);
+                    if (this._cachedPreviewBase && cleanExclude) {
+                        const localHydrated = recomputePreviewDataLocal(this._cachedPreviewBase, {
+                            dedupeNodes: Boolean(this.dedupeNodes),
+                            filterInfoNodes: Boolean(this.filterInfoNodes),
+                            excludeNodes: this.excludeNodes || '',
+                            nodeReplace: this.nodeReplace || '',
+                            nodeRename: this.nodeRename || ''
+                        });
+                        if (localHydrated) {
+                            for (const w of (freshData.warnings || [])) {
+                                if (!localHydrated.warnings.includes(w)) localHydrated.warnings.push(w);
+                            }
+                            localHydrated.isScopedPreview = freshData.isScopedPreview;
+                            localHydrated.scopedSourceLine = freshData.scopedSourceLine;
+                            localHydrated.scopedLabel = freshData.scopedLabel;
+                            this.previewData = localHydrated;
+                        } else {
+                            this.previewData = freshData;
+                        }
+                    } else {
+                        this.previewData = freshData;
+                    }
                     this.previewStale = false;
                     this.previewPanelCollapsed = false;
                     this.nodeSourceCache = {};
@@ -3639,7 +3720,7 @@ export const formLogicFn = (t) => {
                     pushUnique('⚡ 自动选择');
                 }
                 for (const nd of (this.previewData?.nodes || [])) {
-                    if (nd && !nd.isInfoHint && nd.sourceIndex !== excludeSourceIdx) {
+                    if (nd && !nd.excluded && !nd.isInfoHint && nd.sourceIndex !== excludeSourceIdx) {
                         pushUnique(nd.name);
                         if (out.length >= 64) break;
                     }
@@ -4474,7 +4555,7 @@ export const formLogicFn = (t) => {
                 this.localClashPushing = true;
                 try {
                     let yamlPayload = '';
-                    const cachedNodes = this.previewData?.nodes || [];
+                    const cachedNodes = (this.previewData?.nodes || []).filter(n => !n?.excluded);
                     const canAssembleInlineLocally = (this.clashMode === 'inline' || this.clashMode === 'smart')
                         && this.previewData
                         && !this.previewStale
@@ -4531,7 +4612,7 @@ export const formLogicFn = (t) => {
                 if (!this.previewData?.nodes?.length) {
                     await this.previewNodes(true);
                 }
-                const nodes = this.previewData?.nodes || [];
+                const nodes = (this.previewData?.nodes || []).filter(n => !n?.excluded);
                 if (!nodes.length) return;
                 this.localClashProbing = true;
                 this.previewPanelCollapsed = false;
@@ -4587,12 +4668,6 @@ export const formLogicFn = (t) => {
                 }
             },
 
-            getDisplayPreviewWarnings() {
-                const list = Array.isArray(this.previewData?.warnings) ? this.previewData.warnings : [];
-                if (this.getActiveExcludeRules().length === 0) return list;
-                return list.filter(w => !String(w || '').startsWith('已按排除规则屏蔽 '));
-            },
-
             getActiveExcludeRules() {
                 if (!this.excludeNodes || !this.excludeNodes.trim()) return [];
                 const strippedLines = stripCommentsPreservingLines(this.excludeNodes, { mode: 'exclude' }).split(/\r?\n/);
@@ -4615,6 +4690,28 @@ export const formLogicFn = (t) => {
                 if (!nm || !this.excludeNodes || !this.excludeNodes.trim()) return false;
                 const matchers = buildExcludeMatchersLocal(this.excludeNodes);
                 return matchers.some(m => m(nm));
+            },
+
+            isNodeRowExcluded(node) {
+                if (!node) return false;
+                return Boolean(
+                    node.excluded
+                    || this.isNodeExcluded(node.name)
+                    || (node.excludeTargetName && this.isNodeExcluded(node.excludeTargetName))
+                );
+            },
+
+            findMatchingExcludeRule(nodeName) {
+                const nm = String(nodeName || '').trim();
+                if (!nm || !this.excludeNodes || !this.excludeNodes.trim()) return '';
+                const strippedLines = stripCommentsPreservingLines(this.excludeNodes, { mode: 'exclude' }).split(/\r?\n/);
+                for (const line of strippedLines) {
+                    const rawRule = line.trim();
+                    if (!rawRule) continue;
+                    const matcher = buildPatternMatcherLocal(rawRule);
+                    if (matcher && matcher(nm)) return rawRule;
+                }
+                return '';
             },
 
             getExcludeLineCount() {
@@ -4645,7 +4742,11 @@ export const formLogicFn = (t) => {
                 const keptLines = [];
                 for (let idx = 0; idx < rawLines.length; idx++) {
                     const active = (strippedLines[idx] || '').trim();
-                    const matchesDirect = active === target || (targetExactName && active.toLowerCase() === `exact:${targetExactName.toLowerCase()}`);
+                    const matchesDirect = active === target
+                        || (targetExactName && (
+                            active.toLowerCase() === `exact:${targetExactName.toLowerCase()}`
+                            || active === targetExactName
+                        ));
                     if (active && matchesDirect) {
                         removed = true;
                         continue;
@@ -4706,24 +4807,39 @@ export const formLogicFn = (t) => {
 
             excludeSingleNode(node) {
                 if (!node || !node.name) return;
-                const exactRule = `exact:${node.name}`;
-                if (this.unexcludeRule(exactRule)) {
+                const displayName = String(node.name || '').trim();
+                const targetName = String(node.excludeTargetName || displayName).trim();
+                const exactDisplayRule = `exact:${displayName}`;
+                const exactTargetRule = `exact:${targetName}`;
+                if (this.unexcludeRule(exactDisplayRule) || (targetName !== displayName && this.unexcludeRule(exactTargetRule))) {
                     return;
                 }
-                const added = this.appendExcludeNodeNames([node.name]);
+                if (this.isNodeRowExcluded(node)) {
+                    const matchedRule = this.findMatchingExcludeRule(displayName) || (targetName !== displayName ? this.findMatchingExcludeRule(targetName) : '');
+                    this.notify(
+                        matchedRule
+                            ? `节点「${displayName}」由排除规则「${matchedRule}」命中，可在排除规则编辑器中调整`
+                            : `节点「${displayName}」由自定义排除规则命中，可在排除规则编辑器中调整`,
+                        'info',
+                        {
+                            label: '编辑规则',
+                            onClick: () => this.openExcludeRulesWorkspace()
+                        }
+                    );
+                    return;
+                }
+                const added = this.appendExcludeNodeNames([targetName]);
                 if (added > 0) {
                     this.syncExcludeEditorAfterMutation();
-                    this.notify(`已屏蔽节点「${node.name}」`, 'success', {
+                    this.notify(`已屏蔽节点「${displayName}」`, 'success', {
                         label: '撤销屏蔽',
-                        onClick: () => this.unexcludeRule(exactRule)
+                        onClick: () => this.unexcludeRule(exactTargetRule)
                     });
-                } else if (this.isNodeExcluded(node.name)) {
-                    this.notify(`节点「${node.name}」由自定义正则规则匹配屏蔽，可点击上方已屏蔽栏撤销对应规则`, 'info');
                 }
             },
 
             getDeadRemovableNodes() {
-                const nodes = this.previewData?.nodes || [];
+                const nodes = (this.previewData?.nodes || []).filter(n => !n?.excluded);
                 return nodes.filter(n => this.nodeDelayMap[n.name] === -1);
             },
 
@@ -4735,7 +4851,7 @@ export const formLogicFn = (t) => {
 
                 let addedRemote = 0;
                 if (remoteDead.length > 0) {
-                    addedRemote = this.appendExcludeNodeNames(remoteDead.map(n => n.name));
+                    addedRemote = this.appendExcludeNodeNames(remoteDead.map(n => n.excludeTargetName || n.name));
                 }
                 this.nodeDelayMap = {};
 
@@ -4749,10 +4865,8 @@ export const formLogicFn = (t) => {
                         true
                     );
                 } else if (addedRemote > 0) {
-                    this.notify(`已将 ${addedRemote} 个远程订阅内死节点加入动态屏蔽名单（已基于本地体检缓存即时更新）`, 'success');
-                    if (!this.recomputePreviewFromCache() && typeof fetch === 'function') {
-                        Promise.resolve().then(() => this.previewNodes(true));
-                    }
+                    this.syncExcludeEditorAfterMutation();
+                    this.notify(`已将 ${addedRemote} 个远程订阅内死节点标记为屏蔽（可在当前行随时撤销）`, 'success');
                 }
             },
 

@@ -79,7 +79,11 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
         expect(html).not.toContain("'匹配 ' + getFilteredPreviewNodes().length");
         expect(html).toContain('togglePreviewPanelCollapse()');
         expect(html).toContain('id="preview-header-actions"');
-        expect(html).toContain('id="excluded-nodes-undo-bar"');
+        expect(html).not.toContain('id="excluded-nodes-undo-bar"');
+        expect(html).toContain('isNodeRowExcluded(node)');
+        expect(html).toContain('line-through');
+        expect(html).toContain('撤销屏蔽');
+        expect(html).toContain('屏蔽节点');
         expect(html).toContain('triggerToastAction()');
         expect(html).toContain('inset-y-0 right-0 w-7 flex items-center justify-center');
         // Top-mounted node list & instant search MUST sit ABOVE per-source diagnostics so users never scroll to the bottom
@@ -333,34 +337,38 @@ describe('Workbench layout hierarchy, persistent preview in primary card & Alpin
         expect(data.previewData.nodeCount).toBe(2);
         const previewCallsAfterInit = fetchMock.mock.calls.filter(([u]) => String(u) === '/api/preview').length;
 
-        // 1. Block node -> toast offers instant '撤销屏蔽' and #excluded-nodes-undo-bar exposes rule chips
-        const targetNode = { ...data.previewData.nodes[1], removableSingle: false };
+        // 1. Block node -> keeps node visible in-place at the exact same row (excluded: true) for strikethrough + '撤销屏蔽'
+        data.toggleQuickNodeSearch('🇮🇪 IE');
+        expect(data.getFilteredPreviewNodes()).toHaveLength(1);
+        const targetNode = { ...data.getFilteredPreviewNodes()[0], removableSingle: false };
         data.excludeNodes = '# 保留用户注释';
         data.excludeSingleNode(targetNode);
         expect(data.previewData.nodeCount).toBe(1);
-        expect(data.isNodeExcluded('pro-爱尔兰-2x')).toBe(true);
-        expect(data.getActiveExcludeRules()).toEqual([
-            { rawRule: 'exact:pro-爱尔兰-2x', label: 'pro-爱尔兰-2x', isExact: true }
-        ]);
+        expect(data.previewData.excludedCount).toBe(1);
+        expect(data.previewData.nodes).toHaveLength(2);
+        // Row remains visible in-place even while filtered to '🇮🇪 IE', marked excluded for strikethrough + dark gray + '撤销屏蔽'
+        expect(data.getFilteredPreviewNodes()).toHaveLength(1);
+        expect(data.getFilteredPreviewNodes()[0].name).toBe('pro-爱尔兰-2x');
+        expect(data.getFilteredPreviewNodes()[0].excluded).toBe(true);
+        expect(data.isNodeRowExcluded(data.getFilteredPreviewNodes()[0])).toBe(true);
         expect(data.toastActionLabel).toBe('撤销屏蔽');
 
-        // Clicking toast undo restores the node in 0 network requests while preserving user comments
-        data.triggerToastAction();
+        // Clicking '撤销屏蔽' directly on the current row restores active state in-place in 0 network requests
+        data.excludeSingleNode(data.getFilteredPreviewNodes()[0]);
         expect(data.previewData.nodeCount).toBe(2);
-        expect(data.isNodeExcluded('pro-爱尔兰-2x')).toBe(false);
+        expect(data.previewData.excludedCount).toBe(0);
+        expect(data.getFilteredPreviewNodes()[0].excluded).toBe(false);
+        expect(data.isNodeRowExcluded(data.getFilteredPreviewNodes()[0])).toBe(false);
         expect(data.excludeNodes).toBe('# 保留用户注释');
 
-        // Blocking again & clicking chip / per-source toggle / clearAllExcludedNodes all restore cleanly
+        // Toast undo also restores cleanly
         data.excludeSingleNode(targetNode);
         expect(data.previewData.nodeCount).toBe(1);
-        data.excludeSingleNode(targetNode); // Toggle on per-source row restores directly
+        expect(data.getFilteredPreviewNodes()[0].excluded).toBe(true);
+        data.triggerToastAction();
         expect(data.previewData.nodeCount).toBe(2);
-
-        data.excludeSingleNode(targetNode);
-        expect(data.previewData.nodeCount).toBe(1);
-        data.clearAllExcludedNodes();
-        expect(data.previewData.nodeCount).toBe(2);
-        expect(data.getActiveExcludeRules()).toEqual([]);
+        expect(data.getFilteredPreviewNodes()[0].excluded).toBe(false);
+        data.clearNodeListFilters();
         expect(fetchMock.mock.calls.filter(([u]) => String(u) === '/api/preview').length).toBe(previewCallsAfterInit);
 
         // 2. Editor inline QR plugin: remote subscription URL + single URI + multi-node YAML block

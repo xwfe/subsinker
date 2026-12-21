@@ -226,51 +226,74 @@ export const SourceDiagnosticsList = () => (
                                   class="cursor-pointer transition-colors"
                                   x-bind:class="isInspectedNode(sNode, 'source', sIdx)
                                     ? 'bg-primary-50/80 dark:bg-primary-950/35'
-                                    : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'"
+                                    : (isNodeRowExcluded(sNode)
+                                      ? 'bg-slate-50/75 dark:bg-slate-900/45 hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
+                                      : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40')"
                                 >
-                                  <td class="py-1.5 px-2.5 text-slate-400 tabular-nums" x-text="sIdx + 1"></td>
-                                  <td class="py-1.5 px-2.5 font-sans font-medium text-slate-800 dark:text-slate-200 max-w-[220px]">
+                                  <td
+                                    class="py-1.5 px-2.5 tabular-nums"
+                                    x-bind:class="isNodeRowExcluded(sNode) ? 'text-slate-300 dark:text-slate-600' : 'text-slate-400'"
+                                    x-text="sIdx + 1"
+                                  ></td>
+                                  <td
+                                    class="py-1.5 px-2.5 font-sans font-medium max-w-[220px]"
+                                    x-bind:class="isNodeRowExcluded(sNode) ? 'text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-slate-200'"
+                                  >
                                     <div class="flex items-center gap-1.5">
                                       <i
                                         class="fas fa-code text-[10px] shrink-0 transition-colors"
                                         x-bind:class="isInspectedNode(sNode, 'source', sIdx) ? 'text-primary-600 dark:text-primary-400' : 'text-slate-300 dark:text-slate-600'"
                                       ></i>
-                                      <span class="truncate" x-text="sNode.name"></span>
+                                      <span
+                                        class="truncate"
+                                        x-bind:class="isNodeRowExcluded(sNode) ? 'line-through decoration-slate-400 dark:decoration-slate-500 text-slate-400 dark:text-slate-500' : ''"
+                                        x-text="sNode.name"
+                                      ></span>
                                       <span
                                         x-show="sNode.dialerProxy"
                                         class="shrink-0 px-1.5 py-0.2 rounded text-[10px] font-mono bg-fuchsia-50 dark:bg-fuchsia-950/70 text-fuchsia-700 dark:text-fuchsia-300 border border-fuchsia-200/60 dark:border-fuchsia-800/50"
+                                        x-bind:class="isNodeRowExcluded(sNode) ? 'opacity-50' : ''"
                                         x-bind:title="'链式前置代理: ' + (sNode.dialerProxy || '')"
                                         x-text="'⛓ ' + (sNode.dialerProxy || '')"
                                       ></span>
                                       <span
                                         x-show="sNode.unsupportedClients && sNode.unsupportedClients.length > 0"
                                         class="shrink-0 px-1.5 py-0.2 rounded text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+                                        x-bind:class="isNodeRowExcluded(sNode) ? 'opacity-55' : ''"
                                         x-bind:title="'导出到以下客户端时将自动安全跳过: ' + ((sNode.unsupportedClients || []).join(', '))"
                                       >部分端兼容</span>
                                       <span x-show="sNode.isInfoHint" class="shrink-0 px-1.5 py-0.2 rounded text-[10px] bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300">提示占位</span>
-                                      <span x-show="isNodeExcluded(sNode.name)" class="shrink-0 px-1.5 py-0.2 rounded text-[10px] bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300">已屏蔽</span>
                                       <span
                                         x-show="typeof nodeDelayMap[sNode.name] === 'number' && nodeDelayMap[sNode.name] > 0"
                                         class="shrink-0 px-1.5 py-0.2 rounded text-[10px] font-mono bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300"
+                                        x-bind:class="isNodeRowExcluded(sNode) ? 'opacity-55' : ''"
                                         x-text="nodeDelayMap[sNode.name] + 'ms'"
                                       ></span>
                                       <span
                                         x-show="nodeDelayMap[sNode.name] === -1"
                                         class="shrink-0 px-1.5 py-0.2 rounded text-[10px] font-mono bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300"
+                                        x-bind:class="isNodeRowExcluded(sNode) ? 'opacity-55' : ''"
                                       >超时</span>
                                       <span
                                         x-show="!sNode.isInfoHint && Boolean(getNodeIpBadgeText(sNode, sIdx))"
                                         class="shrink-0 px-1.5 py-0.2 rounded text-[10px] font-mono border"
-                                        x-bind:class="getNodeIpBadgeClass(sNode, sIdx)"
+                                        x-bind:class="getNodeIpBadgeClass(sNode, sIdx) + (isNodeRowExcluded(sNode) ? ' opacity-55' : '')"
                                         x-text="getNodeIpBadgeText(sNode, sIdx)"
                                       ></span>
                                     </div>
                                   </td>
-                                  <td class="py-1.5 px-2.5 text-[11px] text-slate-600 dark:text-slate-300">
+                                  <td
+                                    class="py-1.5 px-2.5 text-[11px]"
+                                    x-bind:class="isNodeRowExcluded(sNode) ? 'text-slate-400 dark:text-slate-500 opacity-70' : 'text-slate-600 dark:text-slate-300'"
+                                  >
                                     <span class="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800" x-text="sNode.protocol"></span>
                                     <span class="ml-1 text-[10px] text-slate-400" x-text="(sNode.transport || 'TCP') + (sNode.security && sNode.security !== 'NONE' ? (' · ' + sNode.security) : '')"></span>
                                   </td>
-                                  <td class="py-1.5 px-2.5 text-slate-600 dark:text-slate-400" x-text="sNode.region"></td>
+                                  <td
+                                    class="py-1.5 px-2.5"
+                                    x-bind:class="isNodeRowExcluded(sNode) ? 'text-slate-400 dark:text-slate-500 opacity-65' : 'text-slate-600 dark:text-slate-400'"
+                                    x-text="sNode.region"
+                                  ></td>
                                   <td class="py-1.5 px-2.5 text-right font-sans">
                                     <div class="inline-flex items-center justify-end gap-1">
                                       <button
@@ -280,7 +303,9 @@ export const SourceDiagnosticsList = () => (
                                         class="px-2 py-0.5 rounded text-[11px] transition-colors inline-flex items-center gap-1"
                                         x-bind:class="isInspectedIpNode(sNode, 'source', sIdx)
                                           ? 'bg-cyan-600 text-white font-medium'
-                                          : 'text-cyan-700 dark:text-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-950/50'"
+                                          : (isNodeRowExcluded(sNode)
+                                            ? 'text-slate-400 dark:text-slate-500 hover:text-cyan-700 dark:hover:text-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-950/50'
+                                            : 'text-cyan-700 dark:text-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-950/50')"
                                         title="通过 ip.sb 与 ipx.al 探查该节点 IP、ASN 与纯净度评分"
                                       >
                                         <i class="fas text-[10px]" x-bind:class="isNodeIpProbing(sNode, sIdx) ? 'fa-spinner fa-spin' : 'fa-shield-halved'"></i>
@@ -289,7 +314,10 @@ export const SourceDiagnosticsList = () => (
                                       <button
                                         type="button"
                                         {...{ 'x-on:click.stop': 'openSingleNodeQrModal(sNode, sIdx)' }}
-                                        class="px-2 py-0.5 rounded text-[11px] text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/50 transition-colors inline-flex items-center gap-1"
+                                        class="px-2 py-0.5 rounded text-[11px] transition-colors inline-flex items-center gap-1"
+                                        x-bind:class="isNodeRowExcluded(sNode)
+                                          ? 'text-slate-400 dark:text-slate-500 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/50'
+                                          : 'text-slate-600 dark:text-slate-300 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/50'"
                                         title="生成该单节点分享二维码（纯本地离线生成，零云端请求）"
                                       >
                                         <i class="fas fa-qrcode text-[10px]"></i>
@@ -301,12 +329,14 @@ export const SourceDiagnosticsList = () => (
                                         class="px-2 py-0.5 rounded text-[11px] transition-colors"
                                         x-bind:class="isInspectedNode(sNode, 'source', sIdx)
                                           ? 'bg-primary-600 text-white font-medium'
-                                          : 'text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/50'"
+                                          : (isNodeRowExcluded(sNode)
+                                            ? 'text-slate-400 dark:text-slate-500 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/50'
+                                            : 'text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-950/50')"
                                         x-text="isInspectedNode(sNode, 'source', sIdx) ? '收起源码' : '源码'"
                                       ></button>
                                       <button
                                         type="button"
-                                        x-show="sNode.removableSingle"
+                                        x-show="sNode.removableSingle && !isNodeRowExcluded(sNode)"
                                         {...{ 'x-on:click.stop': 'removeSingleNode(sNode)' }}
                                         class="px-2 py-0.5 rounded text-[11px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50"
                                       >
@@ -314,13 +344,13 @@ export const SourceDiagnosticsList = () => (
                                       </button>
                                       <button
                                         type="button"
-                                        x-show="!sNode.removableSingle"
+                                        x-show="!sNode.removableSingle || isNodeRowExcluded(sNode)"
                                         {...{ 'x-on:click.stop': 'excludeSingleNode(sNode)' }}
                                         class="px-2 py-0.5 rounded text-[11px] transition-colors"
-                                        x-bind:class="isNodeExcluded(sNode.name)
-                                          ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50/80 dark:bg-emerald-950/50 hover:bg-emerald-100 font-medium'
+                                        x-bind:class="isNodeRowExcluded(sNode)
+                                          ? 'text-slate-700 dark:text-slate-200 bg-slate-200/80 dark:bg-slate-800 hover:text-emerald-700 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 font-medium'
                                           : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50'"
-                                        x-text="isNodeExcluded(sNode.name) ? '恢复节点' : '屏蔽节点'"
+                                        x-text="isNodeRowExcluded(sNode) ? '撤销屏蔽' : '屏蔽节点'"
                                       ></button>
                                     </div>
                                   </td>

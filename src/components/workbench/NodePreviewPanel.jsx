@@ -223,55 +223,13 @@ export const NodePreviewPanel = ({ isEn }) => (
               </div>
 
               {/* Compatibility & Source Warnings */}
-              <div x-show="getDisplayPreviewWarnings().length > 0" class="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200/70 dark:border-amber-800/50 space-y-1">
-                <template x-for="(warn, wIdx) in getDisplayPreviewWarnings()" x-bind:key="wIdx">
+              <div x-show="(previewData?.warnings || []).length > 0" class="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200/70 dark:border-amber-800/50 space-y-1">
+                <template x-for="(warn, wIdx) in (previewData?.warnings || [])" x-bind:key="wIdx">
                   <p class="text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
                     <i class="fas fa-triangle-exclamation text-[11px] mt-0.5 text-amber-500"></i>
                     <span x-text="warn"></span>
                   </p>
                 </template>
-              </div>
-
-              {/* Reversible Blocked Nodes & Active Exclude Rules Bar */}
-              <div
-                id="excluded-nodes-undo-bar"
-                x-show="getActiveExcludeRules().length > 0"
-                class="px-3 py-2 rounded-xl bg-rose-50/75 dark:bg-rose-950/30 border border-rose-200/75 dark:border-rose-800/60 flex flex-wrap items-center justify-between gap-2"
-              >
-                <div class="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
-                  <span class="text-xs font-medium text-rose-700 dark:text-rose-300 inline-flex items-center gap-1.5 shrink-0">
-                    <i class="fas fa-ban text-[11px]"></i>
-                    <span x-text="'已屏蔽 (' + getActiveExcludeRules().length + ((previewData?.excludedCount || 0) > 0 ? (' 条规则 · 命中 ' + previewData.excludedCount + ' 节点') : ' 条规则') + '):'"></span>
-                  </span>
-                  <template x-for="rule in getActiveExcludeRules()" x-bind:key="rule.rawRule">
-                    <button
-                      type="button"
-                      x-on:click="unexcludeRule(rule.rawRule)"
-                      class="px-2 py-0.5 rounded-lg text-xs font-mono bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:text-emerald-700 dark:hover:text-emerald-300 hover:border-emerald-300 transition-colors inline-flex items-center gap-1.5 max-w-[240px]"
-                      title="点击撤销此条屏蔽规则并立即恢复节点"
-                    >
-                      <span class="truncate" x-text="rule.label"></span>
-                      <i class="fas fa-rotate-left text-[10px] opacity-75 shrink-0"></i>
-                    </button>
-                  </template>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    x-on:click="clearAllExcludedNodes()"
-                    class="h-6 px-2 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-rose-200/80 dark:border-rose-800/60 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-300 transition-colors inline-flex items-center gap-1"
-                  >
-                    <i class="fas fa-rotate-left text-[10px]"></i>
-                    <span>全部恢复</span>
-                  </button>
-                  <button
-                    type="button"
-                    x-on:click="openExcludeRulesWorkspace()"
-                    class="h-6 px-2 rounded-md text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:underline inline-flex items-center"
-                  >
-                    编辑规则
-                  </button>
-                </div>
               </div>
 
               <GlobalNodesTablePanel />
